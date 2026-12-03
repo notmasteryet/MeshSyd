@@ -200,3 +200,24 @@ Sources:
 
 - [Inter](https://rsms.me/inter/) 4.1 by Rasmus Andersson, SIL Open Font License 1.1
 - Font Awesome 5 Free (from LVGL's `scripts/built_in_font`), SIL Open Font License 1.1
+
+## Host side (Linux, macOS): companion client over USB
+
+`host/` is the start of MeshSyd for computers and Android. It talks to any MeshCore companion node over
+USB serial using the companion protocol (the same one the phone app uses over Bluetooth). The node needs a
+USB-enabled companion firmware, for example `CYD_LR1121_meshsyd_usb` / `WS_C6_LCD147_meshsyd_usb`.
+
+```bash
+cmake -S host -B host/build && cmake --build host/build
+host/build/test_client                                  # protocol tests (scripted fake node)
+host/build/meshsyd-cli /dev/ttyUSB0 info                # node, radio, battery, noise floor, clock
+host/build/meshsyd-cli /dev/ttyUSB0 contacts
+host/build/meshsyd-cli /dev/ttyUSB0 listen              # incoming DMs, channel messages, adverts
+host/build/meshsyd-cli /dev/ttyUSB0 dm Alice "hello"    # MeshSyd retry policy (3 direct + 1 flood)
+```
+
+- `host/companion/`: portable C++17 client (framing with resync, command queue, push events, automatic
+  message sync, `DmSender` retry). No Arduino or OS dependencies.
+- `host/platform/posix/`: serial port (raw 8N1, DTR/RTS kept low).
+- Next: LVGL views on SDL2 (desktop) / fbdev-DRM (Pi) on top of this client, then Android (NDK + a Java
+  USB bridge).

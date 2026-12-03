@@ -1,3 +1,4 @@
 .pio/
 platformio.local.ini
 .DS_Store
+host/build/
