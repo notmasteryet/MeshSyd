@@ -227,7 +227,7 @@ host/build/meshsyd-cli /dev/ttyUSB0 dm Alice "hello"    # MeshSyd retry policy (
 LVGL 8.3.11 is fetched by CMake.
 
 ```bash
-host/build/meshsyd-desktop /dev/ttyUSB0 [--scale 3]
+host/build/meshsyd-desktop /dev/ttyUSB0 [--scale N]   # default 2
 #   mouse = touch · Space = BOOT click (screen off/on) · H = BOOT hold (Home) · Esc = quit
 # no hardware? a fake node on a pseudo-terminal:
 python3 host/tools/fake_node.py            # prints e.g. /dev/ttys004

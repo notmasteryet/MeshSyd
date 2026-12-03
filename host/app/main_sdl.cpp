@@ -155,9 +155,10 @@ int main(int argc, char** argv) {
         case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP: case SDL_MOUSEMOTION: {
           int lx = e.type == SDL_MOUSEMOTION ? e.motion.x : e.button.x;
           int ly = e.type == SDL_MOUSEMOTION ? e.motion.y : e.button.y;
-          float fx, fy;
-          SDL_RenderWindowToLogical(ren, lx, ly, &fx, &fy);
-          g_mx = int(fx); g_my = int(fy);
+          // SDL already maps mouse events to the logical 240x320 size (SDL_RenderSetLogicalSize)
+          g_mx = lx < 0 ? 0 : lx >= W ? W - 1 : lx;
+          g_my = ly < 0 ? 0 : ly >= H ? H - 1 : ly;
+          if (getenv("MESHSYD_TRACE_TOUCH") && e.type != SDL_MOUSEMOTION) fprintf(stderr, "mouse %s %d,%d\n", e.type == SDL_MOUSEBUTTONDOWN ? "down" : "up", g_mx, g_my);
           if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) g_mouse_down = true;
           if (e.type == SDL_MOUSEBUTTONUP && e.button.button == SDL_BUTTON_LEFT) g_mouse_down = false;
           break;
