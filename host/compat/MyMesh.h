@@ -1,0 +1,135 @@
+// Host MyMesh: the subset of the firmware's MyMesh that MeshSyd's UI calls, implemented on top of the
+// companion-protocol Client (meshsyd::Client) talking to a real node over USB.
+//
+// Contacts and channels are cached locally and kept fresh from pushes. Calls the UI expects to be
+// synchronous (sendMessage returning the expected ACK, uiSendLogin returning a timeout...) send the
+// command and wait for the node's RESP_SENT; while waiting, incoming events are queued and delivered
+// from loop(), so UI callbacks never run re-entrantly.
+#pragma once
+#include <deque>
+#include <functional>
+#include <MeshCore.h>
+#include <helpers/AdvertDataHelpers.h>
+#include <helpers/TxtDataHelpers.h>
+#include "Client.h"
+
+#ifndef MAX_CONTACTS
+  #define MAX_CONTACTS 200
+#endif
+#ifndef MAX_GROUP_CHANNELS
+  #define MAX_GROUP_CHANNELS 16
+#endif
+#define MAX_ANON_CONTACTS 8   // firmware reserves the first slots; the UI starts iterating after them
+
+#define MSG_SEND_FAILED      0
+#define MSG_SEND_SENT_FLOOD  1
+#define MSG_SEND_SENT_DIRECT 2
+
+struct ContactInfo {
+  mesh::Identity id;
+  char name[32];
+  uint8_t type, flags, out_path_len;
+  uint8_t out_path[MAX_PATH_SIZE];
+  uint32_t last_advert_timestamp, lastmod;
+  int32_t gps_lat, gps_lon;
+  uint32_t sync_since;
+};
+
+struct ChannelDetails {
+  mesh::GroupChannel channel;
+  char name[32];
+};
+
+struct AdvertPath {
+  uint8_t pubkey_prefix[7];
+  uint8_t path_len;
+  char name[32];
+  uint32_t recv_timestamp;
+  uint8_t path[MAX_PATH_SIZE];
+};
+
+struct NodePrefs;
+
+class MyMesh {
+public:
+  class Listener {
+  public:
+    virtual void onMessageRecv(mesh::Packet* pkt, const ContactInfo& from, uint8_t txt_type, uint32_t sender_timestamp, const char* text) = 0;
+    virtual void onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& channel_details, const char* text) = 0;
+    virtual void onQueueSizeChanged(int msgcount) = 0;
+    virtual void onDiscoveredContact(ContactInfo& contact, bool is_new, uint8_t path_len, const uint8_t* path) {}
+    virtual void onACKRecv(uint32_t ack_crc) {}
+    virtual void onTraceRecv(mesh::Packet* pkt, uint32_t tag, uint32_t auth_code, uint8_t flags,
+                             const uint8_t* path_snrs, const uint8_t* path_hashes, uint8_t path_len) {}
+    virtual void onLoginResult(const ContactInfo& contact, bool ok, uint8_t permissions) {}
+    virtual void onStatusResult(const ContactInfo& contact, const uint8_t* data, uint8_t len) {}
+    virtual void onEchoHeard(uint32_t ui_tag, uint8_t count) {}
+    virtual ~Listener() {}
+  };
+
+  explicit MyMesh(meshsyd::Client& c);
+  void setListener(Listener* l) { _listener = l; }
+  // Connects and loads self info, contacts and channels. Blocking (seconds at most).
+  bool start(const char* app_name, NodePrefs* prefs, std::string* err);
+  void loop();                      // dispatch queued events, periodic radio stats / battery
+  bool connected() const { return _connected; }
+
+  // ---- read side ----
+  bool clock_trusted = true;        // host clock is the computer's
+  int  getTotalContactSlots() const { return MAX_ANON_CONTACTS + MAX_CONTACTS; }
+  int  getNumContacts() const { return _num_contacts; }
+  bool getContactByIdx(int idx, ContactInfo& out);
+  ContactInfo* lookupContactByPubKey(const uint8_t* key, int len);
+  bool getChannel(int idx, ChannelDetails& out);
+  int  getRecentlyHeard(AdvertPath dest[], int max_num) { (void)dest; (void)max_num; return 0; }
+  uint32_t getBLEPin() const { return 0; }
+  const char* getNodeName() const;
+  int noiseFloor() const { return _noise; }
+  float lastRssi() const { return _rssi; }
+  uint16_t battMilliVolts() const { return _batt_mv; }
+
+  // ---- actions (same semantics as the firmware helpers) ----
+  void savePrefs();                 // pushes the node name
+  bool advert() { return uiAdvert(false); }
+  int  sendMessage(const ContactInfo& to, uint32_t ts, uint8_t attempt, const char* text, uint32_t& expected_ack, uint32_t& est_timeout);
+  bool sendGroupMessage(uint32_t ts, mesh::GroupChannel& ch, const char* sender, const char* text, int len);
+  bool uiResetPath(const uint8_t* pub_key);
+  int  uiAddChannel(const char* name, const uint8_t* secret16);
+  bool uiRemoveChannel(int idx);
+  int  uiAddContact(const char* name, const uint8_t* pub_key, uint8_t type);
+  bool uiAdvert(bool flood);
+  bool uiSetPath(const uint8_t* pub_key, const uint8_t* path, uint8_t hops, uint8_t hash_size);
+  bool uiRemoveContact(const uint8_t* pub_key);
+  bool uiSendTrace(const uint8_t* path, uint8_t path_len, uint8_t flags, uint32_t tag, uint32_t& est_timeout);
+  int  uiSendLogin(const uint8_t* pub_key, const char* password, uint32_t& est_timeout);
+  int  uiSendStatusReq(const uint8_t* pub_key, uint32_t& est_timeout);
+  int  uiSendCli(const uint8_t* pub_key, const char* text, uint32_t& est_timeout);
+  void uiTrackNextTx(uint32_t, uint8_t) {}   // echo counting needs raw packets; not on the host (yet)
+  void setClock(uint32_t epoch);
+
+private:
+  bool waitOk(std::function<void(meshsyd::Client::DoneCb)> send);
+  int  waitSent(std::function<void(meshsyd::Client::Cb<meshsyd::SentInfo>)> send, uint32_t* ack, uint32_t& est_timeout);
+  void pump(int timeout_ms);
+  void defer(std::function<void()> f) { _events.push_back(std::move(f)); }
+  void upsert(const meshsyd::Contact& c, bool* is_new);
+  void refreshContacts();
+  void loadChannels();
+  int  findChannelByIdx(int idx);
+  static void toInfo(const meshsyd::Contact& c, ContactInfo& ci);
+
+  meshsyd::Client& _c;
+  Listener* _listener = nullptr;
+  NodePrefs* _prefs = nullptr;
+  bool _connected = false;
+  ContactInfo _contacts[MAX_CONTACTS];
+  int _num_contacts = 0;
+  uint32_t _contacts_since = 0;
+  bool _refresh_pending = false;
+  ChannelDetails _channels[MAX_GROUP_CHANNELS];
+  bool _chan_used[MAX_GROUP_CHANNELS] = {};
+  std::deque<std::function<void()>> _events;
+  int _noise = 0; float _rssi = 0; uint16_t _batt_mv = 0;
+  uint32_t _next_stats = 0, _next_batt = 0;
+  mesh::Packet _pkt;
+};

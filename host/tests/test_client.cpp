@@ -227,7 +227,7 @@ static void testDmRetryNotConfirmedThenLateAck() {
   node.responder = [&](const Bytes& cmd) {
     if (cmd[0] == CMD_SEND_TXT_MSG) { Bytes f{ RESP_SENT, 1 }; put32(f, 0x2000 + cmd[2]); put32(f, 0); node.reply(f); }
   };
-  Contact to; to.pub[0] = 0x30; to.out_path_len = OUT_PATH_UNKNOWN;
+  Contact to; to.pub[0] = 0x30; to.out_path_len = kOutPathUnknown;
   DmSender dm(c);
   dm.extraWaitMs = 0; dm.lingerMs = 50;
   DmSender::State last = DmSender::State::Sending; int lastA = 0;

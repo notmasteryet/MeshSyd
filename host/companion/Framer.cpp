@@ -12,7 +12,7 @@ void FrameDecoder::feed(const uint8_t* data, size_t len) {
       case LEN1: _need = c; _st = LEN2; break;
       case LEN2:
         _need |= size_t(c) << 8;
-        if (_need == 0 || _need > proto::MAX_FRAME + 64) { _dropped += 3; _st = IDLE; break; }  // not a frame
+        if (_need == 0 || _need > proto::kMaxFrame + 64) { _dropped += 3; _st = IDLE; break; }  // not a frame
         _buf.clear(); _st = BODY;
         break;
       case BODY:

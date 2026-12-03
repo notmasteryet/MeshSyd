@@ -11,14 +11,14 @@ uint32_t u32(const uint8_t* p) { return uint32_t(p[0]) | (uint32_t(p[1]) << 8) |
 void put32(std::vector<uint8_t>& v, uint32_t x) { for (int i = 0; i < 4; i++) v.push_back(uint8_t(x >> (8 * i))); }
 std::string cstr(const uint8_t* p, size_t max) { size_t n = 0; while (n < max && p[n]) n++; return std::string((const char*)p, n); }
 
-constexpr size_t CONTACT_FRAME = 1 + 32 + 3 + MAX_PATH_SIZE + 32 + 16;   // 148
+constexpr size_t CONTACT_FRAME = 1 + 32 + 3 + kMaxPathSize + 32 + 16;   // 148
 
 bool parseContact(const uint8_t* f, size_t n, Contact& c) {
   if (n < CONTACT_FRAME) return false;
   size_t i = 1;
   memcpy(c.pub.data(), f + i, 32); i += 32;
   c.type = f[i++]; c.flags = f[i++]; c.out_path_len = f[i++];
-  memcpy(c.out_path.data(), f + i, MAX_PATH_SIZE); i += MAX_PATH_SIZE;
+  memcpy(c.out_path.data(), f + i, kMaxPathSize); i += kMaxPathSize;
   c.name = cstr(f + i, 32); i += 32;
   c.last_advert = u32(f + i); i += 4;
   c.lat = int32_t(u32(f + i)) / 1e6; i += 4;
@@ -114,9 +114,24 @@ void Client::onPush(const uint8_t* f, size_t n) {
       if (parseContact(f, n, c) && events.onNewContact) events.onNewContact(c);
       return;
     }
+    case PUSH_LOGIN_SUCCESS: case PUSH_LOGIN_FAIL:
+      if (n >= 8 && events.onLoginResult) events.onLoginResult(f + 2, f[0] == PUSH_LOGIN_SUCCESS, f[1]);
+      return;
+    case PUSH_STATUS_RESPONSE:
+      if (n >= 8 && events.onStatusResponse) events.onStatusResponse(f + 2, f + 8, n - 8);
+      return;
+    case PUSH_TRACE_DATA: {
+      if (n < 12) break;
+      uint8_t path_len = f[2], flags = f[3];
+      size_t hops = path_len >> (flags & 3);
+      if (n < 12 + path_len + hops + 1) break;
+      if (events.onTrace) events.onTrace(u32(f + 4), u32(f + 8), flags, path_len, f + 12,
+                                         (const int8_t*)(f + 12 + path_len), int8_t(f[12 + path_len + hops]));
+      return;
+    }
     case PUSH_ADVERT: case PUSH_PATH_UPDATED: {
-      if (n < 1 + PUB_KEY_SIZE) break;
-      PubKey k; memcpy(k.data(), f + 1, PUB_KEY_SIZE);
+      if (n < 1 + kPubKeySize) break;
+      PubKey k; memcpy(k.data(), f + 1, kPubKeySize);
       auto& h = f[0] == PUSH_ADVERT ? events.onAdvert : events.onPathUpdated;
       if (h) h(k);
       return;
@@ -176,9 +191,10 @@ void Client::appStart(const std::string& app_name, Cb<SelfInfo> cb) {
   enqueue(std::move(p));
 }
 
-void Client::getContacts(Cb<std::vector<Contact>> cb) {
+void Client::getContacts(Cb<std::vector<Contact>> cb, uint32_t since) {
   Pending p;
   p.payload = { CMD_GET_CONTACTS };
+  if (since) put32(p.payload, since);
   auto list = std::make_shared<std::vector<Contact>>();
   p.onResp = [cb, list](const uint8_t* f, size_t n) {
     if (f[0] == RESP_CONTACTS_START) { if (n >= 5) list->reserve(u32(f + 1)); return false; }
@@ -303,6 +319,100 @@ void Client::getBattery(Cb<uint16_t> cb) {
   enqueue(std::move(p));
 }
 
+static Client::Cb<SentInfo> noop_sent() { return [](const SentInfo*, int) {}; }
+
+void Client::addUpdateContact(const Contact& c, DoneCb cb) {
+  Pending p;
+  p.payload = { CMD_ADD_UPDATE_CONTACT };
+  p.payload.insert(p.payload.end(), c.pub.begin(), c.pub.end());
+  p.payload.push_back(c.type); p.payload.push_back(c.flags); p.payload.push_back(c.out_path_len);
+  p.payload.insert(p.payload.end(), c.out_path.begin(), c.out_path.end());
+  for (size_t i = 0; i < 32; i++) p.payload.push_back(i < c.name.size() ? uint8_t(c.name[i]) : 0);
+  put32(p.payload, c.last_advert);
+  put32(p.payload, uint32_t(int32_t(c.lat * 1e6)));
+  put32(p.payload, uint32_t(int32_t(c.lon * 1e6)));
+  put32(p.payload, c.lastmod);
+  expectOk(p, cb);
+  enqueue(std::move(p));
+}
+
+void Client::removeContact(const PubKey& pub, DoneCb cb) {
+  Pending p;
+  p.payload = { CMD_REMOVE_CONTACT };
+  p.payload.insert(p.payload.end(), pub.begin(), pub.end());
+  expectOk(p, cb);
+  enqueue(std::move(p));
+}
+
+void Client::setChannel(uint8_t idx, const std::string& name, const uint8_t secret16[16], DoneCb cb) {
+  Pending p;
+  p.payload = { CMD_SET_CHANNEL, idx };
+  for (size_t i = 0; i < 32; i++) p.payload.push_back(i < name.size() ? uint8_t(name[i]) : 0);
+  p.payload.insert(p.payload.end(), secret16, secret16 + 16);
+  expectOk(p, cb);
+  enqueue(std::move(p));
+}
+
+void Client::setAdvertName(const std::string& name, DoneCb cb) {
+  Pending p;
+  p.payload = { CMD_SET_ADVERT_NAME };
+  p.payload.insert(p.payload.end(), name.begin(), name.end());
+  expectOk(p, cb);
+  enqueue(std::move(p));
+}
+
+static bool parseSent(const uint8_t* f, size_t n, SentInfo& s) {
+  if (f[0] != RESP_SENT || n < 10) return false;
+  s = SentInfo{ f[1] == 1, u32(f + 2), u32(f + 6) };
+  return true;
+}
+
+void Client::sendLogin(const PubKey& pub, const std::string& password, Cb<SentInfo> cb) {
+  if (!cb) cb = noop_sent();
+  Pending p;
+  p.payload = { CMD_SEND_LOGIN };
+  p.payload.insert(p.payload.end(), pub.begin(), pub.end());
+  p.payload.insert(p.payload.end(), password.begin(), password.end());
+  p.onResp = [cb](const uint8_t* f, size_t n) { SentInfo s; if (parseSent(f, n, s)) cb(&s, 0); else cb(nullptr, ERR_ILLEGAL_ARG); return true; };
+  p.onFail = [cb](int e) { cb(nullptr, e); };
+  enqueue(std::move(p));
+}
+
+void Client::sendStatusReq(const PubKey& pub, Cb<SentInfo> cb) {
+  if (!cb) cb = noop_sent();
+  Pending p;
+  p.payload = { CMD_SEND_STATUS_REQ };
+  p.payload.insert(p.payload.end(), pub.begin(), pub.end());
+  p.onResp = [cb](const uint8_t* f, size_t n) { SentInfo s; if (parseSent(f, n, s)) cb(&s, 0); else cb(nullptr, ERR_ILLEGAL_ARG); return true; };
+  p.onFail = [cb](int e) { cb(nullptr, e); };
+  enqueue(std::move(p));
+}
+
+void Client::sendCli(const uint8_t pub_prefix6[6], const std::string& cmd, Cb<SentInfo> cb) {
+  if (!cb) cb = noop_sent();
+  Pending p;
+  p.payload = { CMD_SEND_TXT_MSG, TXT_CLI_DATA, 0 };
+  put32(p.payload, 0);   // the node substitutes its own clock for CLI data (replay protection)
+  p.payload.insert(p.payload.end(), pub_prefix6, pub_prefix6 + 6);
+  p.payload.insert(p.payload.end(), cmd.begin(), cmd.end());
+  p.onResp = [cb](const uint8_t* f, size_t n) { SentInfo s; if (parseSent(f, n, s)) cb(&s, 0); else cb(nullptr, ERR_ILLEGAL_ARG); return true; };
+  p.onFail = [cb](int e) { cb(nullptr, e); };
+  enqueue(std::move(p));
+}
+
+void Client::sendTrace(uint32_t tag, uint32_t auth, uint8_t flags, const uint8_t* path, size_t path_len, Cb<SentInfo> cb) {
+  if (!cb) cb = noop_sent();
+  Pending p;
+  p.payload = { CMD_SEND_TRACE_PATH };
+  put32(p.payload, tag);
+  put32(p.payload, auth);
+  p.payload.push_back(flags);
+  p.payload.insert(p.payload.end(), path, path + path_len);
+  p.onResp = [cb](const uint8_t* f, size_t n) { SentInfo s; if (parseSent(f, n, s)) cb(&s, 0); else cb(nullptr, ERR_ILLEGAL_ARG); return true; };
+  p.onFail = [cb](int e) { cb(nullptr, e); };
+  enqueue(std::move(p));
+}
+
 void Client::syncMessages() {
   if (_syncing) return;
   _syncing = true;
@@ -346,7 +456,7 @@ void DmSender::next() {
   };
   if (last && _total == 4 && _to.hasRoute()) {
     _waiting = true;
-    _c.resetPath(_to.pub, [this, doSend](int) { _to.out_path_len = proto::OUT_PATH_UNKNOWN; doSend(); });
+    _c.resetPath(_to.pub, [this, doSend](int) { _to.out_path_len = proto::kOutPathUnknown; doSend(); });
   } else {
     doSend();
   }

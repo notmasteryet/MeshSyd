@@ -11,15 +11,15 @@ namespace meshsyd::proto {
 //                                          node -> app  '>' len_lo len_hi payload
 constexpr uint8_t  FRAME_TO_NODE   = '<';
 constexpr uint8_t  FRAME_FROM_NODE = '>';
-constexpr size_t   MAX_FRAME       = 176;   // node's MAX_FRAME_SIZE
-constexpr size_t   PUB_KEY_SIZE    = 32;
-constexpr size_t   MAX_PATH_SIZE   = 64;
+constexpr size_t   kMaxFrame       = 176;   // node's MAX_FRAME_SIZE
+constexpr size_t   kPubKeySize    = 32;
+constexpr size_t   kMaxPathSize   = 64;
 constexpr uint8_t  APP_TARGET_VER  = 3;     // >= 3: message frames carry SNR (…_RECV_V3)
-constexpr uint8_t  OUT_PATH_UNKNOWN = 0xFF; // contact has no route: flood
+constexpr uint8_t  kOutPathUnknown = 0xFF; // contact has no route: flood
 
 enum Cmd : uint8_t {
   CMD_APP_START = 1, CMD_SEND_TXT_MSG = 2, CMD_SEND_CHANNEL_TXT_MSG = 3, CMD_GET_CONTACTS = 4,
-  CMD_GET_DEVICE_TIME = 5, CMD_SET_DEVICE_TIME = 6, CMD_SEND_SELF_ADVERT = 7, CMD_ADD_UPDATE_CONTACT = 9,
+  CMD_GET_DEVICE_TIME = 5, CMD_SET_DEVICE_TIME = 6, CMD_SEND_SELF_ADVERT = 7, CMD_SET_ADVERT_NAME = 8, CMD_ADD_UPDATE_CONTACT = 9,
   CMD_SYNC_NEXT_MESSAGE = 10, CMD_RESET_PATH = 13, CMD_REMOVE_CONTACT = 15, CMD_GET_BATT_AND_STORAGE = 20,
   CMD_DEVICE_QUERY = 22, CMD_SEND_LOGIN = 26, CMD_SEND_STATUS_REQ = 27, CMD_GET_CHANNEL = 31,
   CMD_SET_CHANNEL = 32, CMD_SEND_TRACE_PATH = 36, CMD_GET_STATS = 56,

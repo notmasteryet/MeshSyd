@@ -219,5 +219,28 @@ host/build/meshsyd-cli /dev/ttyUSB0 dm Alice "hello"    # MeshSyd retry policy (
 - `host/companion/`: portable C++17 client (framing with resync, command queue, push events, automatic
   message sync, `DmSender` retry). No Arduino or OS dependencies.
 - `host/platform/posix/`: serial port (raw 8N1, DTR/RTS kept low).
-- Next: LVGL views on SDL2 (desktop) / fbdev-DRM (Pi) on top of this client, then Android (NDK + a Java
-  USB bridge).
+
+### Desktop app (SDL2)
+
+`meshsyd-desktop` is the CYD touch UI (`ui/UITask.cpp` + `ui/MeshSydCore.cpp`, compiled unchanged) in a
+240x320 window, driving a node over USB. Needs SDL2 (`brew install sdl2` / `apt install libsdl2-dev`);
+LVGL 8.3.11 is fetched by CMake.
+
+```bash
+host/build/meshsyd-desktop /dev/ttyUSB0 [--scale 3]
+#   mouse = touch · Space = BOOT click (screen off/on) · H = BOOT hold (Home) · Esc = quit
+# no hardware? a fake node on a pseudo-terminal:
+python3 host/tools/fake_node.py            # prints e.g. /dev/ttys004
+host/build/meshsyd-desktop /dev/ttys004
+# scripted (screenshots, UI smoke tests), no window:
+host/build/meshsyd-desktop /dev/ttys004 --headless --script "wait 3000; shot home.bmp; tap 90 300; wait 800; shot chats.bmp; quit"
+```
+
+- `host/compat/`: host versions of the headers the UI includes (`Arduino.h`, `SPIFFS.h` → files in
+  `~/.meshsyd` or `$MESHSYD_HOME`, `MeshCore.h` types, `target.h`) and `MyMesh` as a bridge to the
+  companion client: contacts/channels cached and kept fresh from pushes, sends wait for the node's
+  answer, incoming events are delivered from the main loop.
+- Not on the host yet: echo counting ("heard by N repeaters", needs raw packet logs), recently-heard list,
+  Bluetooth settings (shown as off). The pocket (button) view is board-specific and not built here.
+- `MESHSYD_TRACE_TOUCH=1` prints which LVGL object each press lands on.
+- Next: fbdev/DRM backend (Pi kiosk), then Android (NDK + a Java USB bridge), e-ink view.

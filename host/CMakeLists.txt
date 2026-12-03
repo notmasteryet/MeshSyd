@@ -22,3 +22,39 @@ enable_testing()
 add_executable(test_client tests/test_client.cpp)
 target_link_libraries(test_client meshsyd_companion)
 add_test(NAME client COMMAND test_client)
+
+# ---- Desktop app: MeshSyd's LVGL UI (CYD view) on SDL2, talking to a node over USB ----
+option(MESHSYD_DESKTOP "Build the SDL2 desktop app" ON)
+find_package(SDL2 QUIET)
+if(MESHSYD_DESKTOP AND SDL2_FOUND AND UNIX)
+  include(FetchContent)
+  # sources only (SOURCE_SUBDIR that doesn't exist = don't add LVGL's own CMake); built below with ui/lv_conf.h
+  FetchContent_Declare(lvgl GIT_REPOSITORY https://github.com/lvgl/lvgl.git GIT_TAG v8.3.11 GIT_SHALLOW TRUE
+                       SOURCE_SUBDIR no-cmake)
+  FetchContent_MakeAvailable(lvgl)
+  enable_language(C)
+  set(MESHSYD_UI ${CMAKE_CURRENT_SOURCE_DIR}/../ui)
+  set(MESHSYD_COMPAT ${CMAKE_CURRENT_SOURCE_DIR}/compat)
+
+  file(GLOB_RECURSE LVGL_SRC ${lvgl_SOURCE_DIR}/src/*.c)
+  add_library(lvgl_meshsyd STATIC ${LVGL_SRC})
+  target_compile_definitions(lvgl_meshsyd PUBLIC LV_CONF_INCLUDE_SIMPLE)
+  target_include_directories(lvgl_meshsyd PUBLIC ${MESHSYD_COMPAT} ${MESHSYD_UI} ${lvgl_SOURCE_DIR})
+  target_compile_options(lvgl_meshsyd PRIVATE -w)
+
+  file(GLOB MESHSYD_FONTS ${MESHSYD_UI}/fonts/*.c)
+  add_executable(meshsyd-desktop
+    app/main_sdl.cpp
+    compat/HostMesh.cpp
+    ${MESHSYD_UI}/MeshSydCore.cpp
+    ${MESHSYD_UI}/UITask.cpp
+    ${MESHSYD_FONTS})
+  # compat/ first: host versions of Arduino.h, MeshCore.h, MyMesh.h, target.h ...
+  target_include_directories(meshsyd-desktop BEFORE PRIVATE ${MESHSYD_COMPAT} ${MESHSYD_UI} platform/posix)
+  target_compile_definitions(meshsyd-desktop PRIVATE MESHSYD_HOST CYD_LVGL PIN_LED_R=4 PIN_LED_G=17 PIN_LED_B=16)
+  set_source_files_properties(${MESHSYD_UI}/MeshSydCore.cpp ${MESHSYD_UI}/UITask.cpp PROPERTIES COMPILE_OPTIONS "-Wno-unused-parameter;-Wno-missing-field-initializers;-Wno-sign-compare")
+  target_compile_options(meshsyd-desktop PRIVATE -Wno-unused-parameter)
+  target_link_libraries(meshsyd-desktop meshsyd_posix lvgl_meshsyd SDL2::SDL2)
+elseif(MESHSYD_DESKTOP)
+  message(STATUS "SDL2 not found: skipping meshsyd-desktop")
+endif()

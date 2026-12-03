@@ -27,7 +27,7 @@ public:
   virtual int read(uint8_t* buf, size_t cap, int timeout_ms) = 0;
 };
 
-using PubKey = std::array<uint8_t, proto::PUB_KEY_SIZE>;
+using PubKey = std::array<uint8_t, proto::kPubKeySize>;
 
 struct DeviceInfo {
   uint8_t fw_ver = 0, max_contacts = 0, max_channels = 0;
@@ -46,12 +46,12 @@ struct SelfInfo {
 
 struct Contact {
   PubKey pub{};
-  uint8_t type = 0, flags = 0, out_path_len = proto::OUT_PATH_UNKNOWN;
-  std::array<uint8_t, proto::MAX_PATH_SIZE> out_path{};
+  uint8_t type = 0, flags = 0, out_path_len = proto::kOutPathUnknown;
+  std::array<uint8_t, proto::kMaxPathSize> out_path{};
   std::string name;
   uint32_t last_advert = 0, lastmod = 0;
   double lat = 0, lon = 0;
-  bool hasRoute() const { return out_path_len != proto::OUT_PATH_UNKNOWN; }
+  bool hasRoute() const { return out_path_len != proto::kOutPathUnknown; }
 };
 
 struct Channel {
@@ -87,6 +87,11 @@ public:
     std::function<void(const Contact&)> onNewContact;            // advert from a node not in contacts
     std::function<void(const PubKey&)> onAdvert;                 // known contact re-advertised
     std::function<void(const PubKey&)> onPathUpdated;
+    std::function<void(const uint8_t pub_prefix6[6], bool ok, uint8_t permissions)> onLoginResult;
+    std::function<void(const uint8_t pub_prefix6[6], const uint8_t* data, size_t len)> onStatusResponse;
+    // path_hashes: path_len bytes; path_snrs: one per hop (SNR*4); final_snr4: last leg to us (SNR*4)
+    std::function<void(uint32_t tag, uint32_t auth, uint8_t flags, uint8_t path_len, const uint8_t* path_hashes,
+                       const int8_t* path_snrs, int8_t final_snr4)> onTrace;
     std::function<void(const uint8_t* data, size_t len)> onUnhandled;   // any other frame
   } events;
 
@@ -97,7 +102,16 @@ public:
   void deviceQuery(Cb<DeviceInfo> cb);
   void appStart(const std::string& app_name, Cb<SelfInfo> cb);
 
-  void getContacts(Cb<std::vector<Contact>> cb);
+  void getContacts(Cb<std::vector<Contact>> cb, uint32_t since = 0);   // since: only contacts changed after
+  void addUpdateContact(const Contact& c, DoneCb cb);
+  void removeContact(const PubKey& pub, DoneCb cb);
+  void setChannel(uint8_t idx, const std::string& name, const uint8_t secret16[16], DoneCb cb);   // empty name + zero key = delete
+  void setAdvertName(const std::string& name, DoneCb cb);
+  // Requests to repeaters / room servers. RESP_SENT comes back first; the answer arrives as a push.
+  void sendLogin(const PubKey& pub, const std::string& password, Cb<SentInfo> cb);
+  void sendStatusReq(const PubKey& pub, Cb<SentInfo> cb);
+  void sendCli(const uint8_t pub_prefix6[6], const std::string& cmd, Cb<SentInfo> cb);   // reply: InMessage with TXT_CLI_DATA
+  void sendTrace(uint32_t tag, uint32_t auth, uint8_t flags, const uint8_t* path, size_t path_len, Cb<SentInfo> cb);
   void getChannel(uint8_t idx, Cb<Channel> cb);   // err ERR_NOT_FOUND for an empty slot
   void sendText(const uint8_t pub_prefix6[6], uint32_t ts, uint8_t attempt, const std::string& text, Cb<SentInfo> cb);
   void sendChannelText(uint8_t idx, uint32_t ts, const std::string& text, DoneCb cb);
