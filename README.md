@@ -1,5 +1,7 @@
 # MeshSyd: on-device UI for MeshCore companions
 
+<img src="docs/icon.png" width="128" alt="MeshSyd icon">
+
 MeshSyd is an LVGL 8.3 interface for MeshCore's companion radio firmware. It runs on two boards:
 
 | Board | View | Envs |
