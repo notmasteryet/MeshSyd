@@ -80,6 +80,28 @@ static void nav_cb(lv_event_t* e) {
   g_ui->show((CydScreen)(intptr_t)lv_event_get_user_data(e));
 }
 
+// Containers from box()/row()/col() are clickable (LVGL default), so a tap on the text column inside a
+// pressable row hit that column and never reached the row's handler: only the avatar/padding worked.
+// click_target(): make everything inside a tappable object click-through, both what exists now and what's added later
+// (LV_EVENT_CHILD_CREATED bubbles up with the new object). A child that wants its own clicks sets
+// CLICKABLE after creation, which wins.
+static void clear_clickable_tree(lv_obj_t* o) {
+  for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) {
+    lv_obj_t* c = lv_obj_get_child(o, i);
+    lv_obj_clear_flag(c, LV_OBJ_FLAG_CLICKABLE);
+    clear_clickable_tree(c);
+  }
+}
+static void click_through_cb(lv_event_t* e) {
+  lv_obj_t* child = (lv_obj_t*)lv_event_get_param(e);
+  if (child) lv_obj_clear_flag(child, LV_OBJ_FLAG_CLICKABLE);
+}
+static void click_target(lv_obj_t* o) {
+  lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
+  clear_clickable_tree(o);
+  lv_obj_add_event_cb(o, click_through_cb, LV_EVENT_CHILD_CREATED, nullptr);
+}
+
 static void tab_bar(lv_obj_t* root, CydScreen active, int unread) {
   lv_obj_t* bar = box(root, 240, 46, C_CARD);
   lv_obj_set_style_border_side(bar, LV_BORDER_SIDE_TOP, 0);
@@ -95,7 +117,7 @@ static void tab_bar(lv_obj_t* root, CydScreen active, int unread) {
     uint32_t c = on ? C_ACCENT : C_TXT2;
     lv_obj_t* b = col(bar, 60, 46, 2);
     lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    click_target(b);   // the unread badge inside must not swallow taps
     lv_obj_add_event_cb(b, nav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)t.s);
     label(b, t.icon, &icons_18, c);
     lv_obj_t* l = label(b, t.name, &F10, c);
@@ -119,7 +141,7 @@ static lv_obj_t* title_bar(lv_obj_t* root, const char* title) {
 static lv_obj_t* icon_btn(lv_obj_t* p, const char* icon, lv_coord_t w, lv_coord_t h, uint32_t bg, uint32_t fg,
                           lv_event_cb_t cb, void* ud, lv_coord_t radius = 8) {
   lv_obj_t* b = box(p, w, h, bg, radius, bg != 0);
-  lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+  click_target(b);
   lv_obj_set_style_bg_color(b, lv_color_hex(bg ? (bg == C_ACCENT ? 0x8AD8FF : C_KEY) : C_CARD2), LV_STATE_PRESSED);
   lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_STATE_PRESSED);
   lv_obj_t* l = label(b, icon, &icons_14, fg);
@@ -129,7 +151,7 @@ static lv_obj_t* icon_btn(lv_obj_t* p, const char* icon, lv_coord_t w, lv_coord_
 }
 
 static void pressable(lv_obj_t* o, uint32_t pressed_bg) {
-  lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
+  click_target(o);
   lv_obj_set_style_bg_color(o, lv_color_hex(pressed_bg), LV_STATE_PRESSED);
   lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_STATE_PRESSED);
 }
@@ -428,7 +450,7 @@ void UITask::buildConversation() {
   lv_obj_t* tc = col(hd, 1, LV_SIZE_CONTENT);
   lv_obj_set_flex_grow(tc, 1);
   if (c.is_channel) {
-    lv_obj_add_flag(tc, LV_OBJ_FLAG_CLICKABLE);
+    click_target(tc);
     lv_obj_add_event_cb(tc, [](lv_event_t* e) { g_ui->openChannelInfo(); }, LV_EVENT_CLICKED, nullptr);
   }
   lv_obj_t* nm = label(tc, c.name, &F12B, C_TXT);
