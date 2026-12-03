@@ -12,7 +12,7 @@ add_library(meshsyd_companion STATIC companion/Framer.cpp companion/Client.cpp)
 target_include_directories(meshsyd_companion PUBLIC companion)
 
 if(UNIX)
-  add_library(meshsyd_posix STATIC platform/posix/SerialPort.cpp)
+  add_library(meshsyd_posix STATIC platform/posix/SerialPort.cpp platform/posix/TcpSocket.cpp)
   target_link_libraries(meshsyd_posix PUBLIC meshsyd_companion)
   add_executable(meshsyd-cli tools/meshsyd_cli.cpp)
   target_link_libraries(meshsyd-cli meshsyd_posix)

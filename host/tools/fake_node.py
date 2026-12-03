@@ -4,11 +4,12 @@ without hardware (demos, screenshots, UI work). Prints the pty path, then serves
 
   python3 host/tools/fake_node.py            # prints e.g. /dev/ttys012
   host/build/meshsyd-desktop /dev/ttys012
+  python3 host/tools/fake_node.py --tcp 5000 # like a WiFi companion; Android emulator: 10.0.2.2:5000
 
 Serves: device query, app start, contacts, channels, queued messages, time, radio stats, battery,
 DM sends (ACKed after ~1.2 s), channel sends, adverts, reset path. Frame layouts follow
 meshcore/examples/companion_radio/MyMesh.cpp."""
-import os, pty, select, struct, sys, time, tty, random
+import os, pty, select, socket, struct, sys, time, tty, random
 
 def s(b, n): b = b.encode()[:n]; return b + bytes(n - len(b))
 NOW = int(time.time())
@@ -70,19 +71,55 @@ def handle(cmd, out, later):
     else:
         out(bytes([1, 1]))   # ERR_UNSUPPORTED_CMD
 
+class TcpLink:
+    """One client at a time; a new connection replaces the old one (like the firmware)."""
+    def __init__(self, port):
+        self.srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.srv.bind(("0.0.0.0", port)); self.srv.listen(1)
+        self.conn = None
+        print(f"tcp:127.0.0.1:{port}", flush=True)
+    def fds(self): return [self.srv] + ([self.conn] if self.conn else [])
+    def read(self, ready):
+        if self.srv in ready:
+            if self.conn: self.conn.close()
+            self.conn, addr = self.srv.accept()
+            print(f"client {addr[0]}:{addr[1]}", file=sys.stderr, flush=True)
+            return None
+        if self.conn and self.conn in ready:
+            d = self.conn.recv(4096)
+            if not d: self.conn.close(); self.conn = None; return None
+            return d
+        return None
+    def write(self, b):
+        if self.conn:
+            try: self.conn.sendall(b)
+            except OSError: self.conn = None
+
+class PtyLink:
+    def __init__(self):
+        self.master, slave = pty.openpty()
+        tty.setraw(slave)
+        self.slave = slave
+        print(os.ttyname(slave), flush=True)
+    def fds(self): return [self.master]
+    def read(self, ready):
+        if self.master not in ready: return None
+        try: return os.read(self.master, 4096)
+        except OSError: time.sleep(0.2); return None
+    def write(self, b): os.write(self.master, b)
+
 def main():
-    master, slave = pty.openpty()
-    tty.setraw(slave)
-    print(os.ttyname(slave), flush=True)
+    link = TcpLink(int(sys.argv[sys.argv.index("--tcp") + 1])) if "--tcp" in sys.argv else PtyLink()
     buf, timers = b"", []
-    def out(p): os.write(master, b">" + struct.pack("<H", len(p)) + p)
+    def out(p): link.write(b">" + struct.pack("<H", len(p)) + p)
     def later(dt, p): timers.append((time.time() + dt, p))
     next_msg = time.time() + 20
     while True:
-        r, _, _ = select.select([master], [], [], 0.1)
-        if r:
-            try: buf += os.read(master, 4096)
-            except OSError: buf = b""; time.sleep(0.2); continue
+        r, _, _ = select.select(link.fds(), [], [], 0.1)
+        d = link.read(r) if r else None
+        if d:
+            buf += d
             while True:
                 i = buf.find(b"<")
                 if i < 0 or len(buf) < i + 3: buf = buf[i:] if i >= 0 else b""; break

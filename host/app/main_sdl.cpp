@@ -1,7 +1,7 @@
 // MeshSyd desktop: the CYD touch view (ui/UITask.cpp, unchanged) in an SDL2 window, driving a real
 // MeshCore companion node over USB serial.
 //
-//   meshsyd-desktop <serial-port> [--scale N] [--headless] [--script "cmd; cmd; ..."]
+//   meshsyd-desktop <serial-port | host:port> [--scale N] [--headless] [--script "cmd; cmd; ..."]
 //   script commands: wait <ms> · tap <x> <y> · drag <x1> <y1> <x2> <y2> · key space|h · shot <file.bmp> · quit
 //   (coordinates in panel pixels, 240x320; used for screenshots and UI smoke tests)
 //   mouse = touch · Space = BOOT click (screen off/on) · H = BOOT hold (Home) · Esc / close = quit
@@ -14,14 +14,20 @@
 #include <string>
 #include <vector>
 #include "Client.h"
-#include "SerialPort.h"
+#include "TcpSocket.h"
 #include "UITask.h"
 #include <lvgl.h>
 #include "target.h"
 
 using namespace meshsyd;
 
-static SerialPort g_port;
+// The concrete transport (serial or TCP) is chosen at runtime; the client talks to this forwarder.
+struct ForwardTransport : Transport {
+  Transport* t = nullptr;
+  bool write(const uint8_t* d, size_t n) override { return t && t->write(d, n); }
+  int read(uint8_t* b, size_t cap, int ms) override { return t ? t->read(b, cap, ms) : -1; }
+};
+static ForwardTransport g_port;
 static Client g_client(g_port);
 MyMesh the_mesh(g_client);
 HostDisplay display;
@@ -109,7 +115,7 @@ struct Script {
 };
 
 int main(int argc, char** argv) {
-  if (argc < 2) { fprintf(stderr, "usage: %s <serial-port> [--scale N] [--headless] [--script \"...\"]\n", argv[0]); return 2; }
+  if (argc < 2) { fprintf(stderr, "usage: %s <serial-port | host:port> [--scale N] [--headless] [--script \"...\"]\n", argv[0]); return 2; }
   bool headless = false;
   std::string script_src;
   for (int i = 2; i < argc; i++) {
@@ -120,7 +126,8 @@ int main(int argc, char** argv) {
   Script script(script_src);
 
   std::string err;
-  if (!g_port.open(argv[1], 115200, &err)) { fprintf(stderr, "%s\n", err.c_str()); return 1; }
+  g_port.t = openTransport(argv[1], &err);   // /dev/... = USB serial, host:port = TCP (WiFi companion, fake node)
+  if (!g_port.t) { fprintf(stderr, "%s\n", err.c_str()); return 1; }
   fprintf(stderr, "MeshSyd: connecting to %s ...\n", argv[1]);
   if (!the_mesh.start("meshsyd-desktop", &g_prefs, &err)) { fprintf(stderr, "MeshSyd: %s\n", err.c_str()); return 1; }
   g_iface.connected = true;

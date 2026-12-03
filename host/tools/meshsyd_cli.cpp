@@ -1,6 +1,6 @@
 // meshsyd-cli: talks to a MeshCore companion node over USB serial (companion protocol).
 //
-//   meshsyd-cli <port> info                    node, radio, battery, noise floor
+//   meshsyd-cli <port|host:port> info                    node, radio, battery, noise floor
 //   meshsyd-cli <port> contacts
 //   meshsyd-cli <port> channels
 //   meshsyd-cli <port> listen                  print incoming messages and adverts (Ctrl-C to stop)
@@ -9,13 +9,14 @@
 //   meshsyd-cli <port> advert [flood]
 //   meshsyd-cli <port> settime                 set the node clock from this computer
 #include <csignal>
+#include <memory>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
 #include <string>
 #include <vector>
 #include "../companion/Client.h"
-#include "../platform/posix/SerialPort.h"
+#include "../platform/posix/TcpSocket.h"
 
 using namespace meshsyd;
 
@@ -55,10 +56,10 @@ int main(int argc, char** argv) {
   std::string cmd = argv[2];
   signal(SIGINT, [](int) { g_stop = true; });
 
-  SerialPort port;
   std::string err;
-  if (!port.open(argv[1], 115200, &err)) { fprintf(stderr, "%s\n", err.c_str()); return 1; }
-  Client c(port);
+  std::unique_ptr<Transport> port(openTransport(argv[1], &err));   // /dev/... or host:port
+  if (!port) { fprintf(stderr, "%s\n", err.c_str()); return 1; }
+  Client c(*port);
   c.events.onUnhandled = [](const uint8_t* f, size_t n) {
     if (getenv("MESHSYD_TRACE")) fprintf(stderr, "[frame 0x%02x, %zu bytes]\n", f[0], n);
   };

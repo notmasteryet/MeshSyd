@@ -211,6 +211,7 @@ USB-enabled companion firmware, for example `CYD_LR1121_meshsyd_usb` / `WS_C6_LC
 cmake -S host -B host/build && cmake --build host/build
 host/build/test_client                                  # protocol tests (scripted fake node)
 host/build/meshsyd-cli /dev/ttyUSB0 info                # node, radio, battery, noise floor, clock
+host/build/meshsyd-cli 192.168.1.50:5000 info           # WiFi companion (TCP, same framing); any tool takes host:port
 host/build/meshsyd-cli /dev/ttyUSB0 contacts
 host/build/meshsyd-cli /dev/ttyUSB0 listen              # incoming DMs, channel messages, adverts
 host/build/meshsyd-cli /dev/ttyUSB0 dm Alice "hello"    # MeshSyd retry policy (3 direct + 1 flood)
@@ -230,7 +231,7 @@ LVGL 8.3.11 is fetched by CMake.
 host/build/meshsyd-desktop /dev/ttyUSB0 [--scale N]   # default 2
 #   mouse = touch · Space = BOOT click (screen off/on) · H = BOOT hold (Home) · Esc = quit
 # no hardware? a fake node on a pseudo-terminal:
-python3 host/tools/fake_node.py            # prints e.g. /dev/ttys004
+python3 host/tools/fake_node.py            # prints e.g. /dev/ttys004   (--tcp 5000: serve TCP instead)
 host/build/meshsyd-desktop /dev/ttys004
 # scripted (screenshots, UI smoke tests), no window:
 host/build/meshsyd-desktop /dev/ttys004 --headless --script "wait 3000; shot home.bmp; tap 90 300; wait 800; shot chats.bmp; quit"
