@@ -7,6 +7,8 @@
 //   mouse = touch · Space = BOOT click (screen off/on) · H = BOOT hold (Home) · Esc / close = quit
 #include <SDL.h>
 #include <cstdio>
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <ctime>
 #include <SPIFFS.h>
@@ -16,6 +18,9 @@
 #include "Client.h"
 #include "TcpSocket.h"
 #include "UITask.h"
+#ifndef __ANDROID__
+#include "icon_bmp.h"
+#endif
 #include <lvgl.h>
 #include "target.h"
 
@@ -59,6 +64,40 @@ uint8_t HostGfx::getTouch(uint16_t* x, uint16_t* y) {
   if (!g_mouse_down) return 0;
   *x = uint16_t(g_mx); *y = uint16_t(g_my);
   return 1;
+}
+
+// ---- presentation: fit the panel into the window at any (non-integer) scale, "sharp bilinear":
+// nearest-neighbour up to the next whole multiple into a render target, then a smooth downscale to the
+// exact fit. Crisp edges without uneven pixel sizes. Also maps window coordinates back to the panel.
+static SDL_Rect g_dst{ 0, 0, W, H };    // panel area in renderer output pixels
+static float g_px_per_pt = 1;           // output pixels per window point (HiDPI)
+static SDL_Texture* g_big = nullptr;
+static int g_big_k = 0;
+
+static void layoutPanel(SDL_Window* win, SDL_Renderer* ren) {
+  int ow, oh, ww, wh;
+  SDL_GetRendererOutputSize(ren, &ow, &oh);
+  SDL_GetWindowSize(win, &ww, &wh);
+  g_px_per_pt = ww > 0 ? float(ow) / float(ww) : 1.0f;
+  float sc = std::min(float(ow) / W, float(oh) / H);
+  g_dst.w = int(W * sc); g_dst.h = int(H * sc);
+  g_dst.x = (ow - g_dst.w) / 2; g_dst.y = (oh - g_dst.h) / 2;
+  int k = int(std::ceil(sc - 0.001f));
+  if (k < 1) k = 1;
+  if (k != g_big_k) {
+    if (g_big) SDL_DestroyTexture(g_big);
+    g_big = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_TARGET, W * k, H * k);
+    if (g_big) SDL_SetTextureScaleMode(g_big, SDL_ScaleModeLinear);
+    g_big_k = k;
+  }
+}
+
+static void windowToPanel(int x, int y) {
+  float px = x * g_px_per_pt, py = y * g_px_per_pt;
+  int lx = g_dst.w > 0 ? int((px - g_dst.x) * W / g_dst.w) : 0;
+  int ly = g_dst.h > 0 ? int((py - g_dst.y) * H / g_dst.h) : 0;
+  g_mx = lx < 0 ? 0 : lx >= W ? W - 1 : lx;
+  g_my = ly < 0 ? 0 : ly >= H ? H - 1 : ly;
 }
 
 static bool saveShot(const char* path) {
@@ -169,23 +208,29 @@ static int run(int argc, char** argv) {
 
   SDL_Window* win = nullptr; SDL_Renderer* ren = nullptr; SDL_Texture* tex = nullptr;
 #ifdef __ANDROID__
-  SDL_SetHint(SDL_HINT_ORIENTATIONS, "Portrait");
+  SDL_SetHint(SDL_HINT_ORIENTATIONS, "Portrait PortraitUpsideDown LandscapeLeft LandscapeRight");
   SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");   // Back = Home screen, not "close the app"
   const Uint32 win_flags = SDL_WINDOW_FULLSCREEN;
 #else
-  const Uint32 win_flags = SDL_WINDOW_ALLOW_HIGHDPI;
+  const Uint32 win_flags = SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_RESIZABLE;
 #endif
   if (SDL_Init(headless ? SDL_INIT_TIMER : SDL_INIT_VIDEO) != 0) return fail(std::string("SDL: ") + SDL_GetError());
   if (!headless) {
     std::string title = std::string("MeshSyd \xE2\x80\x94 ") + g_prefs.node_name;
     win = SDL_CreateWindow(title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, W * g_scale, H * g_scale, win_flags);
-    ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
-    SDL_RenderSetLogicalSize(ren, W, H);
-    SDL_RenderSetIntegerScale(ren, SDL_TRUE);   // crisp pixels: 3x on an 800x1280 tablet
+#ifndef __ANDROID__
+    if (SDL_Surface* ic = SDL_LoadBMP_RW(SDL_RWFromConstMem(meshsyd_icon_bmp, sizeof(meshsyd_icon_bmp)), 1)) {
+      SDL_SetWindowIcon(win, ic);   // docs/icon_source.png, 64x64
+      SDL_FreeSurface(ic);
+    }
+#endif
+    ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC | SDL_RENDERER_TARGETTEXTURE);
 #ifdef __ANDROID__
     SDL_EnableScreenSaver();   // let the tablet sleep on its own timeout
 #endif
     tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, W, H);
+    SDL_SetTextureScaleMode(tex, SDL_ScaleModeNearest);
+    layoutPanel(win, ren);
   }
 
   the_mesh.setListener(&ui_task);
@@ -204,12 +249,13 @@ static int run(int argc, char** argv) {
     while (!headless && SDL_PollEvent(&e)) {
       switch (e.type) {
         case SDL_QUIT: quit = true; break;
+        case SDL_WINDOWEVENT:
+          if (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) { layoutPanel(win, ren); g_fb_dirty = true; }   // resize / rotation
+          break;
         case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP: case SDL_MOUSEMOTION: {
           int lx = e.type == SDL_MOUSEMOTION ? e.motion.x : e.button.x;
           int ly = e.type == SDL_MOUSEMOTION ? e.motion.y : e.button.y;
-          // SDL already maps mouse events to the logical 240x320 size (SDL_RenderSetLogicalSize)
-          g_mx = lx < 0 ? 0 : lx >= W ? W - 1 : lx;
-          g_my = ly < 0 ? 0 : ly >= H ? H - 1 : ly;
+          windowToPanel(lx, ly);
           if (getenv("MESHSYD_TRACE_TOUCH") && e.type != SDL_MOUSEMOTION) fprintf(stderr, "mouse %s %d,%d\n", e.type == SDL_MOUSEBUTTONDOWN ? "down" : "up", g_mx, g_my);
           if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) g_mouse_down = true;
           if (e.type == SDL_MOUSEBUTTONUP && e.button.button == SDL_BUTTON_LEFT) g_mouse_down = false;
@@ -253,12 +299,22 @@ static int run(int argc, char** argv) {
       uint8_t b = display.gfx()->brightness;
       uint8_t m = b == 0 ? 0 : uint8_t(96 + (159 * b) / 255);   // dim like a backlight; 0 = dark
       SDL_SetTextureColorMod(tex, m, m, m);
-      SDL_RenderClear(ren);
-      SDL_RenderCopy(ren, tex, nullptr, nullptr);
+      SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+      if (g_big && g_big_k > 1) {
+        SDL_SetRenderTarget(ren, g_big);
+        SDL_RenderCopy(ren, tex, nullptr, nullptr);   // nearest, whole multiple
+        SDL_SetRenderTarget(ren, nullptr);
+        SDL_RenderClear(ren);
+        SDL_RenderCopy(ren, g_big, nullptr, &g_dst);  // smooth, exact fit
+      } else {
+        SDL_RenderClear(ren);
+        SDL_RenderCopy(ren, tex, nullptr, &g_dst);
+      }
       SDL_RenderPresent(ren);
     }
     SDL_Delay(4);
   }
+  if (g_big) SDL_DestroyTexture(g_big);
   if (tex) SDL_DestroyTexture(tex);
   if (ren) SDL_DestroyRenderer(ren);
   if (win) SDL_DestroyWindow(win);
