@@ -22,15 +22,11 @@ import java.util.List;
 /**
  * USB serial link to the node (Android has no /dev/tty access for apps): permission, open 115200 8N1
  * with DTR/RTS low (high resets a CYD through its auto-reset circuit), a read thread that hands bytes
- * to native code, and write() that native code calls. State to native: 1 open, -1 failed/unplugged.
+ * to native code through NodeLink. The serial stream is already in the companion framing.
  */
 public final class UsbLink {
     private static final String TAG = "MeshSyd";
     private static final String ACTION_PERMISSION = "com.meshsyd.app.USB_PERMISSION";
-
-    private static native void nativeInit();
-    private static native void nativeOnData(byte[] data);
-    private static native void nativeOnState(int state);
 
     private static UsbSerialPort port;
     private static SerialInputOutputManager io;
@@ -52,18 +48,17 @@ public final class UsbLink {
     static boolean hasDevice(Context c) { return findDriver(c) != null; }
 
     static void start(final Activity a) {
-        nativeInit();
         final UsbManager um = (UsbManager) a.getSystemService(Context.USB_SERVICE);
         final UsbSerialDriver drv = findDriver(a);
-        if (um == null || drv == null) { nativeOnState(-1); return; }
+        if (um == null || drv == null) { NodeLink.nativeOnState(-1); return; }
         receiver = new BroadcastReceiver() {
             @Override public void onReceive(Context c, Intent i) {
                 if (ACTION_PERMISSION.equals(i.getAction())) {
                     if (um.hasPermission(drv.getDevice())) open(um, drv);
-                    else { Log.w(TAG, "USB permission denied"); nativeOnState(-1); }
+                    else { Log.w(TAG, "USB permission denied"); NodeLink.nativeOnState(-1); }
                 } else if (UsbManager.ACTION_USB_DEVICE_DETACHED.equals(i.getAction())) {
                     UsbDevice d = i.getParcelableExtra(UsbManager.EXTRA_DEVICE);
-                    if (d != null && d.getDeviceId() == drv.getDevice().getDeviceId()) { Log.i(TAG, "node unplugged"); close(); nativeOnState(-1); }
+                    if (d != null && d.getDeviceId() == drv.getDevice().getDeviceId()) { Log.i(TAG, "node unplugged"); close(); NodeLink.nativeOnState(-1); }
                 }
             }
         };
@@ -87,21 +82,21 @@ public final class UsbLink {
             port.setParameters(115200, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE);
             try { port.setDTR(false); port.setRTS(false); } catch (Exception ignored) { }
             io = new SerialInputOutputManager(port, new SerialInputOutputManager.Listener() {
-                @Override public void onNewData(byte[] data) { nativeOnData(data); }
-                @Override public void onRunError(Exception e) { Log.w(TAG, "USB read: " + e); nativeOnState(-1); }
+                @Override public void onNewData(byte[] data) { NodeLink.nativeOnData(data); }
+                @Override public void onRunError(Exception e) { Log.w(TAG, "USB read: " + e); NodeLink.nativeOnState(-1); }
             });
             io.start();
+            NodeLink.writer = UsbLink::write;
             Log.i(TAG, "USB open: " + drv.getClass().getSimpleName() + " " + drv.getDevice().getDeviceName());
-            nativeOnState(1);
+            NodeLink.nativeOnState(1);
         } catch (Exception e) {
             Log.e(TAG, "USB open failed: " + e);
             close();
-            nativeOnState(-1);
+            NodeLink.nativeOnState(-1);
         }
     }
 
-    /** Called from the native (SDL) thread. */
-    public static boolean write(byte[] data) {
+    private static boolean write(byte[] data) {
         UsbSerialPort p = port;
         if (p == null) return false;
         try { p.write(data, 1000); return true; }

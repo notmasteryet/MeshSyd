@@ -1,4 +1,6 @@
-// Android side of the native app: USB transport fed by UsbLink.java, stderr → logcat, app storage.
+// Android side of the native app: the node link fed by NodeLink.java (USB via UsbLink, Bluetooth via
+// BleLink, both speaking the serial '<'/'>' stream framing), or a TCP target picked in the connect
+// dialog; stderr → logcat; app storage.
 #include <android/log.h>
 #include <jni.h>
 #include <SDL.h>
@@ -11,10 +13,11 @@
 #include <thread>
 #include <unistd.h>
 #include "Client.h"
+#include "TcpSocket.h"
 
 namespace {
 
-class AndroidUsbTransport : public meshsyd::Transport {
+class AndroidLinkTransport : public meshsyd::Transport {
 public:
   bool write(const uint8_t* d, size_t n) override {
     if (state() != 1 || !_cls) return false;
@@ -43,10 +46,17 @@ public:
     _cv.notify_all();
   }
   int state() { std::lock_guard<std::mutex> lk(_m); return _state; }
-  bool waitOpen(int ms) {
+  // Waits (no timeout: the user may be pairing or picking a node) until the link opens (1), fails
+  // (-1), the user quits (-2) or picks a TCP target (2).
+  int waitDecision(std::string* tcp) {
     std::unique_lock<std::mutex> lk(_m);
-    _cv.wait_for(lk, std::chrono::milliseconds(ms), [&] { return _state != 0; });
-    return _state == 1;
+    _cv.wait(lk, [&] { return _state != 0; });
+    if (_state == 2 && tcp) *tcp = _tcp;
+    return _state;
+  }
+  void setTcp(const std::string& t) {
+    { std::lock_guard<std::mutex> lk(_m); _tcp = t; _state = 2; }
+    _cv.notify_all();
   }
   void init(JNIEnv* env, jclass cls) {
     if (_cls) return;
@@ -57,28 +67,41 @@ private:
   std::mutex _m;
   std::condition_variable _cv;
   std::deque<uint8_t> _q;
-  int _state = 0;   // 0 waiting for permission/open, 1 open, -1 failed or unplugged
+  int _state = 0;   // 0 waiting, 1 open, -1 failed/unplugged/disconnected, -2 user quit, 2 TCP target given
+  std::string _tcp;
   jclass _cls = nullptr;
   jmethodID _write = nullptr;
 };
 
-AndroidUsbTransport g_usb;
+AndroidLinkTransport g_link;
 
 }  // namespace
 
-extern "C" JNIEXPORT void JNICALL Java_com_meshsyd_app_UsbLink_nativeInit(JNIEnv* env, jclass cls) { g_usb.init(env, cls); }
-extern "C" JNIEXPORT void JNICALL Java_com_meshsyd_app_UsbLink_nativeOnState(JNIEnv*, jclass, jint s) { g_usb.setState(s); }
-extern "C" JNIEXPORT void JNICALL Java_com_meshsyd_app_UsbLink_nativeOnData(JNIEnv* env, jclass, jbyteArray a) {
+extern "C" JNIEXPORT void JNICALL Java_com_meshsyd_app_NodeLink_nativeInit(JNIEnv* env, jclass cls) { g_link.init(env, cls); }
+extern "C" JNIEXPORT void JNICALL Java_com_meshsyd_app_NodeLink_nativeOnState(JNIEnv*, jclass, jint s) { g_link.setState(s); }
+extern "C" JNIEXPORT void JNICALL Java_com_meshsyd_app_NodeLink_nativeOnData(JNIEnv* env, jclass, jbyteArray a) {
   jsize n = env->GetArrayLength(a);
   jbyte* p = env->GetByteArrayElements(a, nullptr);
-  g_usb.push((const uint8_t*)p, size_t(n));
+  g_link.push((const uint8_t*)p, size_t(n));
   env->ReleaseByteArrayElements(a, p, JNI_ABORT);
 }
+extern "C" JNIEXPORT void JNICALL Java_com_meshsyd_app_NodeLink_nativeSetTcpTarget(JNIEnv* env, jclass, jstring t) {
+  const char* c = env->GetStringUTFChars(t, nullptr);
+  g_link.setTcp(c);
+  env->ReleaseStringUTFChars(t, c);
+}
 
-// Waits for the user to grant USB permission (system dialog) and the port to open.
-meshsyd::Transport* androidUsbTransport(std::string* err) {
-  if (g_usb.waitOpen(120000)) return &g_usb;
-  if (err) *err = "No USB connection to the node (permission denied, unplugged, or the adapter isn't supported).";
+// The connection chosen on the Java side: USB or Bluetooth (this transport), or TCP (opened here).
+// Returns null with *err set, or with *err empty if the user quit.
+meshsyd::Transport* androidLinkTransport(std::string* err, std::string* label) {
+  std::string tcp;
+  int st = g_link.waitDecision(&tcp);
+  if (st == 1) { if (label) *label = "node"; return &g_link; }
+  if (st == 2) {
+    if (label) *label = tcp;
+    return meshsyd::openTransport(tcp, err);
+  }
+  if (err) *err = st == -2 ? "" : "Could not connect to the node (permission denied, out of range, unplugged, or unsupported adapter).";
   return nullptr;
 }
 

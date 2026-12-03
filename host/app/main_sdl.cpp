@@ -157,7 +157,7 @@ struct Script {
 
 #ifdef __ANDROID__
 // android/app/src/main/cpp/android_glue.cpp
-meshsyd::Transport* androidUsbTransport(std::string* err);
+meshsyd::Transport* androidLinkTransport(std::string* err, std::string* label);
 void androidSetup();
 static const char* kAppName = "meshsyd-android";
 #else
@@ -199,14 +199,17 @@ static int run(int argc, char** argv) {
   Script script(script_src);
 
   std::string err;
+  std::string label = argv[1];
 #ifdef __ANDROID__
-  if (!strcmp(argv[1], "usb")) g_port.t = androidUsbTransport(&err);   // UsbLink.java: permission + port
-  else
+  if (!strcmp(argv[1], "link")) {   // MeshSydActivity: USB, Bluetooth, or a TCP address from the connect dialog
+    g_port.t = androidLinkTransport(&err, &label);
+    if (!g_port.t && err.empty()) { fflush(stderr); _exit(0); }   // user quit in the dialog
+  } else
 #endif
   g_port.t = openTransport(argv[1], &err);   // /dev/... = USB serial, host:port = TCP (WiFi companion, fake node)
   if (!g_port.t) return fail(err);
-  fprintf(stderr, "MeshSyd: connecting to %s ...\n", argv[1]);
-  if (!the_mesh.start(kAppName, &g_prefs, &err)) return fail(std::string(argv[1]) + ": " + err);
+  fprintf(stderr, "MeshSyd: connecting to %s ...\n", label.c_str());
+  if (!the_mesh.start(kAppName, &g_prefs, &err)) return fail(label + ": " + err);
   g_iface.connected = true;
   {   // saved state (history, MeshSyd prefs) per node: <home>/<first 4 bytes of its public key>
     static std::string base = getenv("MESHSYD_HOME") ? getenv("MESHSYD_HOME") : std::string(getenv("HOME") ? getenv("HOME") : ".") + "/.meshsyd";
