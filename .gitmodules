@@ -1,0 +1,4 @@
+[submodule "meshcore"]
+	path = meshcore
+	url = https://github.com/notmasteryet/MeshCore.git
+	branch = meshsyd-core

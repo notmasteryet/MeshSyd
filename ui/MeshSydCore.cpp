@@ -1,6 +1,9 @@
 // MeshSyd core: data, history, mesh actions and callbacks. Shared by every MeshSyd view
 // (ui-cyd/UITask.cpp = CYD touch, ui-cyd/pocket/UIPocket.cpp = C6 pocket + encoder).
 #include "meshsyd_ui.h"
+#if defined(MESH_DEBUG) && defined(ENABLE_USB_INTERFACE)
+  #error "MESH_DEBUG prints to Serial, which carries the USB companion protocol in this build"
+#endif
 #include <SPIFFS.h>
 #include <helpers/AdvertDataHelpers.h>
 #include <helpers/TxtDataHelpers.h>

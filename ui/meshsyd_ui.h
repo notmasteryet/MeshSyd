@@ -5,7 +5,7 @@
 #include <lvgl.h>
 #include <time.h>
 #include <math.h>
-#include "../MyMesh.h"
+#include "MyMesh.h"
 
 #define MESHSYD_VERSION "0.2"
 #define INVITE_PREFIX "Join channel \""

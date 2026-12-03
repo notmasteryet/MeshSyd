@@ -1,7 +1,16 @@
-# MeshSyd: touch UI for the CYD + LR1121 companion
+# MeshSyd: on-device UI for MeshCore companions
 
-MeshSyd is an LVGL 8.3 touch interface for MeshCore's companion radio firmware. It's built for
-a modified ESP32-2432S028 "Cheap Yellow Display" (classic ESP32, 4 MB flash, no PSRAM) with a
+MeshSyd is an LVGL 8.3 interface for MeshCore's companion radio firmware. It runs on two boards:
+
+| Board | View | Envs |
+|---|---|---|
+| Modified CYD (ESP32-2432S028) + LR1121, 240×320 portrait, resistive touch | `ui/UITask.cpp` | `CYD_LR1121_meshsyd`, `_debug`, `_usb` |
+| Waveshare ESP32-C6-LCD-1.47 + SX1262, 320×172 landscape, rotary encoder | `ui/pocket/UIPocket.cpp` | `WS_C6_LCD147_meshsyd`, `_debug`, `_usb` |
+
+`_debug` adds serial logs; `_usb` also serves the companion protocol over USB (BLE stays on).
+The rest of this guide covers the CYD in detail.
+
+The CYD build targets a modified ESP32-2432S028 "Cheap Yellow Display" (classic ESP32, 4 MB flash, no PSRAM) with a
 Semtech LR1121 LoRa radio. The screen is used in portrait at 240×320 with resistive XPT2046 touch.
 
 It works on its own and alongside the official MeshCore phone apps over Bluetooth.
@@ -59,8 +68,9 @@ That takes a few minutes.
 ### 2. Get the source
 
 ```bash
-git clone -b meshsyd https://github.com/notmasteryet/MeshCore.git
-cd MeshCore
+git clone --recurse-submodules https://github.com/notmasteryet/meshsyd.git
+cd meshsyd
+# already cloned without submodules:  git submodule update --init
 ```
 
 ### 3. Build
@@ -68,6 +78,8 @@ cd MeshCore
 ```bash
 pio run -e CYD_LR1121_meshsyd          # release
 pio run -e CYD_LR1121_meshsyd_debug    # same, plus serial logs (heap, touch, every packet)
+pio run -e CYD_LR1121_meshsyd_usb      # release + companion protocol over USB serial
+pio run -e WS_C6_LCD147_meshsyd        # pocket (C6 + SX1262)
 ```
 
 The firmware ends up at `.pio/build/<env>/firmware.bin` (about 1.7 MB of the 3 MB app partition).
@@ -160,8 +172,16 @@ SPIFFS. Saved passwords are stored in plain text.
 
 ## Development notes
 
-- UI code: `examples/companion_radio/ui-cyd/` (`UITask.cpp`), LVGL config `lv_conf.h`.
-- Mesh hooks: small `ui*` helpers and listener callbacks added to `examples/companion_radio/MyMesh.{h,cpp}`.
+- Layout: `ui/` = shared core (`MeshSydCore.cpp`, `meshsyd_ui.h`, `lv_conf.h`, fonts), CYD touch view
+  (`UITask.cpp`), pocket encoder view (`pocket/UIPocket.cpp`); `variants/` = boards; `tools/mkfont.py` = fonts.
+- MeshCore is the submodule `meshcore/`, branch `meshsyd-core` of the fork: upstream MeshCore plus one commit
+  with the on-device UI hooks (`ui*` helpers and listener callbacks in `examples/companion_radio/MyMesh.{h,cpp}`).
+  PlatformIO compiles it straight from the submodule (`src_dir = meshcore/src`), so it builds exactly like an
+  in-tree MeshCore variant. Bumping MeshCore: rebase that commit on the new release tag, update the submodule,
+  and re-check `[arduino_base]`/`[esp32_base]` in `platformio.ini` against MeshCore's own.
+- USB: the `*_meshsyd_usb` envs also serve the companion protocol over USB serial (BLE stays on), for a
+  computer or Android app. They can't use `MESH_DEBUG` (logs share the port). On the CYD (CH340), open the
+  port with DTR/RTS deasserted or the board resets on connect.
 - Memory: classic ESP32 with no PSRAM. LVGL uses the heap (`LV_MEM_CUSTOM`). Bluetooth Classic RAM is
   released at boot. About 30–55 KB of heap stays free. LVGL is kept out of IRAM (it's full).
 - LVGL asserts reboot with a log line instead of hanging.
@@ -172,8 +192,8 @@ The `fonts/*.c` files are generated with `tools/cyd_ui/mkfont.py` (Python + Pill
 stand-in for lv_font_conv):
 
 ```bash
-python tools/cyd_ui/mkfont.py <font.ttf> <size_px> <c_name> "<ranges>" <out.c>
-# e.g. python tools/cyd_ui/mkfont.py Inter-Regular.ttf 12 inter_12 "0x20-0x7E,0xA0-0xFF,0x400-0x45F" inter_12.c
+python tools/mkfont.py <font.ttf> <size_px> <c_name> "<ranges>" <out.c>
+# e.g. python tools/mkfont.py Inter-Regular.ttf 12 inter_12 "0x20-0x7E,0xA0-0xFF,0x400-0x45F" inter_12.c
 ```
 
 Sources:

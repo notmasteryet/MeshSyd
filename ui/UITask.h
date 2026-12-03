@@ -9,8 +9,8 @@
 #include <helpers/MultiSerialInterface.h>
 #include <Arduino.h>
 
-#include "../AbstractUITask.h"
-#include "../NodePrefs.h"
+#include "AbstractUITask.h"   // meshcore/examples/companion_radio
+#include "NodePrefs.h"
 
 #ifndef CYD_MAX_MSGS
   #define CYD_MAX_MSGS 48
