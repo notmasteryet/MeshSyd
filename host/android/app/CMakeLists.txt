@@ -1,0 +1,42 @@
+cmake_minimum_required(VERSION 3.18)
+project(meshsyd_android C CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+set(HOST ${CMAKE_CURRENT_SOURCE_DIR}/../..)
+set(UI ${HOST}/../ui)
+set(COMPAT ${HOST}/compat)
+
+# SDL2 from the pinned submodule (its Java glue is compiled from the same checkout)
+set(SDL_STATIC OFF CACHE BOOL "" FORCE)
+set(SDL_SHARED ON CACHE BOOL "" FORCE)
+set(SDL_TEST OFF CACHE BOOL "" FORCE)
+add_subdirectory(${HOST}/third_party/SDL ${CMAKE_BINARY_DIR}/SDL)
+
+include(FetchContent)
+FetchContent_Declare(lvgl URL https://github.com/lvgl/lvgl/archive/refs/tags/v8.3.11.tar.gz
+                     SOURCE_SUBDIR no-cmake)
+FetchContent_MakeAvailable(lvgl)
+file(GLOB_RECURSE LVGL_SRC ${lvgl_SOURCE_DIR}/src/*.c)
+add_library(lvgl_meshsyd STATIC ${LVGL_SRC})
+target_compile_definitions(lvgl_meshsyd PUBLIC LV_CONF_INCLUDE_SIMPLE)
+target_include_directories(lvgl_meshsyd PUBLIC ${COMPAT} ${UI} ${lvgl_SOURCE_DIR})
+target_compile_options(lvgl_meshsyd PRIVATE -w)
+
+file(GLOB FONTS ${UI}/fonts/*.c)
+# SDLActivity loads the last library in getLibraries(): "main"
+add_library(main SHARED
+    ${HOST}/app/main_sdl.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/main/cpp/android_glue.cpp
+    ${COMPAT}/HostMesh.cpp
+    ${HOST}/companion/Client.cpp
+    ${HOST}/companion/Framer.cpp
+    ${HOST}/platform/posix/SerialPort.cpp
+    ${HOST}/platform/posix/TcpSocket.cpp
+    ${UI}/MeshSydCore.cpp
+    ${UI}/UITask.cpp
+    ${FONTS})
+target_include_directories(main BEFORE PRIVATE ${COMPAT} ${UI} ${HOST}/companion ${HOST}/platform/posix)
+target_compile_definitions(main PRIVATE MESHSYD_HOST CYD_LVGL PIN_LED_R=4 PIN_LED_G=17 PIN_LED_B=16)
+target_compile_options(main PRIVATE -Wno-unused-parameter)
+target_link_libraries(main SDL2 lvgl_meshsyd log android)

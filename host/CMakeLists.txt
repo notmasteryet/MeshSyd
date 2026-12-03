@@ -29,7 +29,7 @@ find_package(SDL2 QUIET)
 if(MESHSYD_DESKTOP AND SDL2_FOUND AND UNIX)
   include(FetchContent)
   # sources only (SOURCE_SUBDIR that doesn't exist = don't add LVGL's own CMake); built below with ui/lv_conf.h
-  FetchContent_Declare(lvgl GIT_REPOSITORY https://github.com/lvgl/lvgl.git GIT_TAG v8.3.11 GIT_SHALLOW TRUE
+  FetchContent_Declare(lvgl URL https://github.com/lvgl/lvgl/archive/refs/tags/v8.3.11.tar.gz
                        SOURCE_SUBDIR no-cmake)
   FetchContent_MakeAvailable(lvgl)
   enable_language(C)

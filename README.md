@@ -244,4 +244,23 @@ host/build/meshsyd-desktop /dev/ttys004 --headless --script "wait 3000; shot hom
 - Not on the host yet: echo counting ("heard by N repeaters", needs raw packet logs), recently-heard list,
   Bluetooth settings (shown as off). The pocket (button) view is board-specific and not built here.
 - `MESHSYD_TRACE_TOUCH=1` prints which LVGL object each press lands on.
-- Next: fbdev/DRM backend (Pi kiosk), then Android (NDK + a Java USB bridge), e-ink view.
+- Next: e-ink view; Pi (fbdev/DRM) is low priority.
+
+### Android
+
+`host/android/`: the same app (SDL2 from the `host/third_party/SDL` submodule) as an APK. Connects to
+a node over USB OTG (usb-serial-for-android: CH340 = CYD, Espressif USB = C6, CP210x) or TCP. Tested on a
+Fire HD 8 (12th gen, Fire OS 8).
+
+```bash
+git submodule update --init host/third_party/SDL
+cd host/android && ./gradlew assembleDebug        # needs JDK 17, Android SDK 34, NDK 26.3, CMake 3.22.1
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+# plug the node into the tablet (OTG): Android offers to open MeshSyd and asks for USB permission.
+# without a node: the fake node on the computer, through the adb cable
+python3 host/tools/fake_node.py --tcp 5000 &  adb reverse tcp:5000 tcp:5000
+adb shell am start -n com.meshsyd.app/.MeshSydActivity --es target 127.0.0.1:5000   # remembered
+```
+
+Only arm64 is built by default (`-PmeshsydAbis=arm64-v8a,armeabi-v7a,x86_64` for more). Back = Home screen.
+Logs: `adb logcat -s MeshSyd`.

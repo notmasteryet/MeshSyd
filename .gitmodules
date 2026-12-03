@@ -2,3 +2,7 @@
 	path = meshcore
 	url = https://github.com/notmasteryet/MeshCore.git
 	branch = meshsyd-core
+[submodule "host/third_party/SDL"]
+	path = host/third_party/SDL
+	url = https://github.com/libsdl-org/SDL.git
+	shallow = true

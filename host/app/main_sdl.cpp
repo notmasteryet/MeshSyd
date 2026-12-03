@@ -114,7 +114,37 @@ struct Script {
   }
 };
 
+#ifdef __ANDROID__
+// android/app/src/main/cpp/android_glue.cpp
+meshsyd::Transport* androidUsbTransport(std::string* err);
+void androidSetup();
+static const char* kAppName = "meshsyd-android";
+#else
+static const char* kAppName = "meshsyd-desktop";
+#endif
+
+static int fail(const std::string& msg) {
+  fprintf(stderr, "MeshSyd: %s\n", msg.c_str());
+#ifdef __ANDROID__
+  SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "MeshSyd", msg.c_str(), nullptr);
+  exit(1);   // a fresh process next time: LVGL and the UI are process-wide singletons
+#endif
+  return 1;
+}
+
+static int run(int argc, char** argv);
+
 int main(int argc, char** argv) {
+#ifdef __ANDROID__
+  androidSetup();
+  int rc = run(argc, argv);
+  exit(rc);
+#else
+  return run(argc, argv);
+#endif
+}
+
+static int run(int argc, char** argv) {
   if (argc < 2) { fprintf(stderr, "usage: %s <serial-port | host:port> [--scale N] [--headless] [--script \"...\"]\n", argv[0]); return 2; }
   bool headless = false;
   std::string script_src;
@@ -126,20 +156,35 @@ int main(int argc, char** argv) {
   Script script(script_src);
 
   std::string err;
+#ifdef __ANDROID__
+  if (!strcmp(argv[1], "usb")) g_port.t = androidUsbTransport(&err);   // UsbLink.java: permission + port
+  else
+#endif
   g_port.t = openTransport(argv[1], &err);   // /dev/... = USB serial, host:port = TCP (WiFi companion, fake node)
-  if (!g_port.t) { fprintf(stderr, "%s\n", err.c_str()); return 1; }
+  if (!g_port.t) return fail(err);
   fprintf(stderr, "MeshSyd: connecting to %s ...\n", argv[1]);
-  if (!the_mesh.start("meshsyd-desktop", &g_prefs, &err)) { fprintf(stderr, "MeshSyd: %s\n", err.c_str()); return 1; }
+  if (!the_mesh.start(kAppName, &g_prefs, &err)) return fail(std::string(argv[1]) + ": " + err);
   g_iface.connected = true;
   fprintf(stderr, "MeshSyd: connected to %s, %d contacts\n", g_prefs.node_name, the_mesh.getNumContacts());
 
   SDL_Window* win = nullptr; SDL_Renderer* ren = nullptr; SDL_Texture* tex = nullptr;
-  if (SDL_Init(headless ? SDL_INIT_TIMER : SDL_INIT_VIDEO) != 0) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
+#ifdef __ANDROID__
+  SDL_SetHint(SDL_HINT_ORIENTATIONS, "Portrait");
+  SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");   // Back = Home screen, not "close the app"
+  const Uint32 win_flags = SDL_WINDOW_FULLSCREEN;
+#else
+  const Uint32 win_flags = SDL_WINDOW_ALLOW_HIGHDPI;
+#endif
+  if (SDL_Init(headless ? SDL_INIT_TIMER : SDL_INIT_VIDEO) != 0) return fail(std::string("SDL: ") + SDL_GetError());
   if (!headless) {
     std::string title = std::string("MeshSyd \xE2\x80\x94 ") + g_prefs.node_name;
-    win = SDL_CreateWindow(title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, W * g_scale, H * g_scale, SDL_WINDOW_ALLOW_HIGHDPI);
+    win = SDL_CreateWindow(title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, W * g_scale, H * g_scale, win_flags);
     ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     SDL_RenderSetLogicalSize(ren, W, H);
+    SDL_RenderSetIntegerScale(ren, SDL_TRUE);   // crisp pixels: 3x on an 800x1280 tablet
+#ifdef __ANDROID__
+    SDL_EnableScreenSaver();   // let the tablet sleep on its own timeout
+#endif
     tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, W, H);
   }
 
@@ -173,12 +218,19 @@ int main(int argc, char** argv) {
         case SDL_KEYDOWN:
           if (e.key.keysym.sym == SDLK_ESCAPE) quit = true;
           if (e.key.keysym.sym == SDLK_SPACE) user_btn.pending = BUTTON_EVENT_CLICK;
-          if (e.key.keysym.sym == SDLK_h) user_btn.pending = BUTTON_EVENT_LONG_PRESS;
+          if (e.key.keysym.sym == SDLK_h || e.key.keysym.sym == SDLK_AC_BACK) user_btn.pending = BUTTON_EVENT_LONG_PRESS;
           break;
       }
     }
     the_mesh.loop();
-    if (!the_mesh.connected()) { fprintf(stderr, "MeshSyd: node disconnected\n"); g_iface.connected = false; quit = true; }
+    if (!the_mesh.connected()) {
+      g_iface.connected = false;
+#ifdef __ANDROID__
+      return fail("The node disconnected.");
+#endif
+      fprintf(stderr, "MeshSyd: node disconnected\n");
+      quit = true;
+    }
     ui_task.loop();
     if (getenv("MESHSYD_TRACE_TOUCH")) {   // which object LVGL thinks is pressed
       static lv_obj_t* last = nullptr; static bool was = false;

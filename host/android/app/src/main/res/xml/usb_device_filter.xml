@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <usb-device vendor-id="6790" product-id="29987" />  <!-- 1a86:7523 CH340 (CYD) -->
+    <usb-device vendor-id="6790" product-id="21972" />  <!-- 1a86:55d4 CH9102 -->
+    <usb-device vendor-id="12346" product-id="4097" />  <!-- 303a:1001 Espressif USB Serial/JTAG (C6) -->
+    <usb-device vendor-id="4292" product-id="60000" />  <!-- 10c4:ea60 CP210x -->
+</resources>
