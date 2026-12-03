@@ -12,6 +12,8 @@
 #include <cstring>
 #include <ctime>
 #include <SPIFFS.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -166,7 +168,8 @@ static int fail(const std::string& msg) {
   fprintf(stderr, "MeshSyd: %s\n", msg.c_str());
 #ifdef __ANDROID__
   SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "MeshSyd", msg.c_str(), nullptr);
-  exit(1);   // a fresh process next time: LVGL and the UI are process-wide singletons
+  fflush(stderr);
+  _exit(1);   // fresh process next time (LVGL/UI are singletons); no static destructors while the USB/log threads run
 #endif
   return 1;
 }
@@ -177,7 +180,8 @@ int main(int argc, char** argv) {
 #ifdef __ANDROID__
   androidSetup();
   int rc = run(argc, argv);
-  exit(rc);
+  fflush(stderr);
+  _exit(rc);
 #else
   return run(argc, argv);
 #endif
@@ -204,6 +208,13 @@ static int run(int argc, char** argv) {
   fprintf(stderr, "MeshSyd: connecting to %s ...\n", argv[1]);
   if (!the_mesh.start(kAppName, &g_prefs, &err)) return fail(std::string(argv[1]) + ": " + err);
   g_iface.connected = true;
+  {   // saved state (history, MeshSyd prefs) per node: <home>/<first 4 bytes of its public key>
+    static std::string base = getenv("MESHSYD_HOME") ? getenv("MESHSYD_HOME") : std::string(getenv("HOME") ? getenv("HOME") : ".") + "/.meshsyd";
+    char id[9]; const uint8_t* k = the_mesh.selfPubKey();
+    snprintf(id, sizeof(id), "%02x%02x%02x%02x", k[0], k[1], k[2], k[3]);
+    mkdir(base.c_str(), 0700);
+    setenv("MESHSYD_HOME", (base + "/" + id).c_str(), 1);
+  }
   fprintf(stderr, "MeshSyd: connected to %s, %d contacts\n", g_prefs.node_name, the_mesh.getNumContacts());
 
   SDL_Window* win = nullptr; SDL_Renderer* ren = nullptr; SDL_Texture* tex = nullptr;

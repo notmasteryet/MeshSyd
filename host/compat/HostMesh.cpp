@@ -183,6 +183,7 @@ bool MyMesh::start(const char* app_name, NodePrefs* prefs, std::string* err) {
     if (!_connected) break;
   }
   if (!ok) { if (err) *err = "node did not answer (is it running a USB companion firmware?)"; _connected = false; return false; }
+  memcpy(_self_pub, self.pub.data(), PUB_KEY_SIZE);
   if (prefs) {
     prefs->freq = float(self.freq_mhz); prefs->bw = float(self.bw_khz);
     prefs->sf = self.sf; prefs->cr = self.cr; prefs->tx_power_dbm = int8_t(self.tx_power);

@@ -73,6 +73,7 @@ public:
   bool start(const char* app_name, NodePrefs* prefs, std::string* err);
   void loop();                      // dispatch queued events, periodic radio stats / battery
   bool connected() const { return _connected; }
+  const uint8_t* selfPubKey() const { return _self_pub; }   // valid after start()
 
   // ---- read side ----
   bool clock_trusted = true;        // host clock is the computer's
@@ -132,4 +133,5 @@ private:
   int _noise = 0; float _rssi = 0; uint16_t _batt_mv = 0;
   uint32_t _next_stats = 0, _next_batt = 0;
   mesh::Packet _pkt;
+  uint8_t _self_pub[PUB_KEY_SIZE] = {};
 };
