@@ -1776,7 +1776,9 @@ static void splash() {
   lv_refr_now(NULL);
 }
 
-void UITask::begin(DisplayDriver* disp, SensorManager* sensors, NodePrefs* node_prefs) {
+void UITask::begin(DisplayDriver* disp, SensorManager* sensors, NodePrefs* node_prefs, MultiSerialInterface* serial,
+                   BaseChatMesh* mesh, uint32_t ble_pin, const char* ver, const char* build_date) {
+  _interfaceManager = serial;
   coreBegin(disp, sensors, node_prefs);
   buf1 = (lv_color_t*)heap_caps_malloc(240 * BUF_LINES * sizeof(lv_color_t), MALLOC_CAP_DMA | MALLOC_CAP_8BIT);
   lv_init();

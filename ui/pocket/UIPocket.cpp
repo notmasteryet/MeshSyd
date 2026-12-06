@@ -1597,7 +1597,9 @@ static void splash() {
   lv_refr_now(NULL);
 }
 
-void UITask::begin(DisplayDriver* disp, SensorManager* sensors, NodePrefs* node_prefs) {
+void UITask::begin(DisplayDriver* disp, SensorManager* sensors, NodePrefs* node_prefs, MultiSerialInterface* serial,
+                   BaseChatMesh* mesh, uint32_t ble_pin, const char* ver, const char* build_date) {
+  _interfaceManager = serial;
   coreBegin(disp, sensors, node_prefs);
   styles_init();
   encoder_init();

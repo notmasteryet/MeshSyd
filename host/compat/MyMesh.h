@@ -91,7 +91,6 @@ public:
 
   // ---- actions (same semantics as the firmware helpers) ----
   void savePrefs();                 // pushes the node name
-  bool advert() { return uiAdvert(false); }
   int  sendMessage(const ContactInfo& to, uint32_t ts, uint8_t attempt, const char* text, uint32_t& expected_ack, uint32_t& est_timeout);
   bool sendGroupMessage(uint32_t ts, mesh::GroupChannel& ch, const char* sender, const char* text, int len);
   bool uiResetPath(const uint8_t* pub_key);

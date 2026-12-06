@@ -15,6 +15,7 @@ SensorManager sensors;
 #ifdef DISPLAY_CLASS
   DISPLAY_CLASS display;
   MomentaryButton user_btn(PIN_USER_BTN, 1000, true, true);
+  UITask ui_task(&board);
 #endif
 
 #ifndef LORA_CR

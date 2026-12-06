@@ -518,7 +518,7 @@ void UITask::retryTick(unsigned long now) {
 
 // ---- actions ----
 void UITask::sendAdvert() {
-  toast(the_mesh.advert() ? "Advert sent" : "Advert failed");
+  toast(the_mesh.uiAdvert(false) ? "Advert sent" : "Advert failed");
 }
 
 void UITask::openConversation(int k) {

@@ -11,7 +11,7 @@
 #include <Arduino.h>
 #include <SPIFFS.h>
 #include "MyMesh.h"
-#include "NodePrefs.h"
+#include <helpers/CompanionNodePrefs.h>
 #include "target.h"
 
 using namespace meshsyd;

@@ -1,11 +1,11 @@
-// Host copy of meshcore/examples/companion_radio/AbstractUITask.h (same interface).
+// Host copy of meshcore/src/helpers/ui/AbstractUITask.h (same interface).
 #pragma once
 #include <MeshCore.h>
 #include <helpers/ui/DisplayDriver.h>
 #include <helpers/SensorManager.h>
 #include <helpers/MultiSerialInterface.h>
 #include <Arduino.h>
-#include "NodePrefs.h"
+#include <helpers/CompanionNodePrefs.h>
 #include "MyMesh.h"
 
 enum class UIEventType { none, contactMessage, channelMessage, roomMessage, newContactMessage, ack };
@@ -14,7 +14,7 @@ class AbstractUITask : public MyMesh::Listener {
 protected:
   mesh::MainBoard* _board;
   MultiSerialInterface* _interfaceManager;
-  AbstractUITask(mesh::MainBoard* board, MultiSerialInterface* im) : _board(board), _interfaceManager(im) {}
+  AbstractUITask(mesh::MainBoard* board, MultiSerialInterface* im = nullptr) : _board(board), _interfaceManager(im) {}
 public:
   bool hasConnection() const { return _interfaceManager->isConnected(); }
   uint16_t getBattMilliVolts() const { return _board->getBattMilliVolts(); }

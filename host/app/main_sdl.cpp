@@ -40,7 +40,7 @@ MyMesh the_mesh(g_client);
 HostDisplay display;
 static NodePrefs g_prefs;
 static MultiSerialInterface g_iface;
-static UITask ui_task(&board, &g_iface);
+static UITask ui_task(&board);
 
 // ---- panel: LVGL flushes swapped RGB565 into this frame buffer; SDL shows it scaled ----
 static const int W = 240, H = 320;
@@ -254,7 +254,7 @@ static int run(int argc, char** argv) {
 
   the_mesh.setListener(&ui_task);
   bool first_run = !SPIFFS.exists("/meshsyd");
-  ui_task.begin(&display, &sensors, &g_prefs);
+  ui_task.begin(&display, &sensors, &g_prefs, &g_iface, nullptr, 0, "host", __DATE__);
   if (first_run) {   // no saved MeshSyd prefs yet: start in the computer's time zone (whole hours, like the UI)
     time_t now = time(nullptr); struct tm lt; localtime_r(&now, &lt);
     ui_task.prefs().tz_hours = int8_t(lt.tm_gmtoff / 3600);

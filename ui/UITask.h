@@ -1,6 +1,6 @@
 #pragma once
 
-// MeshSyd: LVGL 8 interface for MeshCore companions. Drop-in replacement for ui-new (same UITask class).
+// MeshSyd: LVGL 8 interface for MeshCore companions. Drop-in replacement for companion-new (same UITask class).
 // Shared logic: MeshSydCore.cpp. Views: UITask.cpp (CYD 240x320 touch), pocket/UIPocket.cpp (C6 320x172 encoder).
 
 #include <MeshCore.h>
@@ -9,8 +9,9 @@
 #include <helpers/MultiSerialInterface.h>
 #include <Arduino.h>
 
-#include "AbstractUITask.h"   // meshcore/examples/companion_radio
-#include "NodePrefs.h"
+#include <helpers/ui/AbstractUITask.h>
+#include <helpers/CompanionNodePrefs.h>
+class BaseChatMesh;
 
 #ifndef CYD_MAX_MSGS
   #define CYD_MAX_MSGS 48
@@ -187,8 +188,10 @@ public:
 private:
 
 public:
-  UITask(mesh::MainBoard* board, MultiSerialInterface* serial) : AbstractUITask(board, serial) {}
-  void begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* node_prefs);
+  // MeshCore 1.19: declared in the variant's target.cpp; begin() gets the serial interface and the mesh
+  UITask(mesh::MainBoard* board, DisplayDriver* display = nullptr) : AbstractUITask(board) {}
+  void begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* node_prefs, MultiSerialInterface* serial,
+             BaseChatMesh* mesh, uint32_t ble_pin, const char* ver, const char* build_date);
 
   // navigation (public: used by LVGL event callbacks)
   void show(CydScreen s);
@@ -210,7 +213,7 @@ public:
   CydScreen screen() const { return _screen; }
   void goBack();            // pocket view: encoder long-press
 
-  // MyMesh::Listener
+  // MeshEventListener
   void onMessageRecv(mesh::Packet *pkt, const ContactInfo &from, uint8_t txt_type, uint32_t sender_timestamp, const char* text) override;
   void onChannelMessageRecv(mesh::Packet *pkt, ChannelDetails& channel_details, const char* text) override;
   void onQueueSizeChanged(int msgcount) override { }
