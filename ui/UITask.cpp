@@ -11,6 +11,16 @@ static lv_obj_t* g_ta = nullptr;       // compose / edit textarea
 static lv_obj_t* g_count = nullptr;    // compose char counter
 static lv_obj_t* g_modal = nullptr;
 static void close_modal() { if (g_modal) { lv_obj_del(g_modal); g_modal = nullptr; } }
+
+// ---- responsive layout: the screen is whatever size the display is (CYD 240x320; desktop/Android any
+// size and orientation, see UITask::resize). Layout is relative; these give the few derived sizes.
+static inline lv_coord_t SW() { return lv_disp_get_hor_res(nullptr); }
+static inline lv_coord_t SH() { return lv_disp_get_ver_res(nullptr); }
+static inline bool landscape() { return SW() > SH(); }
+// widest a message bubble's text may get: 172 px on the 240-wide CYD, ~72% of the width, capped for big screens
+static inline lv_coord_t bubble_text_w() { return LV_MIN(SW() * 172 / 240, 420); }
+// on-screen keyboard height: 176 px in portrait (CYD), half the height in landscape
+static inline lv_coord_t kb_height() { return landscape() ? LV_MIN(176, SH() / 2) : 176; }
 static void share_me_modal();
 static void delete_msg_modal(int slot);
 static void clear_chat_modal();
@@ -25,6 +35,9 @@ static void input_screen(const char* title, const char* initial, int max_len, bo
 // display + touch glue (LovyanGFX)
 // =====================================================================
 #define BUF_LINES 24
+#ifndef MESHSYD_MAX_W
+  #define MESHSYD_MAX_W 240   // widest screen (desktop/Android builds raise it)
+#endif
 static lv_disp_draw_buf_t draw_buf;
 static lv_color_t* buf1 = nullptr;   // heap (DMA-capable)
 static lv_disp_drv_t disp_drv;
@@ -71,7 +84,7 @@ static lv_obj_t* screen_root() {
   lv_obj_clean(scr);
   lv_obj_set_style_bg_color(scr, lv_color_hex(C_BG), 0);
   lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
-  lv_obj_t* root = col(scr, 240, 320);
+  lv_obj_t* root = col(scr, lv_pct(100), lv_pct(100));
   return root;
 }
 
@@ -105,7 +118,7 @@ static void click_target(lv_obj_t* o) {
 }
 
 static void tab_bar(lv_obj_t* root, CydScreen active, int unread) {
-  lv_obj_t* bar = box(root, 240, 46, C_CARD);
+  lv_obj_t* bar = box(root, lv_pct(100), 46, C_CARD);
   lv_obj_set_style_border_side(bar, LV_BORDER_SIDE_TOP, 0);
   lv_obj_set_style_border_width(bar, 1, 0);
   lv_obj_set_style_border_color(bar, lv_color_hex(C_BORDER), 0);
@@ -117,7 +130,7 @@ static void tab_bar(lv_obj_t* root, CydScreen active, int unread) {
   for (auto& t : tabs) {
     bool on = t.s == active;
     uint32_t c = on ? C_ACCENT : C_TXT2;
-    lv_obj_t* b = col(bar, 60, 46, 2);
+    lv_obj_t* b = col(bar, SW() / 4, 46, 2);   // four equal tabs (60 px on the CYD; screens rebuild on resize)
     lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     click_target(b);   // the unread badge inside must not swallow taps
     lv_obj_add_event_cb(b, nav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)t.s);
@@ -239,7 +252,7 @@ void UITask::buildHome() {
   lv_obj_set_style_text_font(bl, &inter_10, 0);
   label(sb, I_BATT[pct > 87 ? 4 : pct > 62 ? 3 : pct > 37 ? 2 : pct > 12 ? 1 : 0], &icons_14, pct > 20 ? C_GREEN : C_RED);
 
-  lv_obj_t* body = col(root, 240, 1, 7);
+  lv_obj_t* body = col(root, lv_pct(100), 1, 7);
   lv_obj_set_flex_grow(body, 1);
   lv_obj_set_style_pad_hor(body, 10, 0);
   lv_obj_set_style_pad_top(body, 4, 0);
@@ -247,9 +260,21 @@ void UITask::buildHome() {
   lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);   // in case PIN + unread card + radio line don't all fit
   lv_obj_set_scroll_dir(body, LV_DIR_VER);
   lv_obj_set_scrollbar_mode(body, LV_SCROLLBAR_MODE_OFF);
+  // Short landscape screens (CYD turned sideways, phone in landscape): clock on the left, cards and the
+  // advert button on the right, so it all fits without scrolling. Otherwise one column.
+  lv_obj_t* left = body;
+  bool two_col = landscape() && SH() < 400;
+  if (two_col) {
+    lv_obj_set_flex_flow(body, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(body, 10, 0);
+    left = col(body, lv_pct(45), lv_pct(100), 2);
+    lv_obj_set_flex_align(left, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    body = col(body, 1, lv_pct(100), 7);
+    lv_obj_set_flex_grow(body, 1);
+  }
 
   // clock
-  lv_obj_t* clk = col(body, lv_pct(100), LV_SIZE_CONTENT, 2);
+  lv_obj_t* clk = col(left, lv_pct(100), LV_SIZE_CONTENT, 2);
   lv_obj_set_flex_align(clk, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   char hm[8]; fmt_hm(clock_valid() ? now_epoch() : 0, hm, sizeof(hm));
   label(clk, hm, &inter_46b, the_mesh.clock_trusted ? C_TXT : C_TXT3);
@@ -276,6 +301,11 @@ void UITask::buildHome() {
     snprintf(rp, sizeof(rp), I_SIGNAL " %.3f MHz \xC2\xB7 BW%s \xC2\xB7 SF%u \xC2\xB7 CR%u \xC2\xB7 %ddBm",
              _node_prefs->freq, bw, _node_prefs->sf, _node_prefs->cr, _node_prefs->tx_power_dbm);
     lv_obj_t* rl = label(clk, rp, &F10, C_TXT2);
+    if (two_col) {   // the clock column is narrower than the line: wrap it
+      lv_label_set_long_mode(rl, LV_LABEL_LONG_WRAP);
+      lv_obj_set_width(rl, lv_pct(100));
+      lv_obj_set_style_text_align(rl, LV_TEXT_ALIGN_CENTER, 0);
+    }
     lv_obj_set_style_text_font(rl, &F10, 0);
     lv_obj_set_style_pad_top(rl, 2, 0);
   }
@@ -336,6 +366,7 @@ void UITask::buildHome() {
   lv_obj_t* stats = row(body, 48, 6);
   struct S { const char* k; char v[12]; uint32_t col; } st[3] = {
     { "Heard 24h", "", C_TXT }, { "Last RX dBm", "", C_TXT }, { "Noise dBm", "", C_TXT } };
+  if (two_col && SW() < 480) { st[0].k = "Heard"; st[1].k = "RX dBm"; st[2].k = "Noise"; }   // narrow cards
   snprintf(st[0].v, sizeof(st[0].v), "%d", nheard);
   float rssi = radio_driver.getLastRSSI();
   fmt_dbm(st[1].v, sizeof(st[1].v), rssi < -0.5f ? (int)(rssi - 0.5f) : 0, false);
@@ -384,7 +415,7 @@ void UITask::buildChats() {
   lv_obj_set_style_text_font(tl, &inter_10, 0);
   icon_btn(tb, I_PLUS, 30, 26, C_CARD2, C_ACCENT, nav_cb, (void*)(intptr_t)CydScreen::ChannelName);
 
-  lv_obj_t* list = col(root, 240, 1, 2);
+  lv_obj_t* list = col(root, lv_pct(100), 1, 2);
   lv_obj_set_flex_grow(list, 1);
   lv_obj_set_style_pad_hor(list, 6, 0);
   lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLLABLE);
@@ -479,7 +510,7 @@ void UITask::buildConversation() {
   }
 
   // messages
-  lv_obj_t* list = col(root, 240, 1, 5);
+  lv_obj_t* list = col(root, lv_pct(100), 1, 5);
   lv_obj_set_flex_grow(list, 1);
   lv_obj_set_style_pad_hor(list, 8, 0);
   lv_obj_set_style_pad_ver(list, 6, 0);
@@ -515,7 +546,7 @@ void UITask::buildConversation() {
     lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
     lv_point_t sz;   // labels sized to content ignore max_width, so size explicitly
     lv_txt_get_size(&sz, m.text, &F12, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    lv_obj_set_width(t, LV_MIN(sz.x + 1, 172));
+    lv_obj_set_width(t, LV_MIN(sz.x + 1, bubble_text_w()));
     char meta[40]; char hm[8]; fmt_hm(m.ts, hm, sizeof(hm));
     if (m.out) {
       char st[32];
@@ -683,7 +714,7 @@ static void kb_cb(lv_event_t* e) {
 
 static lv_obj_t* make_keyboard(lv_obj_t* root, bool hex = false) {
   lv_obj_t* kb = lv_btnmatrix_create(root);
-  lv_obj_set_size(kb, 240, 176);
+  lv_obj_set_size(kb, lv_pct(100), kb_height());
   lv_obj_set_style_bg_color(kb, lv_color_hex(C_CARD), 0);
   lv_obj_set_style_bg_opa(kb, LV_OPA_COVER, 0);
   lv_obj_set_style_border_width(kb, 0, 0);
@@ -770,7 +801,7 @@ static void input_screen(const char* title, const char* initial, int max_len, bo
   lv_label_set_long_mode(tl, LV_LABEL_LONG_DOT);
   lv_obj_set_flex_grow(tl, 1);
   g_count = nullptr;
-  lv_obj_t* area = col(root, 240, 1, 6);
+  lv_obj_t* area = col(root, lv_pct(100), 1, 6);
   lv_obj_set_flex_grow(area, 1);
   lv_obj_set_style_pad_hor(area, 6, 0);
   lv_obj_t* in = row(area, 36, 6);
@@ -860,7 +891,7 @@ void UITask::buildContacts() {
     lv_obj_center(l);
   }
 
-  lv_obj_t* list = col(root, 240, 1, 0);
+  lv_obj_t* list = col(root, lv_pct(100), 1, 0);
   lv_obj_set_flex_grow(list, 1);
   lv_obj_set_style_pad_hor(list, 6, 0);
   lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLLABLE);
@@ -952,7 +983,7 @@ void UITask::buildContactDetail() {
   icon_btn(hd, I_LEFT, 30, 30, 0, C_TXT, nav_cb, (void*)(intptr_t)CydScreen::Contacts);
   label(hd, "Contact", &F16B, C_TXT);
 
-  lv_obj_t* body = col(root, 240, 1, 8);
+  lv_obj_t* body = col(root, lv_pct(100), 1, 8);
   lv_obj_set_flex_grow(body, 1);
   lv_obj_set_style_pad_hor(body, 10, 0);
   lv_obj_set_style_pad_bottom(body, 8, 0);
@@ -1058,7 +1089,7 @@ void UITask::buildStatus() {
   lv_obj_t* hd = sub_header(root, t, CydScreen::ContactDetail);
   icon_btn(hd, I_SYNC, 30, 26, C_CARD2, C_ACCENT, [](lv_event_t* e) { g_ui->requestStatus(); }, nullptr);
 
-  lv_obj_t* body = col(root, 240, 1, 6);
+  lv_obj_t* body = col(root, lv_pct(100), 1, 6);
   lv_obj_set_flex_grow(body, 1);
   lv_obj_set_style_pad_hor(body, 8, 0);
   lv_obj_set_style_pad_bottom(body, 8, 0);
@@ -1123,7 +1154,7 @@ void UITask::buildConsole() {
   char t[48]; snprintf(t, sizeof(t), "Console \xC2\xB7 %s", ci ? ci->name : "");
   sub_header(root, t, CydScreen::ContactDetail);
 
-  lv_obj_t* log = col(root, 240, 1, 0);
+  lv_obj_t* log = col(root, lv_pct(100), 1, 0);
   lv_obj_set_flex_grow(log, 1);
   lv_obj_set_style_bg_color(log, lv_color_hex(0x080B10), 0);
   lv_obj_set_style_bg_opa(log, LV_OPA_COVER, 0);
@@ -1205,7 +1236,7 @@ void UITask::buildPathEdit() {
   char t[48]; snprintf(t, sizeof(t), "Route to %s", cp->name);
   sub_header(root, t, CydScreen::ContactDetail);
 
-  lv_obj_t* body = col(root, 240, 1, 6);
+  lv_obj_t* body = col(root, lv_pct(100), 1, 6);
   lv_obj_set_flex_grow(body, 1);
   lv_obj_set_style_pad_hor(body, 8, 0);
 
@@ -1297,7 +1328,7 @@ void UITask::buildChannelInfo() {
   if (_info_chan < 0 || !the_mesh.getChannel(_info_chan, cd) || !cd.name[0]) { show(CydScreen::Chats); return; }
   lv_obj_t* root = screen_root();
   sub_header(root, cd.name, _open_conv >= 0 ? CydScreen::Conversation : CydScreen::Chats);
-  lv_obj_t* body = col(root, 240, 1, 8);
+  lv_obj_t* body = col(root, lv_pct(100), 1, 8);
   lv_obj_set_flex_grow(body, 1);
   lv_obj_set_style_pad_hor(body, 10, 0);
   lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
@@ -1338,7 +1369,7 @@ void UITask::buildContactType() {
   lv_obj_t* root = screen_root();
   char t[48]; snprintf(t, sizeof(t), "%s is a\xE2\x80\xA6", _new_ct_name);
   sub_header(root, t, CydScreen::ContactKey);
-  lv_obj_t* body = col(root, 240, 1, 10);
+  lv_obj_t* body = col(root, lv_pct(100), 1, 10);
   lv_obj_set_flex_grow(body, 1);
   lv_obj_set_style_pad_all(body, 14, 0);
   struct T { const char* icon; const char* name; uint8_t type; } ts[] = {
@@ -1365,7 +1396,7 @@ void UITask::buildSharePick() {
   lv_obj_t* root = screen_root();
   char t[48]; snprintf(t, sizeof(t), "Share %s with\xE2\x80\xA6", cd.name);
   sub_header(root, t, CydScreen::ChannelInfo);
-  lv_obj_t* list = col(root, 240, 1, 0);
+  lv_obj_t* list = col(root, lv_pct(100), 1, 0);
   lv_obj_set_flex_grow(list, 1);
   lv_obj_set_style_pad_hor(list, 6, 0);
   lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLLABLE);
@@ -1393,13 +1424,13 @@ void UITask::buildSharePick() {
   lv_obj_t* h = label(root, "Sent as an encrypted direct message. Never post a key in a channel.", &F10, C_TXT2);
   lv_obj_set_style_text_font(h, &inter_10, 0);
   lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
-  lv_obj_set_width(h, 228);
+  lv_obj_set_width(h, lv_pct(95));
   lv_obj_set_style_pad_all(h, 6, 0);
 }
 
 static void share_me_modal() {
   close_modal();
-  g_modal = box(lv_layer_top(), 240, 320, 0x000000, 0);
+  g_modal = box(lv_layer_top(), lv_pct(100), lv_pct(100), 0x000000, 0);
   lv_obj_set_style_bg_opa(g_modal, LV_OPA_70, 0);
   lv_obj_add_flag(g_modal, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(g_modal, [](lv_event_t* e) { if (lv_event_get_target(e) == g_modal) close_modal(); }, LV_EVENT_CLICKED, nullptr);
@@ -1432,7 +1463,7 @@ void close_modal_ext() { close_modal(); }
 // Dimmed overlay + card with a title, a note, and [Cancel] [<red action>]. Tapping outside cancels.
 static lv_obj_t* confirm_modal(const char* title, const char* note, const char* action, lv_event_cb_t cb, void* ud) {
   close_modal();
-  g_modal = box(lv_layer_top(), 240, 320, 0x000000, 0);
+  g_modal = box(lv_layer_top(), lv_pct(100), lv_pct(100), 0x000000, 0);
   lv_obj_set_style_bg_opa(g_modal, LV_OPA_70, 0);
   lv_obj_add_flag(g_modal, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(g_modal, [](lv_event_t* e) { if (lv_event_get_target(e) == g_modal) close_modal(); }, LV_EVENT_CLICKED, nullptr);
@@ -1531,7 +1562,7 @@ static lv_obj_t* group_box(lv_obj_t* p) {
 
 static void tz_modal() {
   close_modal();
-  g_modal = box(lv_layer_top(), 240, 320, 0x000000, 0);
+  g_modal = box(lv_layer_top(), lv_pct(100), lv_pct(100), 0x000000, 0);
   lv_obj_set_style_bg_opa(g_modal, LV_OPA_70, 0);
   lv_obj_add_flag(g_modal, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_t* card = col(g_modal, 200, LV_SIZE_CONTENT, 10);
@@ -1595,7 +1626,7 @@ static void time_adjust_cb(lv_event_t* e) {
 
 static void time_modal() {
   close_modal();
-  g_modal = box(lv_layer_top(), 240, 320, 0x000000, 0);
+  g_modal = box(lv_layer_top(), lv_pct(100), lv_pct(100), 0x000000, 0);
   lv_obj_set_style_bg_opa(g_modal, LV_OPA_70, 0);
   lv_obj_add_flag(g_modal, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_t* card = col(g_modal, 216, LV_SIZE_CONTENT, 10);
@@ -1656,7 +1687,7 @@ void UITask::buildSettings() {
   close_modal();
   lv_obj_t* root = screen_root();
   title_bar(root, "Settings");
-  lv_obj_t* body = col(root, 240, 1, 6);
+  lv_obj_t* body = col(root, lv_pct(100), 1, 6);
   lv_obj_set_flex_grow(body, 1);
   lv_obj_set_style_pad_hor(body, 8, 0);
   lv_obj_set_style_pad_bottom(body, 6, 0);
@@ -1780,11 +1811,13 @@ void UITask::begin(DisplayDriver* disp, SensorManager* sensors, NodePrefs* node_
                    BaseChatMesh* mesh, uint32_t ble_pin, const char* ver, const char* build_date) {
   _interfaceManager = serial;
   coreBegin(disp, sensors, node_prefs);
-  buf1 = (lv_color_t*)heap_caps_malloc(240 * BUF_LINES * sizeof(lv_color_t), MALLOC_CAP_DMA | MALLOC_CAP_8BIT);
+  // draw buffer: BUF_LINES rows of the widest screen this build can get (any width works, LVGL just
+  // draws fewer rows per flush on a wider screen)
+  buf1 = (lv_color_t*)heap_caps_malloc(MESHSYD_MAX_W * BUF_LINES * sizeof(lv_color_t), MALLOC_CAP_DMA | MALLOC_CAP_8BIT);
   lv_init();
-  lv_disp_draw_buf_init(&draw_buf, buf1, nullptr, 240 * BUF_LINES);
+  lv_disp_draw_buf_init(&draw_buf, buf1, nullptr, MESHSYD_MAX_W * BUF_LINES);
   lv_disp_drv_init(&disp_drv);
-  disp_drv.hor_res = 240;
+  disp_drv.hor_res = 240;   // the CYD panel; desktop/Android call resize() with the window size
   disp_drv.ver_res = 320;
   disp_drv.flush_cb = flush_cb;
   disp_drv.draw_buf = &draw_buf;
@@ -1806,6 +1839,22 @@ void UITask::begin(DisplayDriver* disp, SensorManager* sensors, NodePrefs* node_
 #ifdef MESH_DEBUG
   Serial.printf("MeshSyd: heap free %u, largest %u, min %u\n", ESP.getFreeHeap(), heap_caps_get_largest_free_block(MALLOC_CAP_8BIT), ESP.getMinFreeHeap());
 #endif
+}
+
+// New screen size (desktop window resized, phone/tablet rotated): relayout the current screen.
+// Text being typed survives the rebuild; an open modal is closed (it was laid out for the old size).
+void UITask::resize(int w, int h) {
+  if (w == disp_drv.hor_res && h == disp_drv.ver_res) return;
+  disp_drv.hor_res = w;
+  disp_drv.ver_res = h;
+  lv_disp_drv_update(lv_disp_get_default(), &disp_drv);
+  char* typed = g_ta ? strdup(lv_textarea_get_text(g_ta)) : nullptr;
+  close_modal();
+  show(_screen);
+  if (typed) {
+    if (g_ta) { lv_textarea_set_text(g_ta, typed); update_count(); }
+    free(typed);
+  }
 }
 
 // Screens with typed input or an open modal: a rebuild would throw away what's being edited.

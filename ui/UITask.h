@@ -212,6 +212,7 @@ public:
   int  openConvIdx() const { return _open_conv; }
   CydScreen screen() const { return _screen; }
   void goBack();            // pocket view: encoder long-press
+  void resize(int w, int h); // touch view on desktop/Android: window resized or device rotated
 
   // MeshEventListener
   void onMessageRecv(mesh::Packet *pkt, const ContactInfo &from, uint8_t txt_type, uint32_t sender_timestamp, const char* text) override;

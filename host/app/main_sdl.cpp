@@ -2,7 +2,7 @@
 // MeshCore companion node over USB serial.
 //
 //   meshsyd-desktop <serial-port | host:port> [--scale N] [--headless] [--script "cmd; cmd; ..."]
-//   script commands: wait <ms> · tap <x> <y> · hold <x> <y> [ms] · drag <x1> <y1> <x2> <y2> · key space|h · shot <file.bmp> · quit
+//   script commands: wait <ms> · tap <x> <y> · hold <x> <y> [ms] · size <W>x<H> (headless) · drag <x1> <y1> <x2> <y2> · key space|h · shot <file.bmp> · quit
 //   (coordinates in panel pixels, 240x320; used for screenshots and UI smoke tests)
 //   mouse = touch · Space = BOOT click (screen off/on) · H = BOOT hold (Home) · Esc / close = quit
 #include <SDL.h>
@@ -43,8 +43,11 @@ static MultiSerialInterface g_iface;
 static UITask ui_task(&board);
 
 // ---- panel: LVGL flushes swapped RGB565 into this frame buffer; SDL shows it scaled ----
-static const int W = 240, H = 320;
-static uint16_t g_fb[W * H];
+// The panel follows the window: (window size / g_scale) logical pixels, so the UI relayouts on resize and
+// rotation (UITask::resize). Starts at the CYD's 240x320; --size WxH picks another (headless screenshots).
+static int W = 240, H = 320;
+static std::vector<uint16_t> g_fb(W * H);
+static SDL_Texture* g_tex = nullptr;
 static bool g_fb_dirty = true;
 static int g_scale = 2;
 static bool g_mouse_down = false;
@@ -76,11 +79,29 @@ static float g_px_per_pt = 1;           // output pixels per window point (HiDPI
 static SDL_Texture* g_big = nullptr;
 static int g_big_k = 0;
 
+static void setPanelSize(int w, int h) {
+  if (w < 160) w = 160;
+  if (h < 160) h = 160;
+  if (w > MESHSYD_MAX_W) w = MESHSYD_MAX_W;
+  if (w == W && h == H) return;
+  W = w; H = h;
+  g_fb.assign(size_t(W) * H, 0);
+  g_fb_dirty = true;
+}
+
 static void layoutPanel(SDL_Window* win, SDL_Renderer* ren) {
   int ow, oh, ww, wh;
   SDL_GetRendererOutputSize(ren, &ow, &oh);
   SDL_GetWindowSize(win, &ww, &wh);
   g_px_per_pt = ww > 0 ? float(ow) / float(ww) : 1.0f;
+  int pw = W, ph = H;
+  setPanelSize(ww / g_scale, wh / g_scale);
+  if (W != pw || H != ph || !g_tex) {
+    if (g_tex) SDL_DestroyTexture(g_tex);
+    g_tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, W, H);
+    SDL_SetTextureScaleMode(g_tex, SDL_ScaleModeNearest);
+    g_big_k = 0;   // re-create the upscale target below
+  }
   float sc = std::min(float(ow) / W, float(oh) / H);
   g_dst.w = int(W * sc); g_dst.h = int(H * sc);
   g_dst.x = (ow - g_dst.w) / 2; g_dst.y = (oh - g_dst.h) / 2;
@@ -103,7 +124,7 @@ static void windowToPanel(int x, int y) {
 }
 
 static bool saveShot(const char* path) {
-  SDL_Surface* src = SDL_CreateRGBSurfaceWithFormatFrom(g_fb, W, H, 16, W * 2, SDL_PIXELFORMAT_RGB565);
+  SDL_Surface* src = SDL_CreateRGBSurfaceWithFormatFrom(g_fb.data(), W, H, 16, W * 2, SDL_PIXELFORMAT_RGB565);
   if (!src) return false;
   SDL_Surface* rgb = SDL_ConvertSurfaceFormat(src, SDL_PIXELFORMAT_RGB24, 0);
   bool ok = rgb && SDL_SaveBMP(rgb, path) == 0;
@@ -142,6 +163,11 @@ struct Script {
       if (phase == 0) { g_mx = num(1); g_my = num(2); g_mouse_down = true; phase = 1; resume_at = now + 80; }
       else { g_mouse_down = false; phase = 0; pos++; resume_at = now + 300; }
       return true;
+    }
+    if (c == "size") {  // headless only: new screen size mid-run, like a rotation: size 320x240
+      int nw = 0, nh = 0;
+      if (w.size() > 1 && sscanf(w[1].c_str(), "%dx%d", &nw, &nh) == 2) { setPanelSize(nw, nh); ui_task.resize(W, H); }
+      pos++; resume_at = now + 300; return true;
     }
     if (c == "hold") {  // press for <ms> (default 800: an LVGL long press), release, settle 300 ms
       if (phase == 0) { g_mx = num(1); g_my = num(2); g_mouse_down = true; phase = 1; resume_at = now + uint32_t(w.size() > 3 ? num(3) : 800); }
@@ -193,12 +219,13 @@ int main(int argc, char** argv) {
 }
 
 static int run(int argc, char** argv) {
-  if (argc < 2) { fprintf(stderr, "usage: %s <serial-port | host:port> [--scale N] [--headless] [--script \"...\"]\n", argv[0]); return 2; }
+  if (argc < 2) { fprintf(stderr, "usage: %s <serial-port | host:port> [--scale N] [--size WxH] [--headless] [--script \"...\"]\n", argv[0]); return 2; }
   bool headless = false;
   std::string script_src;
   for (int i = 2; i < argc; i++) {
     if (!strcmp(argv[i], "--scale") && i + 1 < argc) { g_scale = atoi(argv[++i]); if (g_scale < 1) g_scale = 2; }
     else if (!strcmp(argv[i], "--headless")) headless = true;
+    else if (!strcmp(argv[i], "--size") && i + 1 < argc) { int w = 0, h = 0; if (sscanf(argv[++i], "%dx%d", &w, &h) == 2) setPanelSize(w, h); }
     else if (!strcmp(argv[i], "--script") && i + 1 < argc) script_src = argv[++i];
   }
   Script script(script_src);
@@ -225,11 +252,15 @@ static int run(int argc, char** argv) {
   }
   fprintf(stderr, "MeshSyd: connected to %s, %d contacts\n", g_prefs.node_name, the_mesh.getNumContacts());
 
-  SDL_Window* win = nullptr; SDL_Renderer* ren = nullptr; SDL_Texture* tex = nullptr;
+  SDL_Window* win = nullptr; SDL_Renderer* ren = nullptr;
 #ifdef __ANDROID__
   SDL_SetHint(SDL_HINT_ORIENTATIONS, "Portrait PortraitUpsideDown LandscapeLeft LandscapeRight");
   SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");   // Back = Home screen, not "close the app"
   const Uint32 win_flags = SDL_WINDOW_FULLSCREEN;
+  {   // logical pixels: ~1 per 2 physical on a 800-px-tall tablet, 3 on a 1080-px phone (until real density scaling)
+    SDL_DisplayMode dm;
+    if (SDL_Init(SDL_INIT_VIDEO) == 0 && SDL_GetDesktopDisplayMode(0, &dm) == 0) g_scale = std::max(1, (std::min(dm.w, dm.h) + 200) / 400);
+  }
 #else
   const Uint32 win_flags = SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_RESIZABLE;
 #endif
@@ -247,14 +278,13 @@ static int run(int argc, char** argv) {
 #ifdef __ANDROID__
     SDL_EnableScreenSaver();   // let the tablet sleep on its own timeout
 #endif
-    tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, W, H);
-    SDL_SetTextureScaleMode(tex, SDL_ScaleModeNearest);
     layoutPanel(win, ren);
   }
 
   the_mesh.setListener(&ui_task);
   bool first_run = !SPIFFS.exists("/meshsyd");
   ui_task.begin(&display, &sensors, &g_prefs, &g_iface, nullptr, 0, "host", __DATE__);
+  ui_task.resize(W, H);
   if (first_run) {   // no saved MeshSyd prefs yet: start in the computer's time zone (whole hours, like the UI)
     time_t now = time(nullptr); struct tm lt; localtime_r(&now, &lt);
     ui_task.prefs().tz_hours = int8_t(lt.tm_gmtoff / 3600);
@@ -269,7 +299,11 @@ static int run(int argc, char** argv) {
       switch (e.type) {
         case SDL_QUIT: quit = true; break;
         case SDL_WINDOWEVENT:
-          if (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) { layoutPanel(win, ren); g_fb_dirty = true; }   // resize / rotation
+          if (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {   // resize / rotation
+            layoutPanel(win, ren);
+            ui_task.resize(W, H);
+            g_fb_dirty = true;
+          }
           break;
         case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP: case SDL_MOUSEMOTION: {
           int lx = e.type == SDL_MOUSEMOTION ? e.motion.x : e.button.x;
@@ -314,27 +348,27 @@ static int run(int argc, char** argv) {
     if (!headless && (g_fb_dirty || now - last_present > 250)) {
       g_fb_dirty = false;
       last_present = now;
-      SDL_UpdateTexture(tex, nullptr, g_fb, W * 2);
+      SDL_UpdateTexture(g_tex, nullptr, g_fb.data(), W * 2);
       uint8_t b = display.gfx()->brightness;
       uint8_t m = b == 0 ? 0 : uint8_t(96 + (159 * b) / 255);   // dim like a backlight; 0 = dark
-      SDL_SetTextureColorMod(tex, m, m, m);
+      SDL_SetTextureColorMod(g_tex, m, m, m);
       SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
       if (g_big && g_big_k > 1) {
         SDL_SetRenderTarget(ren, g_big);
-        SDL_RenderCopy(ren, tex, nullptr, nullptr);   // nearest, whole multiple
+        SDL_RenderCopy(ren, g_tex, nullptr, nullptr);   // nearest, whole multiple
         SDL_SetRenderTarget(ren, nullptr);
         SDL_RenderClear(ren);
         SDL_RenderCopy(ren, g_big, nullptr, &g_dst);  // smooth, exact fit
       } else {
         SDL_RenderClear(ren);
-        SDL_RenderCopy(ren, tex, nullptr, &g_dst);
+        SDL_RenderCopy(ren, g_tex, nullptr, &g_dst);
       }
       SDL_RenderPresent(ren);
     }
     SDL_Delay(4);
   }
   if (g_big) SDL_DestroyTexture(g_big);
-  if (tex) SDL_DestroyTexture(tex);
+  if (g_tex) SDL_DestroyTexture(g_tex);
   if (ren) SDL_DestroyRenderer(ren);
   if (win) SDL_DestroyWindow(win);
   SDL_Quit();
