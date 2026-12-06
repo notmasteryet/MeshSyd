@@ -2,7 +2,7 @@
 // MeshCore companion node over USB serial.
 //
 //   meshsyd-desktop <serial-port | host:port> [--scale N] [--headless] [--script "cmd; cmd; ..."]
-//   script commands: wait <ms> · tap <x> <y> · drag <x1> <y1> <x2> <y2> · key space|h · shot <file.bmp> · quit
+//   script commands: wait <ms> · tap <x> <y> · hold <x> <y> [ms] · drag <x1> <y1> <x2> <y2> · key space|h · shot <file.bmp> · quit
 //   (coordinates in panel pixels, 240x320; used for screenshots and UI smoke tests)
 //   mouse = touch · Space = BOOT click (screen off/on) · H = BOOT hold (Home) · Esc / close = quit
 #include <SDL.h>
@@ -140,6 +140,11 @@ struct Script {
     if (c == "key") { user_btn.pending = w.size() > 1 && w[1] == "h" ? BUTTON_EVENT_LONG_PRESS : BUTTON_EVENT_CLICK; pos++; resume_at = now + 100; return true; }
     if (c == "tap") {   // press for 80 ms, release, settle 300 ms
       if (phase == 0) { g_mx = num(1); g_my = num(2); g_mouse_down = true; phase = 1; resume_at = now + 80; }
+      else { g_mouse_down = false; phase = 0; pos++; resume_at = now + 300; }
+      return true;
+    }
+    if (c == "hold") {  // press for <ms> (default 800: an LVGL long press), release, settle 300 ms
+      if (phase == 0) { g_mx = num(1); g_my = num(2); g_mouse_down = true; phase = 1; resume_at = now + uint32_t(w.size() > 3 ? num(3) : 800); }
       else { g_mouse_down = false; phase = 0; pos++; resume_at = now + 300; }
       return true;
     }

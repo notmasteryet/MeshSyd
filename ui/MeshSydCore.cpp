@@ -267,6 +267,14 @@ void UITask::refreshChannels() {
   }
 }
 
+// Conversation preview line ("You: ...", "Sender: ...") and time from one message.
+static void conv_set_last(CydConv& c, const CydMsg& m) {
+  c.last_ts = m.ts;
+  if (m.out) snprintf(c.last, sizeof(c.last), "You: %s", m.text);
+  else if (c.is_channel && m.sender[0]) snprintf(c.last, sizeof(c.last), "%s: %s", m.sender, m.text);
+  else snprintf(c.last, sizeof(c.last), "%s", m.text);
+}
+
 void UITask::addMsg(int conv, bool out, const char* sender, const char* text, uint32_t ts, uint32_t ack, uint8_t status) {
   if (conv < 0) return;
   CydMsg& m = _msgs[_msg_head];
@@ -278,10 +286,7 @@ void UITask::addMsg(int conv, bool out, const char* sender, const char* text, ui
   strncpy(m.text, text, sizeof(m.text) - 1);
 
   CydConv& c = _convs[conv];
-  c.last_ts = ts;
-  if (out) snprintf(c.last, sizeof(c.last), "You: %s", text);
-  else if (c.is_channel && sender && sender[0]) snprintf(c.last, sizeof(c.last), "%s: %s", sender, text);
-  else strncpy(c.last, text, sizeof(c.last) - 1);
+  conv_set_last(c, m);
   bool viewing = _screen_on && (_screen == CydScreen::Conversation || _screen == CydScreen::Compose) && _open_conv == conv;
   if (!out && !viewing) {
     c.unread++;
@@ -290,6 +295,53 @@ void UITask::addMsg(int conv, bool out, const char* sender, const char* text, ui
   }
   _dirty = true;
   historyChanged();
+}
+
+// ---- deleting history (local only) ----
+// A deleted message stays in the ring as an empty slot owned by no conversation (conv 0xFF), so ring order
+// and the saved file layout don't change; new messages overwrite it in turn.
+void UITask::dropMsg(int slot) {
+  CydMsg& m = _msgs[slot];
+  if (m.out && m.tag)   // stop a DM still being retried: deleting it means "don't send"
+    for (auto& r : _retry) if (r.tag == m.tag) r.tag = 0;
+  memset(&m, 0, sizeof(m));
+  m.conv = 0xFF;
+}
+
+void UITask::convRefreshLast(int conv) {
+  CydConv& c = _convs[conv];
+  int start = (_msg_head + CYD_MAX_MSGS - _msg_count) % CYD_MAX_MSGS;
+  for (int i = _msg_count - 1; i >= 0; i--) {
+    const CydMsg& m = _msgs[(start + i) % CYD_MAX_MSGS];
+    if (m.conv == conv) { conv_set_last(c, m); return; }
+  }
+  c.last[0] = 0;
+  c.last_ts = 0;   // empty chats sort last
+  c.unread = 0;
+}
+
+bool UITask::deleteMsg(int slot, uint32_t ts) {
+  if (slot < 0 || slot >= CYD_MAX_MSGS) return false;
+  CydMsg& m = _msgs[slot];
+  if (m.conv >= CYD_MAX_CONVS || m.ts != ts) return false;
+  int conv = m.conv;
+  dropMsg(slot);
+  convRefreshLast(conv);
+  _dirty = true; historyChanged();
+  return true;
+}
+
+int UITask::convMsgCount(int conv) const {
+  int n = 0;
+  for (int i = 0; i < _msg_count; i++) if (_msgs[i].conv == conv) n++;
+  return n;
+}
+
+void UITask::clearConversation(int conv) {
+  if (conv < 0 || conv >= CYD_MAX_CONVS) return;
+  for (int i = 0; i < CYD_MAX_MSGS; i++) if (_msgs[i].conv == conv) dropMsg(i);
+  convRefreshLast(conv);
+  _dirty = true; historyChanged();
 }
 
 int UITask::totalUnread() const {
@@ -500,9 +552,9 @@ void UITask::contactDelete() {
   // drop any conversation with them too
   for (int i = 0; i < CYD_MAX_CONVS; i++)
     if (_convs[i].used && !_convs[i].is_channel && memcmp(_convs[i].pub_prefix, _detail_pub, 6) == 0) {
+      clearConversation(i);   // else a later chat reusing this slot would show their messages
       _convs[i].used = 0;
       if (_open_conv == i) _open_conv = -1;
-      historyChanged();
     }
   bool ok = the_mesh.uiRemoveContact(_detail_pub);
   toast(ok ? "Contact deleted" : "Delete failed");
@@ -705,8 +757,8 @@ void UITask::leaveChannel() {
   if (!the_mesh.uiRemoveChannel(_info_chan)) { toast("Could not remove channel"); return; }
   for (int i = 0; i < CYD_MAX_CONVS; i++)
     if (_convs[i].used && _convs[i].is_channel && _convs[i].chan_idx == _info_chan) {
+      clearConversation(i);
       _convs[i].used = 0;
-      for (int m = 0; m < CYD_MAX_MSGS; m++) if (_msgs[m].conv == i) _msgs[m].conv = 0xFF;   // orphan its messages
       if (_open_conv == i) _open_conv = -1;
     }
   historyChanged();

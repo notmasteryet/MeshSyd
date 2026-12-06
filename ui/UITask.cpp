@@ -12,6 +12,8 @@ static lv_obj_t* g_count = nullptr;    // compose char counter
 static lv_obj_t* g_modal = nullptr;
 static void close_modal() { if (g_modal) { lv_obj_del(g_modal); g_modal = nullptr; } }
 static void share_me_modal();
+static void delete_msg_modal(int slot);
+static void clear_chat_modal();
 static bool g_shift = false, g_nums = false, g_syms = false;
 
 void close_modal_ext();
@@ -467,6 +469,14 @@ void UITask::buildConversation() {
   lv_obj_set_style_text_font(sl, &inter_10, 0);
   lv_label_set_long_mode(sl, LV_LABEL_LONG_DOT);
   lv_obj_set_width(sl, lv_pct(100));
+  if (convMsgCount(_open_conv)) {
+    lv_obj_t* cb = box(hd, 44, 24, C_CARD2, 8);
+    pressable(cb, C_KEY);
+    lv_obj_add_event_cb(cb, [](lv_event_t* e) { clear_chat_modal(); }, LV_EVENT_CLICKED, nullptr);
+    lv_obj_t* cl = label(cb, "Clear", &F10, C_TXT2);
+    lv_obj_set_style_text_font(cl, &inter_10, 0);
+    lv_obj_center(cl);
+  }
 
   // messages
   lv_obj_t* list = col(root, 240, 1, 5);
@@ -482,12 +492,18 @@ void UITask::buildConversation() {
   int start = (_msg_head + CYD_MAX_MSGS - _msg_count) % CYD_MAX_MSGS;
   int shown = 0;
   for (int i = 0; i < _msg_count; i++) {
-    const CydMsg& m = _msgs[(start + i) % CYD_MAX_MSGS];
+    int slot = (start + i) % CYD_MAX_MSGS;
+    const CydMsg& m = _msgs[slot];
     if (m.conv != _open_conv) continue;
     shown++;
     lv_obj_t* b = col(list, LV_SIZE_CONTENT, LV_SIZE_CONTENT, 2);
     lv_obj_set_style_bg_color(b, lv_color_hex(m.out ? C_OUT : C_CARD2), 0);
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+    // hold a bubble to delete it (a drag still scrolls the list)
+    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_color(b, lv_color_hex(m.out ? 0x16507A : C_KEY), LV_STATE_PRESSED);
+    lv_obj_add_event_cb(b, [](lv_event_t* e) { delete_msg_modal((int)(intptr_t)lv_event_get_user_data(e)); },
+                        LV_EVENT_LONG_PRESSED, (void*)(intptr_t)slot);
     lv_obj_set_style_radius(b, 12, 0);
     lv_obj_set_style_pad_hor(b, 9, 0);
     lv_obj_set_style_pad_ver(b, 6, 0);
@@ -1411,6 +1427,73 @@ static void share_me_modal() {
   }
 }
 void close_modal_ext() { close_modal(); }
+
+// ---- delete messages (local only) ----
+// Dimmed overlay + card with a title, a note, and [Cancel] [<red action>]. Tapping outside cancels.
+static lv_obj_t* confirm_modal(const char* title, const char* note, const char* action, lv_event_cb_t cb, void* ud) {
+  close_modal();
+  g_modal = box(lv_layer_top(), 240, 320, 0x000000, 0);
+  lv_obj_set_style_bg_opa(g_modal, LV_OPA_70, 0);
+  lv_obj_add_flag(g_modal, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(g_modal, [](lv_event_t* e) { if (lv_event_get_target(e) == g_modal) close_modal(); }, LV_EVENT_CLICKED, nullptr);
+  lv_obj_t* card = col(g_modal, 210, LV_SIZE_CONTENT, 8);
+  lv_obj_center(card);
+  lv_obj_set_style_bg_color(card, lv_color_hex(C_CARD), 0);
+  lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(card, 12, 0);
+  lv_obj_set_style_pad_all(card, 12, 0);
+  label(card, title, &F16B, C_TXT);
+  lv_obj_t* h = label(card, note, &F10, C_TXT2);
+  lv_obj_set_style_text_font(h, &inter_10, 0);
+  lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
+  lv_obj_set_width(h, lv_pct(100));
+  lv_obj_t* r = row(card, 36, 8);
+  lv_obj_set_width(r, lv_pct(100));
+  for (int i = 0; i < 2; i++) {
+    lv_obj_t* b = row(r, 36, 0);
+    lv_obj_set_flex_grow(b, 1);
+    lv_obj_set_style_bg_color(b, lv_color_hex(i ? 0x5A1F1F : C_CARD2), 0);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(b, 10, 0);
+    lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    pressable(b, i ? 0x7A2A2A : C_KEY);
+    if (i) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
+    else lv_obj_add_event_cb(b, [](lv_event_t* e) { close_modal(); }, LV_EVENT_CLICKED, nullptr);
+    label(b, i ? action : "Cancel", &F12B, i ? C_RED : C_TXT);
+  }
+  return card;
+}
+
+static uint32_t g_del_ts = 0;   // timestamp of the message the modal is about (guards against slot reuse)
+
+static void delete_msg_modal(int slot) {
+  const CydMsg* m = g_ui->msgAt(slot);
+  if (!m) return;
+  g_del_ts = m->ts;
+  char note[80];
+  snprintf(note, sizeof(note), "\"%.40s%s\"\nRemoved from this device only.", m->text, strlen(m->text) > 40 ? "\xE2\x80\xA6" : "");
+  confirm_modal("Delete message?", note, "Delete", [](lv_event_t* e) {
+    int slot = (int)(intptr_t)lv_event_get_user_data(e);
+    close_modal();
+    if (!g_ui->deleteMsg(slot, g_del_ts)) g_ui->toast("Message already gone");
+    g_ui->show(CydScreen::Conversation);
+  }, (void*)(intptr_t)slot);
+}
+
+static void clear_chat_modal() {
+  int k = g_ui->openConvIdx();
+  if (k < 0) return;
+  int n = g_ui->convMsgCount(k);
+  char note[96];
+  snprintf(note, sizeof(note), "Deletes %d message%s %s %s from this device. Tip: hold a message to delete just that one.",
+           n, n == 1 ? "" : "s", g_ui->conv(k).is_channel ? "on" : "with", g_ui->conv(k).name);
+  confirm_modal("Clear chat?", note, "Clear", [](lv_event_t* e) {
+    close_modal();
+    g_ui->clearConversation(g_ui->openConvIdx());
+    g_ui->toast("Chat cleared");
+    g_ui->show(CydScreen::Conversation);
+  }, nullptr);
+}
 
 // ---- settings ----
 

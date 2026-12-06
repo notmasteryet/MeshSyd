@@ -175,6 +175,16 @@ private:
   void refreshChannels();
   void addMsg(int conv, bool out, const char* sender, const char* text, uint32_t ts, uint32_t ack, uint8_t status);
   int  totalUnread() const;
+  void dropMsg(int slot);              // wipe one ring slot (stops its DM retry)
+  void convRefreshLast(int conv);      // preview line + time from the newest message left
+
+public:
+  // deleting history (this device only; nothing is sent)
+  const CydMsg* msgAt(int slot) const { return slot >= 0 && slot < CYD_MAX_MSGS ? &_msgs[slot] : nullptr; }
+  bool deleteMsg(int slot, uint32_t ts);   // ts guards against the slot having been reused meanwhile
+  int  convMsgCount(int conv) const;
+  void clearConversation(int conv);
+private:
 
 public:
   UITask(mesh::MainBoard* board, MultiSerialInterface* serial) : AbstractUITask(board, serial) {}

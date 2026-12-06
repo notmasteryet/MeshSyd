@@ -37,6 +37,8 @@ static void close_modal() { if (g_modal) { lv_obj_del(g_modal); g_modal = nullpt
 // Called by the core after a dialog action (e.g. share advert): close it and give the screen its focus back.
 void close_modal_ext() { if (g_modal) { close_modal(); if (g_ui) g_ui->show(g_ui->screen()); } }
 static void share_me_modal();
+static void delete_msg_modal(int slot);
+static void clear_chat_modal();
 static void input_screen(const char* title, const char* initial, int max_len, int mode, const char* hint);
 
 // =====================================================================
@@ -737,7 +739,8 @@ void UITask::buildConversation() {
   int shown = 0;
   const lv_coord_t BW = 214;   // max bubble text width
   for (int i = 0; i < _msg_count; i++) {
-    const CydMsg& m = _msgs[(start + i) % CYD_MAX_MSGS];
+    int slot = (start + i) % CYD_MAX_MSGS;
+    const CydMsg& m = _msgs[slot];
     if (m.conv != _open_conv) continue;
     shown++;
     lv_obj_t* wrap = row(list, LV_SIZE_CONTENT, 0);
@@ -751,7 +754,8 @@ void UITask::buildConversation() {
     bool invite = !m.out && !c.is_channel && strncmp(m.text, INVITE_PREFIX, strlen(INVITE_PREFIX)) == 0;
     if (invite) focusable(b, [](lv_event_t* e) { g_ui->joinChannelFromText((const char*)lv_event_get_user_data(e)); },
                           (void*)m.text, F_RING);
-    else focusable(b, nullptr, nullptr, F_RING);   // focus scrolls the history
+    else focusable(b, [](lv_event_t* e) { delete_msg_modal((int)(intptr_t)lv_event_get_user_data(e)); },
+                   (void*)(intptr_t)slot, F_RING);   // focus scrolls the history; press offers Delete
     if (c.is_channel && !m.out && m.sender[0]) small(b, m.sender, C_ACCENT);
     lv_obj_t* t = label(b, m.text, &F12, C_TXT);
     lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
@@ -784,6 +788,7 @@ void UITask::buildConversation() {
   // actions at the end of the history: focus starts here (newest)
   lv_obj_t* acts = row(list, 30, 6);
   lv_obj_set_flex_align(acts, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  if (shown) btn(acts, "Clear", 56, 26, C_CARD2, C_TXT2, [](lv_event_t* e) { clear_chat_modal(); });
   if (c.is_channel) btn(acts, "Key / share", 96, 26, C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->openChannelInfo(); });
   lv_obj_t* reply = btn(acts, I_SEND "  Reply", 96, 26, C_ACCENT, C_ACC_INK,
                         [](lv_event_t* e) { g_typing = false; g_ui->show(CydScreen::Compose); });
@@ -1301,6 +1306,51 @@ static void share_me_modal() {
   lv_obj_t* r = row(card, 32, 6);
   btn(r, "Nearby", 100, 30, C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->shareMe(false); });
   btn(r, "Whole mesh", 100, 30, C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->shareMe(true); });
+}
+
+// ---- delete messages (local only). Focus starts on Cancel; long-press also cancels. ----
+static void confirm_row(lv_obj_t* card, const char* action, lv_event_cb_t cb, void* ud) {
+  lv_obj_t* r = row(card, 32, 6);
+  lv_obj_t* cancel = btn(r, "Cancel", 100, 30, C_CARD2, C_TXT, [](lv_event_t* e) { close_modal_ext(); });
+  btn(r, action, 100, 30, 0x5A1F1F, C_RED, cb, ud);
+  lv_group_focus_obj(cancel);
+}
+
+static uint32_t g_del_ts = 0;   // timestamp of the message the modal is about (guards against slot reuse)
+
+static void delete_msg_modal(int slot) {
+  const CydMsg* m = g_ui->msgAt(slot);
+  if (!m) return;
+  g_del_ts = m->ts;
+  lv_obj_t* card = modal_card("Delete message?", 230);
+  char q[64];
+  snprintf(q, sizeof(q), "\"%.36s%s\"", m->text, strlen(m->text) > 36 ? "\xE2\x80\xA6" : "");
+  lv_obj_t* ql = small(card, q, C_TXT);
+  lv_label_set_long_mode(ql, LV_LABEL_LONG_DOT);
+  lv_obj_set_width(ql, lv_pct(100));
+  small(card, "Removed from this device only.", C_TXT2);
+  confirm_row(card, "Delete", [](lv_event_t* e) {
+    int slot = (int)(intptr_t)lv_event_get_user_data(e);
+    close_modal();
+    if (!g_ui->deleteMsg(slot, g_del_ts)) g_ui->toast("Message already gone");
+    g_ui->show(CydScreen::Conversation);
+  }, (void*)(intptr_t)slot);
+}
+
+static void clear_chat_modal() {
+  int k = g_ui->openConvIdx();
+  if (k < 0) return;
+  lv_obj_t* card = modal_card("Clear chat?", 230);
+  char note[80];
+  int n = g_ui->convMsgCount(k);
+  snprintf(note, sizeof(note), "Deletes %d message%s from this device.", n, n == 1 ? "" : "s");
+  small(card, note, C_TXT2);
+  confirm_row(card, "Clear", [](lv_event_t* e) {
+    close_modal();
+    g_ui->clearConversation(g_ui->openConvIdx());
+    g_ui->toast("Chat cleared");
+    g_ui->show(CydScreen::Conversation);
+  }, nullptr);
 }
 
 // Time zone: the roller starts in edit mode, so turning changes it; press confirms.
