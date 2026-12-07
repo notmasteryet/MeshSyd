@@ -273,6 +273,8 @@ public:
   void buildHome();
   void buildChats();
   void buildConversation();
+  void chatList(struct _lv_obj_t* parent);   // title + list of chats (Chats screen, or the split view's left pane)
+  void conversationPane(struct _lv_obj_t* parent, bool back);
   void buildCompose();
   void buildContacts();
   void buildSettings();

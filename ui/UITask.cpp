@@ -18,8 +18,11 @@ static void close_modal() { if (g_modal) { lv_obj_del(g_modal); g_modal = nullpt
 static inline lv_coord_t SW() { return lv_disp_get_hor_res(nullptr) / DP(1); }
 static inline lv_coord_t SH() { return lv_disp_get_ver_res(nullptr) / DP(1); }
 static inline bool landscape() { return SW() > SH(); }
+static lv_coord_t g_conv_w = 0;   // width the conversation is laid out in (0 = the screen)
 // widest a message bubble's text may get: 172 px on the 240-wide CYD, ~72% of the width, capped for big screens
-static inline lv_coord_t bubble_text_w() { return LV_MIN(SW() * 172 / 240, 420); }
+static inline lv_coord_t bubble_text_w() { return LV_MIN((g_conv_w ? g_conv_w : SW()) * 172 / 240, 420); }
+// Wide landscape (tablet, desktop window): Chats and the open conversation side by side.
+static inline bool split_view() { return landscape() && SW() >= 560; }
 // on-screen keyboard height: 176 px in portrait (CYD), half the height in landscape
 static inline lv_coord_t kb_height() { return landscape() ? LV_MIN(176, SH() / 2) : 176; }
 static void share_me_modal();
@@ -267,7 +270,7 @@ void UITask::buildHome() {
   // Short landscape screens (CYD turned sideways, phone in landscape): clock on the left, cards and the
   // advert button on the right, so it all fits without scrolling. Otherwise one column.
   lv_obj_t* left = body;
-  bool two_col = landscape() && SH() < 400;
+  bool two_col = landscape() && (SH() < 400 || split_view());   // short or wide: clock left, the rest right
   if (two_col) {
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(body, DPS(10), 0);
@@ -410,16 +413,43 @@ void UITask::buildHome() {
 
 static void conv_click_cb(lv_event_t* e) { g_ui->openConversation((int)(intptr_t)lv_event_get_user_data(e)); }
 
+// Split view: [chat list | pane] above the tab bar. Returns the right pane; *left gets the left one.
+static lv_obj_t* split_panes(lv_obj_t* root, lv_obj_t** left) {
+  lv_obj_t* body = row(root, 1, 0);
+  lv_obj_set_flex_grow(body, 1);
+  lv_obj_set_flex_align(body, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  *left = col(body, LV_MIN(320, SW() * 2 / 5), lv_pct(100));
+  lv_obj_set_style_border_side(*left, LV_BORDER_SIDE_RIGHT, 0);
+  lv_obj_set_style_border_width(*left, DPS(1), 0);
+  lv_obj_set_style_border_color(*left, lv_color_hex(C_BORDER), 0);
+  lv_obj_t* right = col(body, 1, lv_pct(100));
+  lv_obj_set_flex_grow(right, 1);
+  return right;
+}
+
 void UITask::buildChats() {
   refreshChannels();
+  if (split_view() && _open_conv >= 0 && _convs[_open_conv].used) { show(CydScreen::Conversation); return; }
   lv_obj_t* root = screen_root();
-  lv_obj_t* tb = title_bar(root, "Chats");
+  if (split_view()) {
+    lv_obj_t* left;
+    lv_obj_t* right = split_panes(root, &left);
+    chatList(left);
+    lv_obj_set_flex_align(right, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    label(right, I_CHAT, &icons_18, C_TXT3);
+    label(right, "Pick a chat", &F12, C_TXT3);
+  } else chatList(root);
+  tab_bar(root, CydScreen::Chats, totalUnread());
+}
+
+void UITask::chatList(lv_obj_t* parent) {
+  lv_obj_t* tb = title_bar(parent, "Chats");
   char hm[8]; fmt_hm(clock_valid() ? now_epoch() : 0, hm, sizeof(hm));
   lv_obj_t* tl = label(tb, hm, &F10, C_TXT2);
   lv_obj_set_style_text_font(tl, &inter_10, 0);
   icon_btn(tb, I_PLUS, 30, 26, C_CARD2, C_ACCENT, nav_cb, (void*)(intptr_t)CydScreen::ChannelName);
 
-  lv_obj_t* list = col(root, lv_pct(100), 1, 2);
+  lv_obj_t* list = col(parent, lv_pct(100), 1, 2);
   lv_obj_set_flex_grow(list, 1);
   lv_obj_set_style_pad_hor(list, DPS(6), 0);
   lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLLABLE);
@@ -445,7 +475,8 @@ void UITask::buildChats() {
     lv_obj_t* r = row(list, 40, 8);
     lv_obj_set_style_pad_hor(r, DPS(6), 0);
     lv_obj_set_style_radius(r, DPS(9), 0);
-    if (c.unread) { lv_obj_set_style_bg_color(r, lv_color_hex(C_CARD), 0); lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0); }
+    bool sel = order[i] == _open_conv && _screen == CydScreen::Conversation;   // split view: the open one
+    if (c.unread || sel) { lv_obj_set_style_bg_color(r, lv_color_hex(sel ? C_CARD2 : C_CARD), 0); lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0); }
     pressable(r, C_CARD2);
     lv_obj_add_event_cb(r, conv_click_cb, LV_EVENT_CLICKED, (void*)(intptr_t)order[i]);
     avatar(r, 28, c.name, false, c.is_channel);
@@ -465,16 +496,26 @@ void UITask::buildChats() {
     lv_obj_set_flex_grow(last, 1);
     if (c.unread) badge(l2, c.unread);
   }
-  tab_bar(root, CydScreen::Chats, totalUnread());
 }
 
 void UITask::buildConversation() {
-  if (_open_conv < 0) { show(CydScreen::Chats); return; }
-  const CydConv& c = _convs[_open_conv];
+  if (_open_conv < 0 || !_convs[_open_conv].used) { _open_conv = -1; show(CydScreen::Chats); return; }
   lv_obj_t* root = screen_root();
+  if (!split_view()) { conversationPane(root, true); return; }
+  lv_obj_t* left;
+  lv_obj_t* right = split_panes(root, &left);
+  chatList(left);
+  g_conv_w = SW() - LV_MIN(320, SW() * 2 / 5);   // bubbles sized to the pane
+  conversationPane(right, false);
+  g_conv_w = 0;
+  tab_bar(root, CydScreen::Chats, totalUnread());
+}
+
+void UITask::conversationPane(lv_obj_t* parent, bool back) {
+  const CydConv& c = _convs[_open_conv];
 
   // header
-  lv_obj_t* hd = row(root, 34, 6);
+  lv_obj_t* hd = row(parent, 34, 6);
   lv_obj_set_style_bg_color(hd, lv_color_hex(C_CARD), 0);
   lv_obj_set_style_bg_opa(hd, LV_OPA_COVER, 0);
   lv_obj_set_style_border_side(hd, LV_BORDER_SIDE_BOTTOM, 0);
@@ -482,7 +523,8 @@ void UITask::buildConversation() {
   lv_obj_set_style_border_color(hd, lv_color_hex(C_BORDER), 0);
   lv_obj_set_style_pad_left(hd, DPS(2), 0);
   lv_obj_set_style_pad_right(hd, DPS(8), 0);
-  icon_btn(hd, I_LEFT, 30, 30, 0, C_TXT, nav_cb, (void*)(intptr_t)CydScreen::Chats);
+  if (back) icon_btn(hd, I_LEFT, 30, 30, 0, C_TXT, nav_cb, (void*)(intptr_t)CydScreen::Chats);
+  else lv_obj_set_style_pad_left(hd, DPS(10), 0);
   avatar(hd, 24, c.name, false, c.is_channel);
   lv_obj_t* tc = col(hd, 1, LV_SIZE_CONTENT);
   lv_obj_set_flex_grow(tc, 1);
@@ -514,7 +556,7 @@ void UITask::buildConversation() {
   }
 
   // messages
-  lv_obj_t* list = col(root, lv_pct(100), 1, 5);
+  lv_obj_t* list = col(parent, lv_pct(100), 1, 5);
   lv_obj_set_flex_grow(list, 1);
   lv_obj_set_style_pad_hor(list, DPS(8), 0);
   lv_obj_set_style_pad_ver(list, DPS(6), 0);
@@ -597,7 +639,7 @@ void UITask::buildConversation() {
   }
 
   // input bar
-  lv_obj_t* ib = row(root, 40, 6);
+  lv_obj_t* ib = row(parent, 40, 6);
   lv_obj_set_style_bg_color(ib, lv_color_hex(C_CARD), 0);
   lv_obj_set_style_bg_opa(ib, LV_OPA_COVER, 0);
   lv_obj_set_style_border_side(ib, LV_BORDER_SIDE_TOP, 0);
