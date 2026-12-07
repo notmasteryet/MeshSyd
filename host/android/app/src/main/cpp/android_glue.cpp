@@ -64,6 +64,21 @@ public:
     _cls = (jclass)env->NewGlobalRef(cls);
     _write = env->GetStaticMethodID(_cls, "write", "([B)Z");
   }
+  // After a failed attempt: forget it (state, queued bytes) and wait for the next choice.
+  void reset() {
+    std::lock_guard<std::mutex> lk(_m);
+    _state = 0; _q.clear(); _tcp.clear();
+  }
+  // NodeLink.<method>(String) on the Java side (connection screen / restart).
+  void callJava(const char* method, const std::string& arg) {
+    if (!_cls) return;
+    JNIEnv* env = (JNIEnv*)SDL_AndroidGetJNIEnv();
+    jmethodID m = env->GetStaticMethodID(_cls, method, "(Ljava/lang/String;)V");
+    if (!m) { env->ExceptionClear(); return; }
+    jstring s = env->NewStringUTF(arg.c_str());
+    env->CallStaticVoidMethod(_cls, m, s);
+    env->DeleteLocalRef(s);
+  }
 private:
   std::mutex _m;
   std::condition_variable _cv;
@@ -109,6 +124,12 @@ meshsyd::Transport* androidLinkTransport(std::string* err, std::string* label) {
   if (err) *err = st == -2 ? "" : "Could not connect to the node (permission denied, out of range, unplugged, or unsupported adapter).";
   return nullptr;
 }
+
+// The connection screen (MeshSydActivity) follows these: an attempt failed (show the screen with why),
+// the node answered (hide it, remember the node's name in Recent), or go back to it (restart the app).
+void androidConnectFailed(const std::string& why) { g_link.reset(); g_link.callJava("onConnectFailed", why); }
+void androidConnected(const std::string& node_name) { g_link.callJava("onConnected", node_name); }
+void androidRestart(const std::string& why) { g_link.callJava("restart", why); }
 
 // Saved state in the app's private storage; stderr (MeshSyd's log) to logcat, tag MeshSyd.
 void androidSetup() {

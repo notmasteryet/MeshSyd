@@ -17,6 +17,12 @@
         android:allowBackup="true"
         android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
         android:hardwareAccelerated="true">
+        <!-- restarts the app in a fresh process (Disconnect, link lost): see RestartActivity.java -->
+        <activity android:name=".RestartActivity"
+            android:process=":restart"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:exported="false" />
         <activity android:name=".MeshSydActivity"
             android:label="@string/app_name"
             android:alwaysRetainTaskState="true"

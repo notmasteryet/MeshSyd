@@ -10,6 +10,7 @@ static lv_obj_t* g_toast = nullptr;
 static lv_obj_t* g_ta = nullptr;       // compose / edit textarea
 static lv_obj_t* g_count = nullptr;    // compose char counter
 static lv_obj_t* g_modal = nullptr;
+static void (*g_disconnect_cb)() = nullptr;   // host app: Home > Disconnect
 static void close_modal() { if (g_modal) { lv_obj_del(g_modal); g_modal = nullptr; } }
 
 // ---- responsive layout: the screen is whatever size the display is (CYD 240x320; desktop/Android any
@@ -28,6 +29,7 @@ static inline lv_coord_t kb_height() { return landscape() ? LV_MIN(176, SH() / 2
 static void share_me_modal();
 static void delete_msg_modal(int slot);
 static void clear_chat_modal();
+static lv_obj_t* confirm_modal(const char* title, const char* note, const char* action, lv_event_cb_t cb, void* ud);
 static bool g_shift = false, g_nums = false, g_syms = false;
 
 void close_modal_ext();
@@ -258,6 +260,17 @@ void UITask::buildHome() {
   lv_obj_t* bl = label(sb, b, &F10, C_TXT2);
   lv_obj_set_style_text_font(bl, &inter_10, 0);
   label(sb, I_BATT[pct > 87 ? 4 : pct > 62 ? 3 : pct > 37 ? 2 : pct > 12 ? 1 : 0], &icons_14, pct > 20 ? C_GREEN : C_RED);
+  if (g_disconnect_cb) {   // host app: back to its connection screen
+    lv_obj_t* db = box(sb, 66, 18, C_CARD2, 9);
+    pressable(db, C_KEY);
+    lv_obj_t* dl = label(db, "Disconnect", &F10, C_TXT2);
+    lv_obj_set_style_text_font(dl, &inter_10, 0);
+    lv_obj_center(dl);
+    lv_obj_add_event_cb(db, [](lv_event_t* e) {
+      confirm_modal("Disconnect?", "Close the link to this node and go back to the connection screen.",
+                    "Disconnect", [](lv_event_t* e) { close_modal(); if (g_disconnect_cb) g_disconnect_cb(); }, nullptr);
+    }, LV_EVENT_CLICKED, nullptr);
+  }
 
   lv_obj_t* body = col(root, lv_pct(100), 1, 7);
   lv_obj_set_flex_grow(body, 1);
@@ -1964,6 +1977,7 @@ void UITask::applyKeyboardMode() {
 bool UITask::textInputActive() const { return g_ta != nullptr; }
 bool UITask::deviceKeyboard() const { return g_dev_kb; }
 void UITask::setHardwareKeyboard(bool present) { g_hw_kb = present; applyKeyboardMode(); }
+void UITask::setDisconnectHandler(void (*cb)()) { g_disconnect_cb = cb; if (_screen == CydScreen::Home) _dirty = true; }
 bool UITask::takeKeyboardRequest() { bool r = g_kb_request; g_kb_request = false; return r; }
 void UITask::textInput(const char* utf8) {
   if (!g_ta || g_modal) return;

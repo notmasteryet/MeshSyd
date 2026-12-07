@@ -2,7 +2,6 @@ package com.meshsyd.app;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
-import android.app.AlertDialog;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothManager;
@@ -13,17 +12,28 @@ import android.bluetooth.le.ScanResult;
 import android.bluetooth.le.ScanSettings;
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Rect;
-import android.view.View;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.graphics.Rect;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.ParcelUuid;
 import android.text.InputType;
-import android.widget.ArrayAdapter;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -31,32 +41,68 @@ import org.libsdl.app.SDLActivity;
 
 /**
  * SDL hosts the native MeshSyd UI (host/app/main_sdl.cpp), which waits for a connection ("link").
- * - a USB serial adapter plugged in: USB (UsbLink), no questions;
- * - "--es target host:port" on the intent: TCP (e.g. adb reverse + host/tools/fake_node.py --tcp 5000);
- * - otherwise a dialog: MeshCore nodes over Bluetooth (scanned + paired, last used first) or Network.
+ * Until a node answers, a connection screen (in MeshSyd's colours) covers it:
+ * - at launch it connects by itself: a USB node plugged in, else the most recent connection;
+ * - otherwise, or when that fails, it lists Recent connections (✕ removes one), nearby Bluetooth
+ *   nodes (scanned + paired) and a Network address field;
+ * - Home > Disconnect, or a lost link, restarts the app into this screen (RestartActivity).
+ * "--es target host:port" on the intent connects to that TCP address (adb reverse + fake_node.py --tcp).
  */
 @SuppressLint("MissingPermission")
 public class MeshSydActivity extends SDLActivity {
     private static final int REQ_BT = 4711;
+    // MeshSyd theme (ui/meshsyd_ui.h)
+    private static final int C_BG = 0xFF0D1117, C_CARD = 0xFF161B22, C_CARD2 = 0xFF1F2630, C_BORDER = 0xFF222A33,
+            C_TXT = 0xFFE6EDF3, C_TXT2 = 0xFF9DA7B3, C_TXT3 = 0xFF6E7681, C_ACCENT = 0xFF4CC2FF,
+            C_ACC_INK = 0xFF04121C, C_ACC_SOFT = 0xFF13344A, C_RED = 0xFFFF8A80, C_RED_BG = 0xFF3A1F1F;
+
     private SharedPreferences prefs;
-    private AlertDialog dialog;
-    private final List<BluetoothDevice> devices = new ArrayList<>();
-    private final List<String> labels = new ArrayList<>();
-    private ArrayAdapter<String> adapter;
+    private Recent recent;
+    private FrameLayout overlay;
+    private LinearLayout column, nearbyBox;
+    private enum State { LIST, CONNECTING, CONNECTED }
+    private State state = State.LIST;
+    private String pending = "";        // target being connected
+    private String message = "";        // why we're on the list (failed attempt, disconnected)
+    private boolean autoAfterPermissions;
+    private final List<BluetoothDevice> nearby = new ArrayList<>();
     private BluetoothLeScanner scanner;
-    private boolean decided;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);   // loads libSDL2.so / libmain.so
         NodeLink.nativeInit();
+        NodeLink.activity = this;
         watchImeInset();
         prefs = getSharedPreferences("meshsyd", MODE_PRIVATE);
+        recent = new Recent(prefs);
+
+        overlay = new FrameLayout(this);
+        overlay.setBackgroundColor(C_BG);
+        overlay.setClickable(true);   // the native UI underneath gets no touches
+        ScrollView sv = new ScrollView(this);
+        sv.setFillViewport(true);
+        column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        sv.addView(column, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER_HORIZONTAL));
+        overlay.addView(sv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        addContentView(overlay, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
         Intent in = getIntent();
         String given = in != null ? in.getStringExtra("target") : null;
-        if (given != null && !given.isEmpty()) { useTcp(given); return; }
-        if (UsbLink.hasDevice(this)) { decided = true; UsbLink.start(this); return; }
-        if (needBtPermissions()) requestBtPermissions(); else showChooser();
+        boolean chooser = in != null && in.getBooleanExtra("chooser", false);
+        message = in != null && in.getStringExtra("msg") != null ? in.getStringExtra("msg") : "";
+        if (given != null && !given.isEmpty()) { connect("tcp:" + given); return; }
+        if (!chooser && UsbLink.hasDevice(this)) { connect("usb"); return; }
+        if (!chooser && !recent.items.isEmpty()) {
+            String t = recent.items.get(0).target;
+            if (t.startsWith("ble:") && needBtPermissions()) { autoAfterPermissions = true; requestBtPermissions(); render(); return; }
+            connect(t);
+            return;
+        }
+        render();
+        if (needBtPermissions()) requestBtPermissions(); else startScan();
     }
 
     /** The fullscreen window doesn't resize for the system keyboard: report how much of it the keyboard
@@ -75,6 +121,11 @@ public class MeshSydActivity extends SDLActivity {
     @Override protected String[] getLibraries() { return new String[] { "c++_shared", "SDL2", "main" }; }
     @Override protected String[] getArguments() { return new String[] { "link" }; }
 
+    @Override public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        if (state != State.CONNECTED) render();   // column width follows the screen
+    }
+
     // ---- permissions ----
     private String[] btPermissions() {
         if (Build.VERSION.SDK_INT >= 31) return new String[] { Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT };
@@ -90,101 +141,313 @@ public class MeshSydActivity extends SDLActivity {
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
         if (code != REQ_BT) { super.onRequestPermissionsResult(code, perms, results); return; }
-        showChooser();   // without them: paired list (API < 31) and Network still work
-    }
-
-    // ---- connect dialog ----
-    private void showChooser() {
-        BluetoothManager bm = (BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE);
-        BluetoothAdapter ba = bm != null ? bm.getAdapter() : null;
-        String last = prefs.getString("last", "");
-        adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, labels);
-
-        if (ba != null && ba.isEnabled()) {
-            try {   // paired devices first (no scan needed); the node shows up as "MeshCore-<name>"
-                List<BluetoothDevice> bonded = new ArrayList<>(ba.getBondedDevices());
-                for (BluetoothDevice d : bonded) {
-                    if (d.getType() == BluetoothDevice.DEVICE_TYPE_CLASSIC) continue;
-                    add(d, "paired", last);
-                }
-            } catch (SecurityException ignored) { }
-            if (!needBtPermissions()) startScan(ba, last);
+        if (autoAfterPermissions) {
+            autoAfterPermissions = false;
+            if (!needBtPermissions() && !recent.items.isEmpty()) { connect(recent.items.get(0).target); return; }
         }
-
-        AlertDialog.Builder b = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert);
-        String title = ba == null ? "Connect (no Bluetooth)" : !ba.isEnabled() ? "Connect (Bluetooth is off)" : "Connect to a MeshCore node";
-        b.setTitle(title);
-        b.setAdapter(adapter, (d, which) -> pickBle(devices.get(which)));
-        b.setNeutralButton("Network…", (d, w) -> askTcp());
-        b.setNegativeButton("Quit", (d, w) -> quit());
-        b.setCancelable(false);
-        dialog = b.create();
-        dialog.show();
-        if (ba != null && ba.isEnabled() && Build.VERSION.SDK_INT < 31)
-            new Handler().postDelayed(() -> {   // Android < 12 scans only with Location on
-                if (!decided && labels.isEmpty() && dialog != null && dialog.isShowing())
-                    dialog.setTitle("No nodes yet: Location must be on to scan");
-            }, 6000);
+        if (state == State.LIST) { startScan(); render(); }
     }
 
-    private void add(BluetoothDevice d, String tag, String last) {
-        for (BluetoothDevice x : devices) if (x.getAddress().equals(d.getAddress())) return;
-        String name;
-        try { name = d.getName(); } catch (SecurityException e) { name = null; }
-        if (name == null || name.isEmpty()) name = d.getAddress();
-        String label = name + (tag.isEmpty() ? "" : "  (" + tag + ")");
-        if (("ble:" + d.getAddress()).equals(last)) { devices.add(0, d); labels.add(0, label + "  · last used"); }
-        else { devices.add(d); labels.add(label); }
-        if (adapter != null) adapter.notifyDataSetChanged();
+    // ---- connecting ----
+    private BluetoothAdapter adapter() {
+        BluetoothManager bm = (BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE);
+        return bm != null ? bm.getAdapter() : null;
     }
 
-    private void startScan(BluetoothAdapter ba, String last) {
+    private void connect(String target) {
+        pending = target;
+        state = State.CONNECTING;
+        stopScan();
+        render();
+        if (target.equals("usb")) {
+            if (!UsbLink.hasDevice(this)) { connectFailed("No USB node is plugged in."); return; }
+            UsbLink.start(this);
+        } else if (target.startsWith("ble:")) {
+            BluetoothAdapter ba = adapter();
+            if (ba == null || !ba.isEnabled()) { connectFailed("Bluetooth is off."); return; }
+            if (needBtPermissions()) { connectFailed("MeshSyd needs the Bluetooth permission."); return; }
+            try { BleLink.start(this, ba.getRemoteDevice(target.substring(4))); }
+            catch (IllegalArgumentException e) { connectFailed("Not a Bluetooth address."); }
+        } else if (target.startsWith("tcp:")) {
+            prefs.edit().putString("tcp", target.substring(4)).apply();
+            NodeLink.nativeSetTcpTarget(target.substring(4));   // native code opens the socket
+        }
+    }
+
+    private void cancel() {   // Bluetooth / USB only: a TCP attempt is the native side's, it times out
+        BleLink.stop(this);
+        UsbLink.stop(this);
+        message = "";
+        showList();
+    }
+
+    /** NodeLink.onConnectFailed (native), or a failure found here. */
+    void connectFailed(String why) {
+        if (state == State.CONNECTED) return;
+        BleLink.stop(this);
+        UsbLink.stop(this);
+        Recent.Entry e = recent.find(pending);
+        String what = e != null ? e.title() : new Recent.Entry(pending, "").title();
+        message = "Couldn't connect to " + what + (why == null || why.isEmpty() ? "." : ": " + why);
+        showList();
+    }
+
+    /** NodeLink.onConnected (native): the node answered. */
+    void connected(String nodeName) {
+        state = State.CONNECTED;
+        stopScan();
+        if (!pending.isEmpty()) recent.used(pending, nodeName);
+        overlay.setVisibility(View.GONE);
+    }
+
+    /** NodeLink.restart (native): Home > Disconnect, or the link dropped. */
+    void restartToConnect(String why) {
+        BleLink.stop(this);
+        UsbLink.stop(this);
+        Intent next = new Intent(this, MeshSydActivity.class).putExtra("chooser", true).putExtra("msg", why == null ? "" : why);
+        RestartActivity.restart(this, next);
+    }
+
+    private void quit() {
+        stopScan();
+        NodeLink.nativeOnState(-2);
+    }
+
+    private void showList() {
+        state = State.LIST;
+        render();
+        if (!needBtPermissions()) startScan();
+    }
+
+    // ---- Bluetooth: paired + scanned MeshCore nodes (Nordic UART service) ----
+    private void startScan() {
+        BluetoothAdapter ba = adapter();
+        if (ba == null || !ba.isEnabled() || needBtPermissions()) return;
+        try {   // paired first (no scan needed); the node shows up as "MeshCore-<name>"
+            for (BluetoothDevice d : ba.getBondedDevices())
+                if (d.getType() != BluetoothDevice.DEVICE_TYPE_CLASSIC && isMeshCore(d)) addNearby(d);
+        } catch (SecurityException ignored) { }
+        if (scanner != null) return;
         scanner = ba.getBluetoothLeScanner();
         if (scanner == null) return;
         ScanFilter f = new ScanFilter.Builder().setServiceUuid(new ParcelUuid(BleLink.NUS)).build();
         ScanSettings s = new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build();
-        try { scanner.startScan(Collections.singletonList(f), s, scanCb); } catch (Exception ignored) { scanner = null; }
+        try { scanner.startScan(Collections.singletonList(f), s, scanCb); } catch (Exception e) { scanner = null; }
+        if (Build.VERSION.SDK_INT < 31)
+            new Handler().postDelayed(() -> { if (state == State.LIST && nearby.isEmpty()) renderNearby(); }, 6000);
     }
     private final ScanCallback scanCb = new ScanCallback() {
-        @Override public void onScanResult(int type, ScanResult r) {
-            runOnUiThread(() -> add(r.getDevice(), "", prefs.getString("last", "")));
-        }
+        @Override public void onScanResult(int type, ScanResult r) { runOnUiThread(() -> addNearby(r.getDevice())); }
     };
     private void stopScan() {
         if (scanner != null) { try { scanner.stopScan(scanCb); } catch (Exception ignored) { } scanner = null; }
     }
-
-    private void pickBle(BluetoothDevice d) {
-        decided = true;
-        stopScan();
-        prefs.edit().putString("last", "ble:" + d.getAddress()).apply();
-        BleLink.start(this, d);
+    private void addNearby(BluetoothDevice d) {
+        for (BluetoothDevice x : nearby) if (x.getAddress().equals(d.getAddress())) return;
+        nearby.add(d);
+        if (state == State.LIST) renderNearby();
+    }
+    /** Paired devices aren't scanned: keep the ones that look like MeshCore (UART service or the name
+     *  MeshCore firmware advertises), not every BLE gadget (e.g. Meshtastic radios). */
+    private boolean isMeshCore(BluetoothDevice d) {
+        try {
+            ParcelUuid[] u = d.getUuids();
+            if (u != null) for (ParcelUuid p : u) if (p.getUuid().equals(BleLink.NUS)) return true;
+        } catch (SecurityException ignored) { }
+        return bleName(d).startsWith("MeshCore");
     }
 
-    private void askTcp() {
-        final EditText e = new EditText(this);
-        e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        e.setText(prefs.getString("tcp", "192.168.1.50:5000"));
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("Node address (WiFi companion, host:port)")
-            .setView(e)
-            .setPositiveButton("Connect", (d, w) -> useTcp(e.getText().toString().trim()))
-            .setNegativeButton("Back", (d, w) -> { if (dialog != null) dialog.show(); })
-            .setCancelable(false)
-            .show();
+    private String bleName(BluetoothDevice d) {
+        String n;
+        try { n = d.getName(); } catch (SecurityException e) { n = null; }
+        return n == null || n.isEmpty() ? d.getAddress() : n;
     }
 
-    private void useTcp(String t) {
-        decided = true;
-        stopScan();
-        prefs.edit().putString("tcp", t).putString("last", "tcp:" + t).apply();
-        NodeLink.nativeSetTcpTarget(t);
+    // ---- the screen ----
+    private int dp(float v) { return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics()); }
+
+    private GradientDrawable rounded(int color, float radiusDp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(radiusDp));
+        return g;
     }
 
-    private void quit() {
-        decided = true;
-        stopScan();
-        NodeLink.nativeOnState(-2);
+    private TextView text(ViewGroup p, String s, float sp, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        p.addView(t);
+        return t;
+    }
+
+    private TextView button(ViewGroup p, String s, int bg, int fg, View.OnClickListener cb) {
+        TextView b = text(p, s, 15, fg, true);
+        b.setGravity(Gravity.CENTER);
+        b.setBackground(rounded(bg, 12));
+        b.setPadding(dp(18), dp(12), dp(18), dp(12));
+        b.setOnClickListener(cb);
+        return b;
+    }
+
+    private void section(String title) {
+        TextView t = text(column, title.toUpperCase(), 12, C_TXT3, true);
+        t.setLetterSpacing(0.08f);
+        ((LinearLayout.LayoutParams) t.getLayoutParams()).setMargins(dp(4), dp(22), 0, dp(8));
+    }
+
+    /** A card: round badge, title + detail, optional ✕ (remove). */
+    private View row(ViewGroup p, String badge, String title, String detail, View.OnClickListener open, View.OnClickListener remove) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setBackground(rounded(C_CARD, 12));
+        r.setPadding(dp(12), dp(10), dp(4), dp(10));
+        r.setOnClickListener(open);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(8);
+        p.addView(r, lp);
+        TextView b = text(r, badge, 15, C_ACCENT, true);
+        b.setGravity(Gravity.CENTER);
+        GradientDrawable circle = new GradientDrawable();
+        circle.setShape(GradientDrawable.OVAL);
+        circle.setColor(C_ACC_SOFT);
+        b.setBackground(circle);
+        b.setLayoutParams(new LinearLayout.LayoutParams(dp(38), dp(38)));
+        LinearLayout tc = new LinearLayout(this);
+        tc.setOrientation(LinearLayout.VERTICAL);
+        tc.setPadding(dp(12), 0, dp(8), 0);
+        r.addView(tc, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        text(tc, title, 16, C_TXT, true).setSingleLine(true);
+        text(tc, detail, 13, C_TXT2, false).setSingleLine(true);
+        if (remove != null) {
+            TextView x = text(r, "✕", 18, C_TXT3, false);
+            x.setGravity(Gravity.CENTER);
+            x.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
+            x.setContentDescription("Remove");
+            x.setOnClickListener(remove);
+        }
+        return r;
+    }
+
+    private void render() {
+        column.removeAllViews();
+        nearbyBox = null;
+        int w = Math.min(getResources().getDisplayMetrics().widthPixels, dp(560));
+        column.setLayoutParams(new FrameLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));
+        column.setPadding(dp(18), dp(28), dp(18), dp(24));
+
+        text(column, "MeshSyd", 28, C_TXT, true);
+        text(column, "Connect to a MeshCore companion node", 14, C_TXT2, false);
+
+        if (state == State.CONNECTING) {
+            Recent.Entry e = recent.find(pending);
+            if (e == null) e = new Recent.Entry(pending, "");
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setGravity(Gravity.CENTER_HORIZONTAL);
+            card.setBackground(rounded(C_CARD, 14));
+            card.setPadding(dp(18), dp(24), dp(18), dp(20));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = dp(28);
+            column.addView(card, lp);
+            ProgressBar pb = new ProgressBar(this);
+            card.addView(pb, new LinearLayout.LayoutParams(dp(40), dp(40)));
+            TextView t = text(card, "Connecting to " + e.title() + "…", 17, C_TXT, true);
+            t.setPadding(0, dp(14), 0, dp(2));
+            text(card, e.detail(), 13, C_TXT2, false);
+            if (!pending.startsWith("tcp:")) {
+                TextView c = button(card, "Cancel", C_CARD2, C_TXT, v -> cancel());
+                ((LinearLayout.LayoutParams) c.getLayoutParams()).topMargin = dp(18);
+            }
+            return;
+        }
+
+        if (!message.isEmpty()) {
+            TextView m = text(column, message, 14, C_RED, false);
+            m.setBackground(rounded(C_RED_BG, 10));
+            m.setPadding(dp(14), dp(10), dp(14), dp(10));
+            ((LinearLayout.LayoutParams) m.getLayoutParams()).topMargin = dp(18);
+        }
+
+        if (UsbLink.hasDevice(this)) {
+            section("USB");
+            row(column, "U", "USB serial node", "Plugged in", v -> connect("usb"), null);
+        }
+
+        if (!recent.items.isEmpty()) {
+            section("Recent");
+            for (Recent.Entry e : new ArrayList<>(recent.items))
+                row(column, e.kind().substring(0, 1), e.title(), e.detail(), v -> connect(e.target),
+                    v -> { recent.remove(e); render(); });
+        }
+
+        section("Nearby Bluetooth");
+        nearbyBox = new LinearLayout(this);
+        nearbyBox.setOrientation(LinearLayout.VERTICAL);
+        column.addView(nearbyBox);
+        renderNearby();
+
+        section("Network");
+        LinearLayout net = new LinearLayout(this);
+        net.setOrientation(LinearLayout.HORIZONTAL);
+        net.setGravity(Gravity.CENTER_VERTICAL);
+        column.addView(net);
+        EditText addr = new EditText(this);
+        addr.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        addr.setSingleLine(true);
+        addr.setImeOptions(EditorInfo.IME_ACTION_GO);
+        addr.setHint("host:port (WiFi companion)");
+        addr.setText(prefs.getString("tcp", ""));
+        addr.setTextColor(C_TXT);
+        addr.setHintTextColor(C_TXT3);
+        addr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        GradientDrawable box = rounded(C_CARD, 12);
+        box.setStroke(dp(1), C_BORDER);
+        addr.setBackground(box);
+        addr.setPadding(dp(14), dp(12), dp(14), dp(12));
+        net.addView(addr, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        Runnable go = () -> {
+            String a = addr.getText().toString().trim();
+            if (!a.isEmpty()) { message = ""; connect("tcp:" + a); }
+        };
+        addr.setOnEditorActionListener((v, id, ev) -> { go.run(); return true; });
+        TextView c = button(net, "Connect", C_ACCENT, C_ACC_INK, v -> go.run());
+        ((LinearLayout.LayoutParams) c.getLayoutParams()).leftMargin = dp(8);
+
+        TextView q = button(column, "Quit", C_BG, C_TXT2, v -> quit());
+        LinearLayout.LayoutParams qp = (LinearLayout.LayoutParams) q.getLayoutParams();
+        qp.topMargin = dp(26);
+        qp.gravity = Gravity.CENTER_HORIZONTAL;
+    }
+
+    private void renderNearby() {
+        if (nearbyBox == null) return;
+        nearbyBox.removeAllViews();
+        BluetoothAdapter ba = adapter();
+        String note = null;
+        if (ba == null) note = "This device has no Bluetooth.";
+        else if (!ba.isEnabled()) note = "Bluetooth is off.";
+        else if (needBtPermissions()) note = "Allow Bluetooth to find nodes nearby.";
+        int shown = 0;
+        if (note == null) {
+            for (BluetoothDevice d : nearby) {
+                if (recent.find("ble:" + d.getAddress()) != null) continue;   // already under Recent
+                boolean paired;
+                try { paired = d.getBondState() == BluetoothDevice.BOND_BONDED; } catch (SecurityException e) { paired = false; }
+                row(nearbyBox, "B", bleName(d), d.getAddress() + (paired ? " · paired" : ""),
+                    v -> { message = ""; connect("ble:" + d.getAddress()); }, null);
+                shown++;
+            }
+            if (shown == 0) note = Build.VERSION.SDK_INT < 31 ? "Searching… (Location must be on to scan)" : "Searching…";
+        }
+        if (note != null) {
+            TextView t = text(nearbyBox, note, 14, C_TXT3, false);
+            t.setPadding(dp(4), 0, 0, 0);
+            if (needBtPermissions() && ba != null && ba.isEnabled()) t.setOnClickListener(v -> requestBtPermissions());
+        }
     }
 
     @Override
@@ -192,6 +455,7 @@ public class MeshSydActivity extends SDLActivity {
         stopScan();
         UsbLink.stop(this);
         BleLink.stop(this);
+        if (NodeLink.activity == this) NodeLink.activity = null;
         super.onDestroy();
     }
 }

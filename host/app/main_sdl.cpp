@@ -226,6 +226,17 @@ struct Script {
 // android/app/src/main/cpp/android_glue.cpp
 meshsyd::Transport* androidLinkTransport(std::string* err, std::string* label);
 void androidSetup();
+void androidConnectFailed(const std::string& why);
+void androidConnected(const std::string& node_name);
+void androidRestart(const std::string& why);
+// Back to the connection screen: the activity restarts the process (LVGL/UI are singletons), so this
+// thread just waits to be killed.
+[[noreturn]] static void restartToConnect(const std::string& why) {
+  fprintf(stderr, "MeshSyd: back to the connection screen%s%s\n", why.empty() ? "" : ": ", why.c_str());
+  fflush(stderr);
+  androidRestart(why);
+  for (;;) SDL_Delay(1000);
+}
 static const char* kAppName = "meshsyd-android";
 #else
 static const char* kAppName = "meshsyd-desktop";
@@ -290,15 +301,24 @@ static int run(int argc, char** argv) {
   std::string err;
   std::string label = argv[1];
 #ifdef __ANDROID__
-  if (!strcmp(argv[1], "link")) {   // MeshSydActivity: USB, Bluetooth, or a TCP address from the connect dialog
-    g_port.t = androidLinkTransport(&err, &label);
-    if (!g_port.t && err.empty()) { fflush(stderr); _exit(0); }   // user quit in the dialog
+  if (!strcmp(argv[1], "link")) {   // MeshSydActivity's connection screen: USB, Bluetooth or TCP
+    for (;;) {   // until a node answers; a failed attempt goes back to the screen with the reason
+      g_port.t = androidLinkTransport(&err, &label);
+      if (!g_port.t && err.empty()) { fflush(stderr); _exit(0); }   // the user quit
+      if (!g_port.t) { androidConnectFailed(err); continue; }
+      fprintf(stderr, "MeshSyd: connecting to %s ...\n", label.c_str());
+      if (the_mesh.start(kAppName, &g_prefs, &err)) break;
+      androidConnectFailed(err);   // the screen names the target itself
+    }
+    androidConnected(g_prefs.node_name);
   } else
 #endif
-  g_port.t = openTransport(argv[1], &err);   // /dev/... = USB serial, host:port = TCP (WiFi companion, fake node)
-  if (!g_port.t) return fail(err);
-  fprintf(stderr, "MeshSyd: connecting to %s ...\n", label.c_str());
-  if (!the_mesh.start(kAppName, &g_prefs, &err)) return fail(label + ": " + err);
+  {
+    g_port.t = openTransport(argv[1], &err);   // /dev/... = USB serial, host:port = TCP (WiFi companion, fake node)
+    if (!g_port.t) return fail(err);
+    fprintf(stderr, "MeshSyd: connecting to %s ...\n", label.c_str());
+    if (!the_mesh.start(kAppName, &g_prefs, &err)) return fail(label + ": " + err);
+  }
   g_iface.connected = true;
   {   // saved state (history, MeshSyd prefs) per node: <home>/<first 4 bytes of its public key>
     static std::string base = getenv("MESHSYD_HOME") ? getenv("MESHSYD_HOME") : std::string(getenv("HOME") ? getenv("HOME") : ".") + "/.meshsyd";
@@ -348,6 +368,9 @@ static int run(int argc, char** argv) {
   bool first_run = !SPIFFS.exists("/meshsyd");
   meshsyd_set_density(g_density ? g_density : 1);   // before begin(): picks the fonts
   ui_task.begin(&display, &sensors, &g_prefs, &g_iface, nullptr, 0, "host", __DATE__);
+#ifdef __ANDROID__
+  if (!strcmp(argv[1], "link")) ui_task.setDisconnectHandler([] { restartToConnect(""); });
+#endif
   ui_task.resize(W, H);
 #ifndef __ANDROID__
   ui_task.setHardwareKeyboard(true);   // desktop: type on the computer's keyboard (Settings > Keyboard)
@@ -421,7 +444,7 @@ static int run(int argc, char** argv) {
     if (!the_mesh.connected()) {
       g_iface.connected = false;
 #ifdef __ANDROID__
-      return fail("The node disconnected.");
+      restartToConnect("The node disconnected.");
 #endif
       fprintf(stderr, "MeshSyd: node disconnected\n");
       quit = true;

@@ -23,5 +23,24 @@ public final class NodeLink {
         return w != null && w.write(data);
     }
 
+    // ---- the connection screen (MeshSydActivity), called from the native (SDL) thread ----
+    static volatile MeshSydActivity activity;
+
+    /** An attempt failed: back to the connection screen, showing why. */
+    public static void onConnectFailed(String why) {
+        MeshSydActivity a = activity;
+        if (a != null) a.runOnUiThread(() -> a.connectFailed(why));
+    }
+    /** The node answered: hide the screen; remember it in Recent under its name. */
+    public static void onConnected(String nodeName) {
+        MeshSydActivity a = activity;
+        if (a != null) a.runOnUiThread(() -> a.connected(nodeName));
+    }
+    /** Disconnect (Home) or the link dropped: restart into the connection screen. */
+    public static void restart(String why) {
+        MeshSydActivity a = activity;
+        if (a != null) a.runOnUiThread(() -> a.restartToConnect(why));
+    }
+
     private NodeLink() { }
 }

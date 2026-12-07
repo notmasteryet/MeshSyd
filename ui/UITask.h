@@ -225,6 +225,8 @@ public:
   void setHardwareKeyboard(bool present);  // a physical keyboard exists (desktop) or was just used (Android)
   bool takeKeyboardRequest();              // the text field was tapped: show the system keyboard again
   void applyKeyboardMode();                // after prefs().kb_mode changes
+  // Host app (Android): Home shows "Disconnect", which calls this after a confirmation.
+  void setDisconnectHandler(void (*cb)());
   void rebuildKeepText();
 
   // MeshEventListener
