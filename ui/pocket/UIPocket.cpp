@@ -39,7 +39,7 @@ static void close_modal() { if (g_modal) { lv_obj_del(g_modal); g_modal = nullpt
 // Called by the core after a dialog action (e.g. share advert): close it and give the screen its focus back.
 void close_modal_ext() { if (g_modal) { close_modal(); if (g_ui) g_ui->show(g_ui->screen()); } }
 static void share_me_modal();
-static void delete_msg_modal(int slot);
+static void msg_menu(int slot);
 static void input_screen(const char* title, const char* initial, int max_len, int mode, const char* hint);
 
 // =====================================================================
@@ -799,9 +799,9 @@ void UITask::buildConversation() {
     bool invite = !m.out && !c.is_channel && strncmp(m.text, INVITE_PREFIX, strlen(INVITE_PREFIX)) == 0;
     if (invite) focusable(b, [](lv_event_t* e) { g_ui->joinChannelFromText((const char*)lv_event_get_user_data(e)); },
                           (void*)m.text, F_RING);
-    else focusable(b, [](lv_event_t* e) { delete_msg_modal((int)(intptr_t)lv_event_get_user_data(e)); },
-                   (void*)(intptr_t)slot, F_RING);   // focus scrolls the history; press offers Delete
-    on_hold(b, [](lv_event_t* e) { delete_msg_modal((int)(intptr_t)lv_event_get_user_data(e)); }, (void*)(intptr_t)slot);
+    else focusable(b, [](lv_event_t* e) { msg_menu((int)(intptr_t)lv_event_get_user_data(e)); },
+                   (void*)(intptr_t)slot, F_RING);   // focus scrolls the history; press: Details / Delete
+    on_hold(b, [](lv_event_t* e) { msg_menu((int)(intptr_t)lv_event_get_user_data(e)); }, (void*)(intptr_t)slot);
     if (c.is_channel && !m.out && m.sender[0]) small(b, m.sender, C_ACCENT);
     lv_obj_t* t = label(b, m.text, &F12, C_TXT);
     lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
@@ -1372,23 +1372,26 @@ static void confirm_row(lv_obj_t* card, const char* action, lv_event_cb_t cb, vo
 
 static uint32_t g_del_ts = 0;   // timestamp of the message the modal is about (guards against slot reuse)
 
-static void delete_msg_modal(int slot) {
+// Press or hold a message: Details (route, attempts, repeats heard) or Delete (this device only, no question).
+static int g_menu_slot = -1;
+static void msg_menu(int slot) {
   const CydMsg* m = g_ui->msgAt(slot);
   if (!m) return;
-  g_del_ts = m->ts;
-  lv_obj_t* card = modal_card("Delete message?", 230);
+  g_menu_slot = slot; g_del_ts = m->ts;
+  lv_obj_t* card = modal_card("Message", 230);
   char q[64];
   snprintf(q, sizeof(q), "\"%.36s%s\"", m->text, strlen(m->text) > 36 ? "\xE2\x80\xA6" : "");
   lv_obj_t* ql = small(card, q, C_TXT);
   lv_label_set_long_mode(ql, LV_LABEL_LONG_DOT);
   lv_obj_set_width(ql, lv_pct(100));
-  small(card, "Removed from this device only.", C_TXT2);
-  confirm_row(card, "Delete", [](lv_event_t* e) {
-    int slot = (int)(intptr_t)lv_event_get_user_data(e);
+  lv_obj_t* r = row(card, 32, 6);
+  lv_obj_t* det = btn(r, "Details", 100, 30, C_ACCENT, C_ACC_INK, [](lv_event_t* e) { close_modal(); g_ui->showMsgInfo(g_menu_slot); });
+  btn(r, "Delete", 100, 30, 0x5A1F1F, C_RED, [](lv_event_t* e) {
     close_modal();
-    if (!g_ui->deleteMsg(slot, g_del_ts)) g_ui->toast("Message already gone");
+    if (!g_ui->deleteMsg(g_menu_slot, g_del_ts)) g_ui->toast("Message already gone");
     g_ui->show(CydScreen::Conversation);
-  }, (void*)(intptr_t)slot);
+  });
+  lv_group_focus_obj(det);
 }
 
 // From the conversation (Clear) or the chat list (hold a chat).
@@ -1595,6 +1598,36 @@ void UITask::buildSettings() {
   lv_group_focus_obj(first);
 }
 
+// A message's Details (see UITask::msgInfo). Rows are focusable so the knob scrolls them.
+void UITask::buildMsgInfo() {
+  lv_obj_t* root = screen_root();
+  header(root, "Message details", true);
+  lv_obj_t* list = col(root, lv_pct(100), 1, 0);
+  lv_obj_set_flex_grow(list, 1);
+  lv_obj_set_style_pad_bottom(list, DPS(4), 0);
+  scroll_list(list);
+  static char lines[24][96]; uint8_t kinds[24];
+  int n = msgInfo(lines, kinds, 24);
+  const CydMsg* m = msgAt(_info_slot);
+  lv_obj_t* q = label(list, n && m ? m->text : "Message no longer here", &F12, n ? C_TXT : C_TXT2);
+  lv_label_set_long_mode(q, LV_LABEL_LONG_WRAP);
+  lv_obj_set_width(q, lv_pct(100));
+  for (int i = 0; i < n; i++) {
+    lv_obj_t* r = row(list, LV_SIZE_CONTENT, 6);
+    lv_obj_set_style_pad_hor(r, DPS(5), 0);
+    lv_obj_set_style_pad_ver(r, DPS(3), 0);
+    lv_obj_set_style_radius(r, DPS(6), 0);
+    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    focusable(r);
+    static const char* IC[] = { I_INFO, I_SEND, I_TOWER, I_CHECK };
+    static const uint32_t CO[] = { C_TXT2, C_ACCENT, C_AMBER, C_GREEN };
+    label(r, IC[kinds[i] & 3], &icons_14, CO[kinds[i] & 3]);
+    lv_obj_t* t = kinds[i] ? small(r, lines[i], C_TXT2) : label(r, lines[i], &F12, C_TXT);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
+    lv_obj_set_flex_grow(t, 1);
+  }
+}
+
 // Activity log: adverts sent (and the repeats heard), paths learned, new contacts. Newest first.
 // Rows are focusable so turning the knob scrolls through them.
 void UITask::buildActivity() {
@@ -1651,6 +1684,7 @@ static CydScreen back_of(CydScreen s, int open_conv) {
     case CydScreen::ContactType: return CydScreen::ContactKey;
     case CydScreen::SharePick: return CydScreen::ChannelInfo;
     case CydScreen::Activity: return CydScreen::Settings;
+    case CydScreen::MsgInfo: return CydScreen::Conversation;
     default: return CydScreen::Home;
   }
 }
@@ -1699,6 +1733,7 @@ void UITask::show(CydScreen s) {
     case CydScreen::ContactType:  buildContactType(); break;
     case CydScreen::SharePick:    buildSharePick(); break;
     case CydScreen::Activity:     buildActivity(); break;
+    case CydScreen::MsgInfo:      buildMsgInfo(); break;
   }
   // A rebuild of the same screen (new data) keeps the focus where the user left it.
   if (_screen == s && keep >= 0 && !g_modal) focus_nth(keep);

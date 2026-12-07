@@ -22,7 +22,7 @@ class BaseChatMesh;
 #define CYD_MSG_LEN 160
 #define CYD_CONSOLE_LEN 1536
 
-enum class CydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, Settings, EditName, ContactDetail, Login, Status, Console, CliInput, PathEdit, PathInput, ChannelName, ChannelKey, ChannelInfo, ContactName, ContactKey, ContactType, SharePick, Activity };
+enum class CydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, Settings, EditName, ContactDetail, Login, Status, Console, CliInput, PathEdit, PathInput, ChannelName, ChannelKey, ChannelInfo, ContactName, ContactKey, ContactType, SharePick, Activity, MsgInfo };
 
 struct CydMsg {
   uint32_t ts;           // epoch (our clock)
@@ -34,10 +34,28 @@ struct CydMsg {
   uint32_t tag;          // echo-tracking id for outgoing messages
   char     sender[24];   // channel messages: who said it
   char     text[CYD_MSG_LEN];
-  uint8_t  hops;         // delivered DMs: route length + 1 (1 = direct); 0 = unknown
-  uint8_t  reserved[3];
+  uint8_t  hops;         // sent DM, delivered: route length + 1 (1 = zero hop); received: hops + 1 if it
+                         // came by flood; 0 = unknown / came by a direct route
+  uint8_t  route;        // sent DM: CYD_ROUTE_* + 1; received: 1 = by flood, 2 = by a direct route; 0 = unknown
+  int8_t   snr4;         // received: SNR x 4
+  uint8_t  attempts;     // sent DM: attempts made
 };
 #define CYD_MSG_V1_SIZE offsetof(CydMsg, hops)   // history files written before 'hops' (migrated on load)
+
+// Per-message history (RAM only, since boot): each send attempt, each repeat heard, the ACK.
+// One ring for all messages, keyed by CydMsg.tag. Shown by the message's Details.
+#define CYD_MAX_HEARD 40
+enum : uint8_t { HE_SENT, HE_ECHO, HE_ACK };
+struct CydHeard {
+  uint32_t tag;
+  uint32_t ms;           // millis()
+  uint8_t  kind;         // HE_*
+  uint8_t  path_len;     // SENT: the route's out_path_len (0xFF flood); ECHO: packet path_len; ACK: hops
+  uint8_t  hop[2];       // ECHO: hash of the repeater we heard it from (last hop)
+  int8_t   snr4;         // ECHO: SNR x 4
+  int8_t   rssi;         // ECHO: dBm
+  uint8_t  pad[2];
+};
 
 // Activity log (RAM only): what the mesh told us back. Newest first in the UI.
 #define CYD_MAX_EVENTS 20
@@ -109,6 +127,12 @@ class UITask : public AbstractUITask {
   uint32_t _tag_ctr = 0;
   CydConv  _convs[CYD_MAX_CONVS];
   CydEvent _events[CYD_MAX_EVENTS];
+  CydHeard _heard[CYD_MAX_HEARD];
+  uint8_t  _heard_head = 0;
+  void noteArrival(const mesh::Packet* pkt);
+  void heardAdd(uint32_t tag, uint8_t kind, uint8_t path_len, const uint8_t* hop = nullptr, int8_t snr4 = 0, int8_t rssi = 0);
+  int      _info_slot = -1;        // message shown by MsgInfo
+  uint32_t _info_ts = 0;
   uint8_t  _ev_head = 0, _ev_count = 0;
   int      _last_advert = -1;      // index into _events of our latest advert (-1 none)
   void logEvent(uint8_t kind, const char* text, uint32_t tag = 0, uint8_t flood = 0);
@@ -266,6 +290,7 @@ public:
   void onACKRecv(uint32_t ack_crc) override;
   void onEchoHeard(uint32_t ui_tag, uint8_t count) override;
   void onPathUpdated(const ContactInfo& contact) override;
+  void onEchoPacket(uint32_t ui_tag, const mesh::Packet* pkt) override;
   void onTraceRecv(mesh::Packet *pkt, uint32_t tag, uint32_t auth_code, uint8_t flags,
                    const uint8_t *path_snrs, const uint8_t *path_hashes, uint8_t path_len) override;
 
@@ -328,10 +353,15 @@ public:
   void buildContactType();
   void buildSharePick();
   void buildActivity();
+  void buildMsgInfo();
   const CydConv& conv(int i) const { return _convs[i]; }
   int eventCount() const { return _ev_count; }
   const CydEvent& eventAt(int i) const { return _events[(_ev_head + CYD_MAX_EVENTS - 1 - i) % CYD_MAX_EVENTS]; }   // 0 = newest
   void eventText(const CydEvent& e, char* buf, size_t n) const;   // with the repeats heard, for adverts
   bool advertStatus(char* buf, size_t n) const;                  // "Last advert 19:42 · flood · heard 3 repeats"
   void showActivity();
+  void showMsgInfo(int slot);
+  // Details of the message in _info_slot as display lines; kinds[i]: 0 summary, 1 sent, 2 repeat heard, 3 ACK.
+  // Returns the line count (0: the message is gone).
+  int  msgInfo(char (*lines)[96], uint8_t* kinds, int max) const;
 };

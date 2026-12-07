@@ -65,6 +65,7 @@ public:
     virtual void onStatusResult(const ContactInfo& contact, const uint8_t* data, uint8_t len) {}
     virtual void onEchoHeard(uint32_t ui_tag, uint8_t count) {}
     virtual void onPathUpdated(const ContactInfo& contact) {}
+    virtual void onEchoPacket(uint32_t ui_tag, const mesh::Packet* pkt) {}   // not on the host (no raw packets)
     virtual ~Listener() {}
   };
 

@@ -423,14 +423,15 @@ static int run(int argc, char** argv) {
                      k == SDLK_LEFT ? UITask::TK_LEFT : k == SDLK_RIGHT ? UITask::TK_RIGHT : k == SDLK_DELETE ? UITask::TK_DELETE :
                      k == SDLK_HOME ? UITask::TK_HOME : k == SDLK_END ? UITask::TK_END : 0;
             if (tk) ui_task.textKey(tk);
-            if (k == SDLK_AC_BACK) user_btn.pending = BUTTON_EVENT_LONG_PRESS;
+            if (k == SDLK_AC_BACK) user_btn.pending = BUTTON_EVENT_CLICK;   // back: closes the editor
             break;
           }
           if (k == SDLK_ESCAPE) quit = true;
 #ifndef __ANDROID__
-          if (k == SDLK_SPACE) user_btn.pending = BUTTON_EVENT_CLICK;   // the CYD's BOOT button: screen on/off
+          if (k == SDLK_SPACE) user_btn.pending = BUTTON_EVENT_CLICK;   // the CYD's BOOT button: back
 #endif
-          if (k == SDLK_h || k == SDLK_AC_BACK) user_btn.pending = BUTTON_EVENT_LONG_PRESS;
+          if (k == SDLK_AC_BACK || k == SDLK_BACKSPACE) user_btn.pending = BUTTON_EVENT_CLICK;   // back
+          if (k == SDLK_h) user_btn.pending = BUTTON_EVENT_LONG_PRESS;                         // BOOT hold: Home
           break;
         }
       }

@@ -364,6 +364,107 @@ int UITask::totalUnread() const {
 }
 
 // ---- mesh listener ----
+// The newest message (just received): how it got here, for its Details.
+void UITask::noteArrival(const mesh::Packet* pkt) {
+  if (!pkt || !_msg_count) return;
+  CydMsg& m = _msgs[(_msg_head + CYD_MAX_MSGS - 1) % CYD_MAX_MSGS];
+  m.route = pkt->isRouteDirect() ? 2 : 1;
+  m.hops = pkt->isRouteDirect() ? 0 : pkt->getPathHashCount() + 1;
+  float s = pkt->getSNR() * 4;
+  m.snr4 = (int8_t)(s > 127 ? 127 : s < -128 ? -128 : s);
+}
+
+void UITask::heardAdd(uint32_t tag, uint8_t kind, uint8_t path_len, const uint8_t* hop, int8_t snr4, int8_t rssi) {
+  if (!tag) return;
+  CydHeard& h = _heard[_heard_head];
+  _heard_head = (_heard_head + 1) % CYD_MAX_HEARD;
+  memset(&h, 0, sizeof(h));
+  h.tag = tag; h.ms = millis(); h.kind = kind; h.path_len = path_len; h.snr4 = snr4; h.rssi = rssi;
+  if (hop) memcpy(h.hop, hop, 2);
+}
+
+// A repeater re-sent one of our packets: note who (the last hop of its path), how far, how loud.
+void UITask::onEchoPacket(uint32_t ui_tag, const mesh::Packet* pkt) {
+#ifndef MESHSYD_HOST
+  uint8_t n = pkt->getPathHashCount(), hsz = pkt->getPathHashSize();
+  uint8_t hop[2] = { 0, 0 };
+  if (n) memcpy(hop, &pkt->path[(n - 1) * hsz], hsz >= 2 ? 2 : 1);
+  float s = pkt->getSNR() * 4, r = radio_driver.getLastRSSI();
+  heardAdd(ui_tag, HE_ECHO, pkt->path_len, hop, (int8_t)(s > 127 ? 127 : s < -128 ? -128 : s),
+           (int8_t)(r < -128 ? -128 : r > 0 ? 0 : r));
+#endif
+}
+
+void UITask::showMsgInfo(int slot) {
+  const CydMsg* m = msgAt(slot);
+  if (!m) return;
+  _info_slot = slot; _info_ts = m->ts;
+  show(CydScreen::MsgInfo);
+}
+
+static void hop_name(const uint8_t* h, uint8_t hsz, char* buf, size_t n) {
+  ContactInfo* r = the_mesh.lookupContactByPubKey(h, hsz);
+  if (r && r->name[0]) snprintf(buf, n, "%s", r->name);
+  else if (hsz == 1) snprintf(buf, n, "%02X", h[0]);
+  else snprintf(buf, n, "%02X%02X", h[0], h[1]);
+}
+
+int UITask::msgInfo(char (*lines)[96], uint8_t* kinds, int max) const {
+  const CydMsg* m = msgAt(_info_slot);
+  if (!m || m->ts != _info_ts || max < 3) return 0;
+  const CydConv& c = _convs[m->conv];
+  int n = 0;
+  char hm[8]; fmt_hm(m->ts, hm, sizeof(hm));
+  if (!m->out) {
+    kinds[n] = 0;
+    if (m->route == 1 && m->hops) snprintf(lines[n++], 96, "Received %s \xC2\xB7 by flood, %u hop%s", hm, m->hops - 1, m->hops == 2 ? "" : "s");
+    else if (m->route == 1) snprintf(lines[n++], 96, "Received %s \xC2\xB7 by flood", hm);
+    else if (m->route == 2) snprintf(lines[n++], 96, "Received %s \xC2\xB7 by a direct route", hm);
+    else snprintf(lines[n++], 96, "Received %s", hm);
+    if (m->snr4) { kinds[n] = 0; snprintf(lines[n++], 96, "SNR %.1f dB", m->snr4 / 4.0f); }
+    return n;
+  }
+  static const char* RT[] = { "", "auto route", "direct (zero hop)", "flood" };
+  kinds[n] = 0;
+  if (c.is_channel) snprintf(lines[n++], 96, "Sent %s to %s", hm, c.name);
+  else snprintf(lines[n++], 96, "Sent %s \xC2\xB7 %s", hm, m->route <= 3 ? RT[m->route] : "");
+  kinds[n] = 0;
+  if (m->status == 3) snprintf(lines[n++], 96, "Failed to send");
+  else if (c.is_channel) snprintf(lines[n++], 96, "Heard %u repeat%s", m->echoes, m->echoes == 1 ? "" : "s");
+  else if (m->status == 2 && m->hops == 1) snprintf(lines[n++], 96, "Delivered \xE2\x9C\x93 \xC2\xB7 direct");
+  else if (m->status == 2 && m->hops) snprintf(lines[n++], 96, "Delivered \xE2\x9C\x93 \xC2\xB7 %u hop%s", m->hops - 1, m->hops == 2 ? "" : "s");
+  else if (m->status == 2) snprintf(lines[n++], 96, "Delivered \xE2\x9C\x93");
+  else if (m->status == 4) snprintf(lines[n++], 96, "Not confirmed after %u attempt%s", m->attempts, m->attempts == 1 ? "" : "s");
+  else snprintf(lines[n++], 96, "Sending\xE2\x80\xA6");
+  // the history, oldest first
+  uint32_t t0 = 0; bool any = false;
+  for (int i = 0; i < CYD_MAX_HEARD && n < max; i++) {
+    const CydHeard& h = _heard[(_heard_head + i) % CYD_MAX_HEARD];
+    if (!m->tag || h.tag != m->tag) continue;
+    if (!any) { t0 = h.ms; any = true; }
+    char at[16]; unsigned long d = h.ms - t0; snprintf(at, sizeof(at), "+%lu.%lu s", d / 1000, d % 1000 / 100);
+    if (h.kind == HE_SENT) {
+      kinds[n] = 1;
+      if (c.is_channel) snprintf(lines[n++], 96, "%s  Sent (flood)", at);
+      else if (h.path_len == OUT_PATH_UNKNOWN) snprintf(lines[n++], 96, "%s  Attempt \xC2\xB7 flood", at);
+      else if ((h.path_len & 63) == 0) snprintf(lines[n++], 96, "%s  Attempt \xC2\xB7 zero hop", at);
+      else snprintf(lines[n++], 96, "%s  Attempt \xC2\xB7 path, %u hop%s", at, h.path_len & 63, (h.path_len & 63) == 1 ? "" : "s");
+    } else if (h.kind == HE_ECHO) {
+      kinds[n] = 2;
+      uint8_t hops = h.path_len & 63, hsz = (h.path_len >> 6) + 1;
+      char who[32] = "a repeater";
+      if (hops) hop_name(h.hop, hsz > 2 ? 2 : hsz, who, sizeof(who));
+      snprintf(lines[n++], 96, "%s  Repeated by %s \xC2\xB7 %u hop%s \xC2\xB7 SNR %.1f \xC2\xB7 %d dBm",
+               at, who, hops, hops == 1 ? "" : "s", h.snr4 / 4.0f, h.rssi);
+    } else {
+      kinds[n] = 3;
+      if (h.path_len == OUT_PATH_UNKNOWN) snprintf(lines[n++], 96, "%s  ACK received", at);
+      else snprintf(lines[n++], 96, "%s  ACK \xC2\xB7 %u hop%s", at, h.path_len, h.path_len == 1 ? "" : "s");
+    }
+  }
+  if (!any && n < max) { kinds[n] = 0; snprintf(lines[n++], 96, "Repeats and attempts are kept until the device restarts."); }
+  return n;
+}
 void UITask::onDiscoveredContact(ContactInfo& contact, bool is_new, uint8_t path_len, const uint8_t* path) {
   // Clock not set yet (no phone since reboot): adopt the advert timestamp of a node whose clock looks sane.
   uint32_t ts = contact.last_advert_timestamp;
@@ -434,6 +535,7 @@ void UITask::onMessageRecv(mesh::Packet* pkt, const ContactInfo& from, uint8_t t
   }
   int k = findOrAddContactConv(from);
   addMsg(k, false, from.name, text, clock_valid() ? now_epoch() : sender_timestamp, 0, 0);
+  noteArrival(pkt);
   wake();
 }
 
@@ -453,6 +555,7 @@ void UITask::onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& cd, const c
     body = sep + 2;
   }
   addMsg(k, false, sender, body, now_epoch(), 0, 0);
+  noteArrival(pkt);
   wake();
 }
 
@@ -530,6 +633,7 @@ void UITask::onACKRecv(uint32_t ack_crc) {
         if (r.route == CYD_ROUTE_DIRECT) m->hops = 1;
         else if (r.route == CYD_ROUTE_AUTO || r.route == CYD_ROUTE_FLOOD)
           m->hops = ci && ci->out_path_len != OUT_PATH_UNKNOWN ? (ci->out_path_len & 63) + 1 : 0;
+        heardAdd(r.tag, HE_ACK, m->hops ? m->hops - 1 : OUT_PATH_UNKNOWN);
         _dirty = true; historyChanged();
       }
 #ifdef MESH_DEBUG
@@ -578,6 +682,8 @@ bool UITask::retrySend(CydRetry& r) {
   r.acks[r.attempt] = ack;
   r.attempt++;
   m->ack = ack;
+  m->attempts = r.attempt;
+  heardAdd(r.tag, HE_SENT, rc == MSG_SEND_SENT_FLOOD ? OUT_PATH_UNKNOWN : to.out_path_len);
   r.deadline = millis() + timeout + 1500;
   _dirty = true;
 #ifdef MESH_DEBUG
@@ -1073,11 +1179,13 @@ void UITask::sendCompose(const char* text, uint8_t route) {
     Serial.printf("MeshSyd: channel send '%s' idx %d ts %lu -> %s\n", cd.name, c.chan_idx, (unsigned long)ts, ok ? "queued" : "FAILED");
 #endif
     addMsg(_open_conv, true, nullptr, text, now_epoch(), 0, ok ? 2 : 3);
+    if (ok) heardAdd(tag, HE_SENT, OUT_PATH_UNKNOWN);
   } else {
     ContactInfo* ci = the_mesh.lookupContactByPubKey(c.pub_prefix, 6);
     if (!ci) { toast("Contact not found"); return; }
     addMsg(_open_conv, true, nullptr, text, now_epoch(), 0, 1);
     _msgs[(_msg_head + CYD_MAX_MSGS - 1) % CYD_MAX_MSGS].tag = tag;
+    _msgs[(_msg_head + CYD_MAX_MSGS - 1) % CYD_MAX_MSGS].route = route + 1;
     // take a free retry slot, or the oldest one (that message then just stops retrying)
     CydRetry* slot = &_retry[0];
     for (auto& r : _retry) { if (!r.tag) { slot = &r; break; } if ((long)(r.deadline - slot->deadline) < 0) slot = &r; }

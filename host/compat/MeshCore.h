@@ -25,10 +25,16 @@ public:
   uint8_t secret[PUB_KEY_SIZE];
 };
 // Only what the UI reads from received packets.
-class Packet {
+class Packet {   // what the UI reads of a received packet: SNR and how it came (from the message frame)
 public:
   float snr = 0;
+  bool direct = false;
+  uint8_t path_len = 0;                // hops (hash size 1)
+  uint8_t path[64] = {};
   float getSNR() const { return snr; }
+  bool isRouteDirect() const { return direct; }
+  uint8_t getPathHashSize() const { return (path_len >> 6) + 1; }
+  uint8_t getPathHashCount() const { return path_len & 63; }
 };
 class MainBoard {
 public:

@@ -26,7 +26,7 @@ static void share_me_modal();
 static void route_modal();
 static void advert_modal();
 static uint8_t g_route = CYD_ROUTE_AUTO;   // route for the next typed message (set by route_modal)
-static void delete_msg_modal(int slot);
+static void msg_menu(int slot);
 static void clear_chat_modal();
 static lv_obj_t* confirm_modal(const char* title, const char* note, const char* action, lv_event_cb_t cb, void* ud,
                                bool danger = true);
@@ -167,6 +167,9 @@ static lv_obj_t* screen_root() {
 static void nav_cb(lv_event_t* e) {
   g_ui->show((CydScreen)(intptr_t)lv_event_get_user_data(e));
 }
+// Where the current screen's back / close button goes (recorded by icon_btn), for the BOOT button.
+static bool g_has_back = false;
+static CydScreen g_back = CydScreen::Home;
 
 // Containers from box()/row()/col() are clickable (LVGL default), so a tap on the text column inside a
 // pressable row hit that column and never reached the row's handler: only the avatar/padding worked.
@@ -235,6 +238,7 @@ static lv_obj_t* icon_btn(lv_obj_t* p, const char* icon, lv_coord_t w, lv_coord_
   lv_obj_t* l = label(b, icon, &icons_14, fg);
   lv_obj_center(l);
   if (cb) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
+  if (cb == nav_cb && (icon == I_LEFT || icon == I_CLOSE)) { g_has_back = true; g_back = (CydScreen)(intptr_t)ud; }
   return b;
 }
 
@@ -631,6 +635,7 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
   lv_obj_t* nm = label(tc, c.name, &F12B, C_TXT);
   lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
   lv_obj_set_width(nm, lv_pct(100));
+  lv_obj_set_height(nm, lv_font_get_line_height(&F12B));
   char sub[40];
   if (c.is_channel) snprintf(sub, sizeof(sub), "channel \xC2\xB7 tap for key");
   else {
@@ -642,6 +647,7 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
   lv_obj_set_style_text_font(sl, &inter_10, 0);
   lv_label_set_long_mode(sl, LV_LABEL_LONG_DOT);
   lv_obj_set_width(sl, lv_pct(100));
+  lv_obj_set_height(sl, lv_font_get_line_height(&inter_10));   // one line: "…" needs a fixed height
   if (convMsgCount(_open_conv)) {
     lv_obj_t* cb = box(hd, 44, 24, C_CARD2, 8);
     pressable(cb, C_KEY);
@@ -675,7 +681,7 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
     // hold a bubble to delete it (a drag still scrolls the list)
     lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_style_bg_color(b, lv_color_hex(m.out ? 0x16507A : C_KEY), LV_STATE_PRESSED);
-    lv_obj_add_event_cb(b, [](lv_event_t* e) { delete_msg_modal((int)(intptr_t)lv_event_get_user_data(e)); },
+    lv_obj_add_event_cb(b, [](lv_event_t* e) { msg_menu((int)(intptr_t)lv_event_get_user_data(e)); },
                         LV_EVENT_LONG_PRESSED, (void*)(intptr_t)slot);
     lv_obj_set_style_radius(b, DPS(12), 0);
     lv_obj_set_style_pad_hor(b, DPS(9), 0);
@@ -1277,6 +1283,44 @@ void UITask::buildActivity() {
   tab_bar(root, CydScreen::Settings, totalUnread());
 }
 
+// A message's Details: how it went out (attempts, route), the repeats heard, the ACK; or how it arrived.
+void UITask::buildMsgInfo() {
+  lv_obj_t* root = screen_root();
+  sub_header(root, "Message details", CydScreen::Conversation);
+  lv_obj_t* body = col(root, lv_pct(100), 1, 4);
+  lv_obj_set_flex_grow(body, 1);
+  lv_obj_set_style_pad_hor(body, DPS(8), 0);
+  lv_obj_set_style_pad_bottom(body, DPS(8), 0);
+  lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scroll_dir(body, LV_DIR_VER);
+  style_scrollbar(body);
+  static char lines[24][96]; uint8_t kinds[24];
+  int n = msgInfo(lines, kinds, 24);
+  const CydMsg* m = msgAt(_info_slot);
+  if (n && m) {   // the message itself, as a quote
+    lv_obj_t* q = label(body, m->text, &F12, C_TXT);
+    lv_label_set_long_mode(q, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(q, lv_pct(100));
+    lv_obj_set_style_pad_bottom(q, DPS(4), 0);
+  } else label(body, "Message no longer here", &F12, C_TXT2);
+  for (int i = 0; i < n; i++) {
+    lv_obj_t* r = row(body, LV_SIZE_CONTENT, 8);
+    lv_obj_set_style_pad_ver(r, DPS(4), 0);
+    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, 0);
+    lv_obj_set_style_border_width(r, DPS(1), 0);
+    lv_obj_set_style_border_color(r, lv_color_hex(C_DIVIDER), 0);
+    static const char* IC[] = { I_INFO, I_SEND, I_TOWER, I_CHECK };
+    static const uint32_t CO[] = { C_TXT2, C_ACCENT, C_AMBER, C_GREEN };
+    label(r, IC[kinds[i] & 3], &icons_14, CO[kinds[i] & 3]);
+    lv_obj_t* t = label(r, lines[i], kinds[i] ? &F10 : &F12, kinds[i] ? C_TXT2 : C_TXT);
+    if (kinds[i]) lv_obj_set_style_text_font(t, &inter_10, 0);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
+    lv_obj_set_flex_grow(t, 1);
+  }
+  tab_bar(root, CydScreen::Chats, totalUnread());
+}
+
 static void fmt_dur(uint32_t s, char* b, size_t n) {
   if (s >= 86400) snprintf(b, n, "%lud %luh", (unsigned long)(s / 86400), (unsigned long)(s % 86400 / 3600));
   else if (s >= 3600) snprintf(b, n, "%luh %lum", (unsigned long)(s / 3600), (unsigned long)(s % 3600 / 60));
@@ -1800,18 +1844,21 @@ static lv_obj_t* confirm_modal(const char* title, const char* note, const char* 
 
 static uint32_t g_del_ts = 0;   // timestamp of the message the modal is about (guards against slot reuse)
 
-static void delete_msg_modal(int slot) {
+// Hold a message: Details (its route, attempts, repeats heard) or Delete (this device only, no question).
+static int g_menu_slot = -1;
+static void msg_menu(int slot) {
   const CydMsg* m = g_ui->msgAt(slot);
   if (!m) return;
-  g_del_ts = m->ts;
-  char note[80];
-  snprintf(note, sizeof(note), "\"%.40s%s\"\nRemoved from this device only.", m->text, strlen(m->text) > 40 ? "\xE2\x80\xA6" : "");
-  confirm_modal("Delete message?", note, "Delete", [](lv_event_t* e) {
-    int slot = (int)(intptr_t)lv_event_get_user_data(e);
+  g_menu_slot = slot; g_del_ts = m->ts;
+  char note[64];
+  snprintf(note, sizeof(note), "\"%.36s%s\"", m->text, strlen(m->text) > 36 ? "\xE2\x80\xA6" : "");
+  static const char* const names[] = { "Details", "Delete" };
+  choice_modal("Message", note, names, 2, [](lv_event_t* e) {
     close_modal();
-    if (!g_ui->deleteMsg(slot, g_del_ts)) g_ui->toast("Message already gone");
+    if ((intptr_t)lv_event_get_user_data(e) == 0) { g_ui->showMsgInfo(g_menu_slot); return; }
+    if (!g_ui->deleteMsg(g_menu_slot, g_del_ts)) g_ui->toast("Message already gone");
     g_ui->show(CydScreen::Conversation);
-  }, (void*)(intptr_t)slot);
+  });
 }
 
 static void clear_chat_modal() {
@@ -2100,9 +2147,21 @@ void UITask::buildSettings() {
 // =====================================================================
 // navigation + loop
 // =====================================================================
+// BOOT click / Android back: close a dialog, else do what the screen's back (or close) button does, else
+// go Home; on Home the screen goes off (not on desktop/Android: the system handles the display there).
+void UITask::goBack() {
+  if (g_modal) { close_modal(); g_time_lbl = nullptr; return; }
+  if (g_has_back) { show(g_back); return; }
+  if (_screen != CydScreen::Home) { show(CydScreen::Home); return; }
+#ifndef MESHSYD_HOST
+  screenOff();
+#endif
+}
+
 void UITask::show(CydScreen s) {
   if (g_toast && s != _screen) { /* keep toast across screens */ }
   _screen = s;
+  g_has_back = false;
   g_ta = nullptr; g_count = nullptr;
   g_noise_lbl = nullptr; g_rx_lbl = nullptr; g_rx_shown = 1;
   lv_obj_set_user_data(lv_scr_act(), nullptr);
@@ -2129,6 +2188,7 @@ void UITask::show(CydScreen s) {
     case CydScreen::ContactType:  buildContactType(); break;
     case CydScreen::SharePick:    buildSharePick(); break;
     case CydScreen::Activity:     buildActivity(); break;
+    case CydScreen::MsgInfo:      buildMsgInfo(); break;
   }
   _dirty = false;
 #ifdef MESH_DEBUG
@@ -2252,10 +2312,10 @@ void UITask::loop() {
 
   ledLoop(now);
 
-  // BOOT button: click = screen on/off, hold = wake and go Home
+  // BOOT button (like the pocket): click = back (on Home: screen off; when dark: wake), hold = wake and go Home
   int ev = user_btn.check();
   if (ev == BUTTON_EVENT_CLICK) {
-    if (_screen_on) screenOff();
+    if (_screen_on) goBack();
     else wake();
   } else if (ev == BUTTON_EVENT_LONG_PRESS) {
     wake();

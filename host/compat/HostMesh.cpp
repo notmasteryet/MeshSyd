@@ -195,6 +195,8 @@ bool MyMesh::start(const char* app_name, NodePrefs* prefs, std::string* err) {
     defer([this, m]() {
       if (!_listener) return;
       _pkt.snr = m.snr;
+      _pkt.direct = m.path_len == 0xFF;
+      _pkt.path_len = _pkt.direct ? 0 : uint8_t(m.path_len & 63);
       if (m.channel) {
         int k = findChannelByIdx(m.chan_idx);
         ChannelDetails cd;
