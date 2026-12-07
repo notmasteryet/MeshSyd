@@ -185,6 +185,15 @@ bool MyMesh::start(const char* app_name, NodePrefs* prefs, std::string* err) {
   if (!ok) { if (err) *err = "the node did not answer (is it running MeshCore companion firmware?)"; _connected = false; return false; }
   memcpy(_self_pub, self.pub.data(), PUB_KEY_SIZE);
   _repeat = _c.device().repeat;
+  {
+    bool done = false;
+    _c.getDefaultScope([&](const std::string* s, int e) {
+      if (!e && s) { memset(_scope, 0, sizeof(_scope)); strncpy(_scope, s->c_str(), sizeof(_scope) - 1); }
+      done = true;
+    });
+    uint32_t end = millis() + 3000;
+    while (!done && _connected && millis() < end) pump(50);
+  }
   if (prefs) {
     prefs->freq = float(self.freq_mhz); prefs->bw = float(self.bw_khz);
     prefs->sf = self.sf; prefs->cr = self.cr; prefs->tx_power_dbm = int8_t(self.tx_power);
@@ -480,6 +489,20 @@ int MyMesh::uiSendRequest(const uint8_t* pub_key, const uint8_t* data, uint8_t l
   PubKey k; memcpy(k.data(), pub_key, PUB_KEY_SIZE);
   _req_pub = k;
   return waitSent([&](Client::Cb<SentInfo> cb) { _c.sendBinaryReq(k, data, len, cb); }, &tag, est_timeout);
+}
+
+bool MyMesh::uiSetDefaultScope(const char* name) {
+  if (name[0] == '#') name++;
+  size_t n = strlen(name);
+  if (n >= sizeof(_scope)) return false;
+  uint8_t key[32] = {};
+  if (n) {
+    std::string tag = std::string("#") + name;
+    mesh::Utils::sha256(key, 16, (const uint8_t*)tag.data(), (int)tag.size());
+  }
+  bool ok = waitOk([&](Client::DoneCb cb) { _c.setDefaultScope(name, key, cb); });
+  if (ok) { memset(_scope, 0, sizeof(_scope)); memcpy(_scope, name, n); }
+  return ok;
 }
 
 bool MyMesh::uiSetRepeat(bool en) {

@@ -483,7 +483,7 @@ static void submit_text() {
   int mode = (int)(intptr_t)lv_obj_get_user_data(lv_scr_act());
   int n = strlen(buf);
   while (n && buf[n - 1] == ' ') buf[--n] = 0;
-  if (!n && mode != 3 && mode != 5 && mode != 7) return;   // empty password (guest), route (direct), key (new) are fine
+  if (!n && mode != 3 && mode != 5 && mode != 7 && mode != 10) return;   // empty password (guest), route (direct), key (new) are fine
   g_ta = nullptr; g_count = nullptr; g_wheel = false;
   switch (mode) {
     case 1: { g_typing = false; uint8_t r = g_route; g_route = CYD_ROUTE_AUTO; g_ui->sendCompose(buf, r); break; }
@@ -495,6 +495,7 @@ static void submit_text() {
     case 7: g_ui->channelKeyEntered(buf); break;
     case 8: g_ui->contactNameEntered(buf); break;
     case 9: g_ui->contactKeyEntered(buf); break;
+    case 10: g_ui->setRegion(buf); g_ui->show(CydScreen::Settings); break;
   }
 }
 
@@ -575,6 +576,12 @@ void UITask::buildHome() {
   lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
   lv_obj_set_style_max_width(nm, DPS(SW() - 170), 0);   // 150 on the pocket
   spacer(sb);
+  if (regionName()[0]) {   // floods are scoped to a region
+    label(sb, I_TOWER, &icons_14, C_ACCENT);
+    lv_obj_t* rl = small(sb, regionName(), C_ACCENT);
+    lv_label_set_long_mode(rl, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_max_width(rl, DPS(60), 0);
+  }
   if (repeatOn()) {   // client repeat on: green icon + count forwarded
     label(sb, I_SYNC, &icons_14, C_GREEN);
     char rt[16]; snprintf(rt, sizeof(rt), "%lu", (unsigned long)repeatCount());
@@ -881,6 +888,10 @@ void UITask::buildCompose() {
     if (openConvIsDm()) on_hold(qb, [](lv_event_t* e) { route_modal((const char*)lv_event_get_user_data(e)); }, (void*)q);
   }
   lv_group_focus_obj(first);
+}
+
+void UITask::buildRegionName() {
+  input_screen("Region", regionName(), 29, 10, "Floods carry this region; region repeaters pass only allowed ones. Empty = none.");
 }
 
 void UITask::buildEditName() {
@@ -1576,6 +1587,8 @@ void UITask::buildSettings() {
   else if (hasConnection()) snprintf(bt, sizeof(bt), "Connected");
   else snprintf(bt, sizeof(bt), "PIN %06lu", (unsigned long)the_mesh.getBLEPin());
   settings_row(list, I_BT, C_AMBER, "Bluetooth", bt, [](lv_event_t* e) { g_ui->toggleBluetooth(); });
+  char rg[34]; snprintf(rg, sizeof(rg), "%s", regionName()[0] ? regionName() : "None");
+  settings_row(list, I_TOWER, C_ACCENT, "Region", rg, [](lv_event_t* e) { g_ui->show(CydScreen::RegionName); });
   settings_row(list, I_SYNC, C_GREEN, "Repeat", repeatOn() ? "On" : "Off",
                [](lv_event_t* e) { g_ui->toggleRepeat(); g_ui->show(CydScreen::Settings); });
   int bi = 0;
@@ -1732,6 +1745,7 @@ static CydScreen back_of(CydScreen s, int open_conv) {
     case CydScreen::Conversation: return CydScreen::Chats;
     case CydScreen::Compose: return CydScreen::Conversation;
     case CydScreen::EditName: return CydScreen::Settings;
+    case CydScreen::RegionName: return CydScreen::Settings;
     case CydScreen::ContactDetail: return CydScreen::Contacts;
     case CydScreen::Login: case CydScreen::Status: case CydScreen::Console: case CydScreen::PathEdit:
       return CydScreen::ContactDetail;
@@ -1780,6 +1794,7 @@ void UITask::show(CydScreen s) {
     case CydScreen::Contacts:     buildContacts(); break;
     case CydScreen::Settings:     buildSettings(); break;
     case CydScreen::EditName:     buildEditName(); break;
+    case CydScreen::RegionName:   buildRegionName(); break;
     case CydScreen::ContactDetail: buildContactDetail(); break;
     case CydScreen::Login:        buildLogin(); break;
     case CydScreen::Status:       buildStatus(); break;

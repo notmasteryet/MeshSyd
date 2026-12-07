@@ -13,6 +13,7 @@ import os, pty, select, socket, struct, sys, time, tty, random
 
 def s(b, n): b = b.encode()[:n]; return b + bytes(n - len(b))
 NOW = int(time.time())
+SCOPE = [b""]
 
 def pub(first): return bytes((first + i) & 0xFF for i in range(32))
 CONTACTS = [  # (pub, type, path_len, name, last_advert)
@@ -99,6 +100,10 @@ def handle(cmd, out, later):
     elif c == 11:  # SET_RADIO_PARAMS [freq, bw, sf, cr, repeat]: repeat only on the allowed frequencies
         f = struct.unpack("<I", cmd[1:5])[0]
         out(bytes([1, 6]) if len(cmd) > 11 and cmd[11] and f not in (433000, 869495, 918000) and not os.environ.get('FAKE_REPEAT_OK') else bytes([0]))
+    elif c == 63:  # SET_DEFAULT_FLOOD_SCOPE [name 31, key 16] or nothing (none)
+        SCOPE[0] = bytes(cmd[1:32]) if len(cmd) >= 48 else b""; out(bytes([0]))
+    elif c == 64:  # GET_DEFAULT_FLOOD_SCOPE
+        out(bytes([28]) + SCOPE[0])
     elif c in (27, 36):
         out(bytes([6, 1]) + struct.pack("<II", random.getrandbits(32), 4000))
     else:

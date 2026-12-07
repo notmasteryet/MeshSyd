@@ -114,6 +114,9 @@ public:
   void sendStatusReq(const PubKey& pub, Cb<SentInfo> cb);
   void sendBinaryReq(const PubKey& pub, const uint8_t* data, size_t len, Cb<SentInfo> cb);   // SentInfo.ack = tag
   // Radio settings + client repeat (the node refuses repeat outside its client-repeat frequencies).
+  // Default flood scope (region), v?+: name without '#' and its 16-byte key; empty name = none.
+  void getDefaultScope(Cb<std::string> cb);
+  void setDefaultScope(const std::string& name, const uint8_t key16[16], DoneCb cb);
   void setRadioParams(uint32_t freq_khz, uint32_t bw_hz, uint8_t sf, uint8_t cr, bool repeat, DoneCb cb);
   void sendCli(const uint8_t pub_prefix6[6], const std::string& cmd, Cb<SentInfo> cb);   // reply: InMessage with TXT_CLI_DATA
   void sendTrace(uint32_t tag, uint32_t auth, uint8_t flags, const uint8_t* path, size_t path_len, Cb<SentInfo> cb);

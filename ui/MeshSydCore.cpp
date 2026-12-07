@@ -1205,6 +1205,16 @@ void UITask::repeaterAdvert() {
   adminOpen(CydScreen::Console);
 }
 
+const char* UITask::regionName() const { return the_mesh.uiDefaultScope(); }
+
+void UITask::setRegion(const char* name) {
+  char t[48];
+  if (!the_mesh.uiSetDefaultScope(name)) { toast("Couldn't set the region"); return; }
+  if (regionName()[0]) snprintf(t, sizeof(t), "Region: %s", regionName());
+  else snprintf(t, sizeof(t), "No region");
+  toast(t);
+}
+
 bool UITask::repeatOn() const { return the_mesh.uiRepeatEnabled(); }
 uint32_t UITask::repeatCount() const { return the_mesh.ui_fwd_count; }
 

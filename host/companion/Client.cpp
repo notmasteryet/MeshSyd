@@ -403,6 +403,32 @@ void Client::sendBinaryReq(const PubKey& pub, const uint8_t* data, size_t len, C
   enqueue(std::move(p));
 }
 
+void Client::getDefaultScope(Cb<std::string> cb) {
+  Pending p;
+  p.payload = { CMD_GET_DEFAULT_FLOOD_SCOPE };
+  p.onResp = [cb](const uint8_t* f, size_t n) {
+    if (f[0] != RESP_DEFAULT_FLOOD_SCOPE) { cb(nullptr, ERR_ILLEGAL_ARG); return true; }
+    std::string s = n > 1 ? cstr(f + 1, n - 1 < 31 ? n - 1 : 31) : "";
+    cb(&s, 0);
+    return true;
+  };
+  p.onFail = [cb](int e) { cb(nullptr, e); };
+  enqueue(std::move(p));
+}
+
+void Client::setDefaultScope(const std::string& name, const uint8_t key16[16], DoneCb cb) {
+  Pending p;
+  p.payload = { CMD_SET_DEFAULT_FLOOD_SCOPE };
+  if (!name.empty()) {
+    uint8_t nm[31] = {};
+    memcpy(nm, name.data(), name.size() < 30 ? name.size() : 30);
+    p.payload.insert(p.payload.end(), nm, nm + 31);
+    p.payload.insert(p.payload.end(), key16, key16 + 16);
+  }
+  expectOk(p, cb);
+  enqueue(std::move(p));
+}
+
 void Client::setRadioParams(uint32_t freq_khz, uint32_t bw_hz, uint8_t sf, uint8_t cr, bool repeat, DoneCb cb) {
   Pending p;
   p.payload = { CMD_SET_RADIO_PARAMS };

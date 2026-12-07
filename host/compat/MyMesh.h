@@ -110,6 +110,8 @@ public:
   int  uiSendStatusReq(const uint8_t* pub_key, uint32_t& est_timeout);
   int  uiSendRequest(const uint8_t* pub_key, const uint8_t* data, uint8_t len, uint32_t& tag, uint32_t& est_timeout);
   bool uiSetRepeat(bool en);                      // the node refuses outside its client-repeat frequencies
+  bool uiSetDefaultScope(const char* name);       // region; empty = none (node fw with flood scopes)
+  const char* uiDefaultScope() const { return _scope; }
   bool uiRepeatEnabled() const { return _repeat; }
   bool uiRepeatAllowed() const { return true; }   // the node decides (uiSetRepeat fails)
   uint32_t ui_fwd_count = 0;                      // not reported over the companion protocol
@@ -137,6 +139,7 @@ private:
   uint32_t _contacts_since = 0;
   bool _refresh_pending = false;
   bool _repeat = false;
+  char _scope[31] = "";
   meshsyd::PubKey _req_pub{};                                   // who the last uiSendRequest went to
   bool _refresh_again = false;                         // a change came in while a refresh was in flight
   std::vector<meshsyd::PubKey> _path_updates;                   // contacts whose path the node reported changed

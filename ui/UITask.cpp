@@ -320,8 +320,15 @@ void UITask::buildHome() {
   lv_obj_set_style_pad_hor(sb, DPS(8), 0);
   lv_obj_t* nml = label(sb, _node_prefs->node_name, &F12B, C_TXT);
   lv_label_set_long_mode(nml, LV_LABEL_LONG_DOT);
-  lv_obj_set_style_max_width(nml, DPS(SW() - (repeatOn() ? 150 : 90)), 0);
+  lv_obj_set_style_max_width(nml, DPS(SW() - (repeatOn() ? 150 : 90) - (regionName()[0] ? 60 : 0)), 0);
   spacer(sb);
+  if (regionName()[0]) {   // floods are scoped to a region
+    label(sb, I_TOWER, &icons_14, C_ACCENT);
+    lv_obj_t* rl = label(sb, regionName(), &F10, C_ACCENT);
+    lv_obj_set_style_text_font(rl, &inter_10, 0);
+    lv_label_set_long_mode(rl, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_max_width(rl, DPS(64), 0);
+  }
   if (repeatOn()) {   // client repeat on: a small green chip, with the count forwarded (firmware)
     lv_obj_t* rc = row(sb, 16, 3);
     lv_obj_set_width(rc, LV_SIZE_CONTENT);
@@ -848,7 +855,7 @@ static void submit_text() {
   int mode = (int)(intptr_t)lv_obj_get_user_data(lv_scr_act());
   int n = strlen(buf);
   while (n && buf[n - 1] == ' ') buf[--n] = 0;
-  if (!n && mode != 3 && mode != 5 && mode != 7) return;   // empty key = generate one   // empty password (guest) / empty route (direct) are allowed
+  if (!n && mode != 3 && mode != 5 && mode != 7 && mode != 10) return;   // empty key = generate one   // empty password (guest) / empty route (direct) are allowed
   g_ta = nullptr; g_count = nullptr;
   switch (mode) {
     case 1: { uint8_t r = g_route; g_route = CYD_ROUTE_AUTO; g_ui->sendCompose(buf, r); break; }
@@ -860,6 +867,7 @@ static void submit_text() {
     case 7: g_ui->channelKeyEntered(buf); break;
     case 8: g_ui->contactNameEntered(buf); break;
     case 9: g_ui->contactKeyEntered(buf); break;
+    case 10: g_ui->setRegion(buf); g_ui->show(CydScreen::Settings); break;
   }
 }
 
@@ -1024,6 +1032,10 @@ void UITask::buildPathInput() {
   cur[len] = 0;
   input_screen("Route IDs", cur, 60, false, 5, CydScreen::PathEdit,
                "Hex IDs in order, separated by spaces: e.g. a3 5f 1c. Empty = direct.");
+}
+
+void UITask::buildRegionName() {
+  input_screen("Region", regionName(), 29, false, 10, CydScreen::Settings, "Floods (adverts, flooded DMs, channels) carry this region. Repeaters set up with regions pass only floods of regions they allow. Empty = none.");
 }
 
 void UITask::buildEditName() {
@@ -2141,6 +2153,8 @@ void UITask::buildSettings() {
   char radio[40];
   snprintf(radio, sizeof(radio), "%.3f \xC2\xB7 SF%d", _node_prefs->freq, _node_prefs->sf);
   settings_row(g1, I_SIGNAL, C_GREEN, "Radio", radio, false, nullptr);
+  char rg[34]; snprintf(rg, sizeof(rg), "%s", regionName()[0] ? regionName() : "None");
+  settings_row(g1, I_TOWER, C_ACCENT, "Region", rg, false, [](lv_event_t* e) { g_ui->show(CydScreen::RegionName); });
   char bt[24];
   if (!isBluetoothEnabled()) snprintf(bt, sizeof(bt), "Off");
   else if (hasConnection()) snprintf(bt, sizeof(bt), "Connected");
@@ -2252,6 +2266,7 @@ void UITask::show(CydScreen s) {
     case CydScreen::Contacts:     buildContacts(); break;
     case CydScreen::Settings:     buildSettings(); break;
     case CydScreen::EditName:     buildEditName(); break;
+    case CydScreen::RegionName:   buildRegionName(); break;
     case CydScreen::ContactDetail: buildContactDetail(); break;
     case CydScreen::Login:        buildLogin(); break;
     case CydScreen::Status:       buildStatus(); break;
@@ -2380,6 +2395,7 @@ void UITask::textKey(int key) {
 // Screens with typed input or an open modal: a rebuild would throw away what's being edited.
 bool UITask::isTypingScreen() const {
   return _screen == CydScreen::Compose || _screen == CydScreen::EditName || _screen == CydScreen::Login ||
+         _screen == CydScreen::RegionName ||
          _screen == CydScreen::CliInput || _screen == CydScreen::PathInput ||
          _screen == CydScreen::ChannelName || _screen == CydScreen::ChannelKey ||
          _screen == CydScreen::ContactName || _screen == CydScreen::ContactKey || g_modal;

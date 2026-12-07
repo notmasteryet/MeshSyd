@@ -22,7 +22,7 @@ class BaseChatMesh;
 #define CYD_MSG_LEN 160
 #define CYD_CONSOLE_LEN 1536
 
-enum class CydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, Settings, EditName, ContactDetail, Login, Status, Console, CliInput, PathEdit, PathInput, ChannelName, ChannelKey, ChannelInfo, ContactName, ContactKey, ContactType, SharePick, Activity, MsgInfo, Neighbors };
+enum class CydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, Settings, EditName, ContactDetail, Login, Status, Console, CliInput, PathEdit, PathInput, ChannelName, ChannelKey, ChannelInfo, ContactName, ContactKey, ContactType, SharePick, Activity, MsgInfo, Neighbors, RegionName };
 
 struct CydMsg {
   uint32_t ts;           // epoch (our clock)
@@ -354,6 +354,8 @@ public:
   bool repeatOn() const;
   uint32_t repeatCount() const;          // forwarded since boot (firmware only; 0 on the host)
   void toggleRepeat();
+  const char* regionName() const;        // default flood scope, "" = none
+  void setRegion(const char* name);
   void onRxPacket(const mesh::Packet* pkt) override;
   bool freqError(const uint8_t* pub, char* buf, size_t n, bool compact) const;   // false: nothing measured
   void onLoginResult(const ContactInfo &contact, bool ok, uint8_t permissions) override;
@@ -388,6 +390,7 @@ public:
   void buildActivity();
   void buildMsgInfo();
   void buildNeighbors();
+  void buildRegionName();
   const CydConv& conv(int i) const { return _convs[i]; }
   int eventCount() const { return _ev_count; }
   const CydEvent& eventAt(int i) const { return _events[(_ev_head + CYD_MAX_EVENTS - 1 - i) % CYD_MAX_EVENTS]; }   // 0 = newest
