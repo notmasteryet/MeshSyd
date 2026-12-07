@@ -750,8 +750,14 @@ void UITask::buildConversation() {
     lv_obj_set_style_bg_color(b, lv_color_hex(m.out ? C_OUT : C_CARD2), 0);
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(b, DPS(10), 0);
-    lv_obj_set_style_pad_hor(b, DPS(8), 0);
-    lv_obj_set_style_pad_ver(b, DPS(4), 0);
+    // The focus ring is a 2 px border, and a border takes room inside the object: on a bubble sized to
+    // its text it grew the bubble and shifted the history. So the border is always there (transparent
+    // until focused) and the padding is 2 px less, keeping the old size.
+    lv_obj_set_style_border_width(b, DPS(2), 0);
+    lv_obj_set_style_border_side(b, LV_BORDER_SIDE_FULL, 0);
+    lv_obj_set_style_border_opa(b, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_pad_hor(b, DPS(6), 0);
+    lv_obj_set_style_pad_ver(b, DPS(2), 0);
     bool invite = !m.out && !c.is_channel && strncmp(m.text, INVITE_PREFIX, strlen(INVITE_PREFIX)) == 0;
     if (invite) focusable(b, [](lv_event_t* e) { g_ui->joinChannelFromText((const char*)lv_event_get_user_data(e)); },
                           (void*)m.text, F_RING);
