@@ -126,7 +126,7 @@ void UITask::loadHistory() {
   _msg_count = h.count > CYD_MAX_MSGS ? CYD_MAX_MSGS : h.count;
   for (int i = 0; i < CYD_MAX_MSGS; i++) {           // pending states can't complete after a reboot
     if (_msgs[i].status == 1) _msgs[i].status = 4;   // was still waiting for an ACK: not confirmed
-    _msgs[i].tag = 0;
+    if (_msgs[i].out) _msgs[i].tag = 0;            // received: tag 1 = a stored frequency error
   }
 }
 
@@ -372,6 +372,11 @@ void UITask::noteArrival(const mesh::Packet* pkt) {
   m.hops = pkt->isRouteDirect() ? 0 : pkt->getPathHashCount() + 1;
   float s = pkt->getSNR() * 4;
   m.snr4 = (int8_t)(s > 127 ? 127 : s < -128 ? -128 : s);
+  m.tag = 0;
+#ifndef MESHSYD_HOST
+  float fe = radio_driver.getLastFreqError();   // of whoever transmitted it last (sender or last repeater)
+  if (!isnan(fe)) { m.ack = (uint32_t)(int32_t)lroundf(fe); m.tag = 1; historyChanged(); }
+#endif
 }
 
 void UITask::heardAdd(uint32_t tag, uint8_t kind, uint8_t path_len, const uint8_t* hop, int8_t snr4, int8_t rssi) {
@@ -380,6 +385,11 @@ void UITask::heardAdd(uint32_t tag, uint8_t kind, uint8_t path_len, const uint8_
   _heard_head = (_heard_head + 1) % CYD_MAX_HEARD;
   memset(&h, 0, sizeof(h));
   h.tag = tag; h.ms = millis(); h.kind = kind; h.path_len = path_len; h.snr4 = snr4; h.rssi = rssi;
+  h.fei = CYD_FEI_NONE;
+#ifndef MESHSYD_HOST
+  float fe = radio_driver.getLastFreqError();
+  if (kind == HE_ECHO && !isnan(fe)) h.fei = (int16_t)(fe > 32000 ? 32000 : fe < -32000 ? -32000 : lroundf(fe));
+#endif
   if (hop) memcpy(h.hop, hop, 2);
 }
 
@@ -393,6 +403,74 @@ void UITask::onEchoPacket(uint32_t ui_tag, const mesh::Packet* pkt) {
   heardAdd(ui_tag, HE_ECHO, pkt->path_len, hop, (int8_t)(s > 127 ? 127 : s < -128 ? -128 : s),
            (int8_t)(r < -128 ? -128 : r > 0 ? 0 : r));
 #endif
+}
+
+#ifndef MESHSYD_HOST
+// Who put this packet on the air: the last repeater of a flood, else the originator of a
+// zero-hop packet (advert key, or the 1-byte source hash when exactly one contact matches).
+static bool unique_contact_by_hash(const uint8_t* h, uint8_t hsz, uint8_t out[6]) {
+  int found = 0;
+  ContactInfo c;
+  for (int i = 0, n = the_mesh.getNumContacts(); i < n && found < 2; i++)
+    if (the_mesh.getContactByIdx(i, c) && memcmp(c.id.pub_key, h, hsz) == 0) { if (!found) memcpy(out, c.id.pub_key, 6); found++; }
+  return found == 1;
+}
+#endif
+
+void UITask::onRxPacket(const mesh::Packet* pkt) {
+#ifndef MESHSYD_HOST
+  float fe = radio_driver.getLastFreqError();
+  if (isnan(fe)) return;
+#ifdef MESH_DEBUG
+  Serial.printf("MeshSyd: rx type %u %s hops %u snr %.1f fei %.0f Hz\n", pkt->getPayloadType(),
+                pkt->isRouteFlood() ? "flood" : "direct", pkt->getPathHashCount(), pkt->getSNR(), fe);
+#endif
+  uint8_t who[6];
+  uint8_t n = pkt->getPathHashCount(), hsz = pkt->getPathHashSize(), t = pkt->getPayloadType();
+  bool ok = false;
+  if (pkt->isRouteFlood() && n) ok = unique_contact_by_hash(&pkt->path[(n - 1) * hsz], hsz, who);
+  else if (pkt->isRouteFlood() || n == 0) {   // zero hops: from the originator
+    if (t == PAYLOAD_TYPE_ADVERT && pkt->payload_len >= 6) { memcpy(who, pkt->payload, 6); ok = the_mesh.lookupContactByPubKey(who, 6) != nullptr; }
+    else if (t == PAYLOAD_TYPE_ANON_REQ && pkt->payload_len >= 7) { memcpy(who, pkt->payload + 1, 6); ok = the_mesh.lookupContactByPubKey(who, 6) != nullptr; }
+    else if ((t == PAYLOAD_TYPE_REQ || t == PAYLOAD_TYPE_RESPONSE || t == PAYLOAD_TYPE_TXT_MSG || t == PAYLOAD_TYPE_PATH) &&
+             pkt->payload_len >= 2) {
+      // a direct packet at its last hop came from the node itself only if we reach it directly
+      ok = unique_contact_by_hash(&pkt->payload[1], 1, who);
+      if (ok && pkt->isRouteDirect()) { ContactInfo* c = the_mesh.lookupContactByPubKey(who, 6); ok = c && c->out_path_len == 0; }
+    }
+  }
+  if (!ok) return;
+  if (!_fei) { _fei = (CydFei*)calloc(CYD_FEI_SLOTS, sizeof(CydFei)); if (!_fei) return; }
+  CydFei* s = nullptr; CydFei* old = &_fei[0];
+  for (int i = 0; i < CYD_FEI_SLOTS; i++) {
+    if (_fei[i].n && memcmp(_fei[i].pub, who, 6) == 0) { s = &_fei[i]; break; }
+    if (!_fei[i].n) { if (old->n) old = &_fei[i]; } else if (old->n && _fei[i].at < old->at) old = &_fei[i];
+  }
+  if (!s) { s = old; memset(s, 0, sizeof(*s)); memcpy(s->pub, who, 6); }
+  int32_t hz = (int32_t)lroundf(fe);
+  if (s->n >= 200) { s->sum -= s->sum / s->n; s->n--; }   // keep a long-ish running mean
+  s->sum += hz; s->n++; s->last = hz; s->at = millis();
+#endif
+}
+
+static void fmt_fei(int32_t v, char* b, size_t m) {
+  if (v > -1000 && v < 1000) snprintf(b, m, "%+ld Hz", (long)v); else snprintf(b, m, "%+.1f kHz", v / 1000.0f);
+}
+
+bool UITask::freqError(const uint8_t* pub, char* buf, size_t n, bool compact) const {
+  if (!_fei) return false;
+  for (int i = 0; i < CYD_FEI_SLOTS; i++) {
+    const CydFei& s = _fei[i];
+    if (!s.n || memcmp(s.pub, pub, 6) != 0) continue;
+    char l[16], a[16];
+    fmt_fei(s.last, l, sizeof(l));
+    fmt_fei((int32_t)lroundf(s.sum / (float)s.n), a, sizeof(a));
+    if (s.n == 1) snprintf(buf, n, "%s", l);
+    else if (compact) snprintf(buf, n, "avg %s", a);
+    else snprintf(buf, n, "%s (avg %s)", l, a);
+    return true;
+  }
+  return false;
 }
 
 void UITask::showMsgInfo(int slot) {
@@ -422,6 +500,11 @@ int UITask::msgInfo(char (*lines)[96], uint8_t* kinds, int max) const {
     else if (m->route == 2) snprintf(lines[n++], 96, "Received %s \xC2\xB7 by a direct route", hm);
     else snprintf(lines[n++], 96, "Received %s", hm);
     if (m->snr4) { kinds[n] = 0; snprintf(lines[n++], 96, "SNR %.1f dB", m->snr4 / 4.0f); }
+    if (m->tag == 1 && n < max) {
+      char f[16]; fmt_fei((int32_t)m->ack, f, sizeof(f));
+      kinds[n] = 0;
+      snprintf(lines[n++], 96, "Freq error %s \xC2\xB7 %s", f, m->route == 1 && m->hops > 1 ? "of the last repeater" : m->route == 1 ? "of the sender" : "of the last hop");
+    }
     return n;
   }
   static const char* RT[] = { "", "auto route", "direct (zero hop)", "flood" };
@@ -454,8 +537,10 @@ int UITask::msgInfo(char (*lines)[96], uint8_t* kinds, int max) const {
       uint8_t hops = h.path_len & 63, hsz = (h.path_len >> 6) + 1;
       char who[32] = "a repeater";
       if (hops) hop_name(h.hop, hsz > 2 ? 2 : hsz, who, sizeof(who));
-      snprintf(lines[n++], 96, "%s  Repeated by %s \xC2\xB7 %u hop%s \xC2\xB7 SNR %.1f \xC2\xB7 %d dBm",
-               at, who, hops, hops == 1 ? "" : "s", h.snr4 / 4.0f, h.rssi);
+      char f[24] = "";
+      if (h.fei != CYD_FEI_NONE) { strcpy(f, " \xC2\xB7 "); fmt_fei(h.fei, f + strlen(f), sizeof(f) - strlen(f)); }
+      snprintf(lines[n++], 96, "%s  Repeated by %s \xC2\xB7 %u hop%s \xC2\xB7 SNR %.1f \xC2\xB7 %d dBm%s",
+               at, who, hops, hops == 1 ? "" : "s", h.snr4 / 4.0f, h.rssi, f);
     } else {
       kinds[n] = 3;
       if (h.path_len == OUT_PATH_UNKNOWN) snprintf(lines[n++], 96, "%s  ACK received", at);

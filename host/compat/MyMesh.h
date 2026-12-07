@@ -66,6 +66,7 @@ public:
     virtual void onEchoHeard(uint32_t ui_tag, uint8_t count) {}
     virtual void onPathUpdated(const ContactInfo& contact) {}
     virtual void onEchoPacket(uint32_t ui_tag, const mesh::Packet* pkt) {}   // not on the host (no raw packets)
+    virtual void onRxPacket(const mesh::Packet* pkt) {}   // no raw packets on the host
     virtual bool onUnhandledResponse(const ContactInfo& from, uint32_t tag, const uint8_t* data, uint8_t len) { return false; }
     virtual ~Listener() {}
   };

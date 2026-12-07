@@ -26,12 +26,12 @@ enum class CydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, S
 
 struct CydMsg {
   uint32_t ts;           // epoch (our clock)
-  uint32_t ack;          // expected ACK crc for outgoing DMs
+  uint32_t ack;          // expected ACK crc for outgoing DMs; received: frequency error, Hz (int32) if tag == 1
   uint8_t  conv;         // index into _convs
   uint8_t  out;          // 1 = sent by us
   uint8_t  status;       // 0 none, 1 sending, 2 delivered, 3 failed, 4 sent but not confirmed (no ACK after retries)
   uint8_t  echoes;       // times we heard a repeater re-send it
-  uint32_t tag;          // echo-tracking id for outgoing messages
+  uint32_t tag;          // echo-tracking id for outgoing messages; received: 1 = 'ack' holds a frequency error
   char     sender[24];   // channel messages: who said it
   char     text[CYD_MSG_LEN];
   uint8_t  hops;         // sent DM, delivered: route length + 1 (1 = zero hop); received: hops + 1 if it
@@ -45,6 +45,7 @@ struct CydMsg {
 // Per-message history (RAM only, since boot): each send attempt, each repeat heard, the ACK.
 // One ring for all messages, keyed by CydMsg.tag. Shown by the message's Details.
 #define CYD_MAX_HEARD 40
+#define CYD_FEI_NONE  INT16_MIN
 enum : uint8_t { HE_SENT, HE_ECHO, HE_ACK };
 struct CydHeard {
   uint32_t tag;
@@ -54,12 +55,17 @@ struct CydHeard {
   uint8_t  hop[2];       // ECHO: hash of the repeater we heard it from (last hop)
   int8_t   snr4;         // ECHO: SNR x 4
   int8_t   rssi;         // ECHO: dBm
-  uint8_t  pad[2];
+  int16_t  fei;          // ECHO: frequency error of the repeat, Hz (CYD_FEI_NONE: not measured)
 };
 
 // A repeater's neighbour list (REQ_TYPE_GET_NEIGHBOURS reply), strongest first.
 #define CYD_MAX_NEIGHBORS 11       // what fits one reply with 6-byte key prefixes
 struct CydNeighbor { uint8_t pub[6]; uint32_t ago; int8_t snr4; };
+
+// Carrier frequency error of what we hear from a node (it transmitted the packet itself: the
+// originator of a zero-hop packet, or the last repeater of a flood). Radios that can measure it only.
+#define CYD_FEI_SLOTS 24
+struct CydFei { uint8_t pub[6]; int32_t last; int32_t sum; uint16_t n; uint32_t at; };
 
 // Activity log (RAM only): what the mesh told us back. Newest first in the UI.
 #define CYD_MAX_EVENTS 20
@@ -188,6 +194,7 @@ class UITask : public AbstractUITask {
   bool      isAdminFor(const uint8_t* pub) const { return _admin_ok && memcmp(_admin_pub, pub, 6) == 0; }
   bool      _after_login_advert = false;   // Advert pressed before logging in: send it once logged in
   // repeater neighbours
+  CydFei*   _fei = nullptr;          // heap, CYD_FEI_SLOTS, on the first measurement
   CydNeighbor _nb[CYD_MAX_NEIGHBORS];
   uint8_t   _nb_n = 0;
   uint16_t  _nb_total = 0;
@@ -347,6 +354,8 @@ public:
   bool repeatOn() const;
   uint32_t repeatCount() const;          // forwarded since boot (firmware only; 0 on the host)
   void toggleRepeat();
+  void onRxPacket(const mesh::Packet* pkt) override;
+  bool freqError(const uint8_t* pub, char* buf, size_t n, bool compact) const;   // false: nothing measured
   void onLoginResult(const ContactInfo &contact, bool ok, uint8_t permissions) override;
   void onStatusResult(const ContactInfo &contact, const uint8_t *data, uint8_t len) override;
 

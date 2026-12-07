@@ -1015,8 +1015,11 @@ void UITask::buildContactDetail() {
   char route[48]; route_text(ci, route, sizeof(route));
   char ago[16]; fmt_ago(ci.lastmod, ago, sizeof(ago));
   char key[20]; snprintf(key, sizeof(key), "%02X%02X%02X%02X", ci.id.pub_key[0], ci.id.pub_key[1], ci.id.pub_key[2], ci.id.pub_key[3]);
-  const char* ks[] = { "Route", "Last heard", "Key", "Ping" };
-  const char* vs[] = { route, ago[0] ? ago : "\xE2\x80\x94", key, _ping_result[0] ? _ping_result : "\xE2\x80\x94" };
+  char heard[64], fe[40];   // last heard + the node's frequency error (radios that measure it)
+  snprintf(heard, sizeof(heard), "%s", ago[0] ? ago : "\xE2\x80\x94");
+  if (freqError(ci.id.pub_key, fe, sizeof(fe), true)) snprintf(heard + strlen(heard), sizeof(heard) - strlen(heard), " \xC2\xB7 %s", fe);
+  const char* ks[] = { "Key", "Route", "Last heard", "Ping" };
+  const char* vs[] = { key, route, heard, _ping_result[0] ? _ping_result : "\xE2\x80\x94" };
   for (int i = 0; i < 4; i++) {
     small(card, ks[i], C_TXT3);
     lv_obj_t* v = label(card, vs[i], &F12, i == 3 && _ping_result[0] ? C_ACCENT : C_TXT);

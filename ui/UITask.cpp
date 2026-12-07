@@ -1196,11 +1196,15 @@ void UITask::buildContactDetail() {
   char route[48]; route_text(ci, route, sizeof(route));
   char ago[16]; fmt_ago(ci.lastmod, ago, sizeof(ago));
   char key[20]; snprintf(key, sizeof(key), "%02X%02X%02X%02X", ci.id.pub_key[0], ci.id.pub_key[1], ci.id.pub_key[2], ci.id.pub_key[3]);
-  const char* rows_k[] = { "Route", "Last heard", "Key", "Ping" };
-  const char* rows_v[] = { route, ago[0] ? ago : "\xE2\x80\x94", key, _ping_result[0] ? _ping_result : "\xE2\x80\x94" };
-  for (int i = 0; i < 4; i++) {
+  const char* rows_k[] = { "Key", "Route", "Last heard", "Ping" };
+  char heard[64], fe[40];   // last heard + the node's frequency error (radios that measure it)
+  snprintf(heard, sizeof(heard), "%s", ago[0] ? ago : "\xE2\x80\x94");
+  if (freqError(ci.id.pub_key, fe, sizeof(fe), false)) snprintf(heard + strlen(heard), sizeof(heard) - strlen(heard), " \xC2\xB7 %s", fe);
+  const char* rows_v[] = { key, route, heard, _ping_result[0] ? _ping_result : "\xE2\x80\x94" };
+  int nrows = 4;
+  for (int i = 0; i < nrows; i++) {
     lv_obj_t* r = row(card, 28, 8);
-    if (i < 3) {
+    if (i < nrows - 1) {
       lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, 0);
       lv_obj_set_style_border_width(r, DPS(1), 0);
       lv_obj_set_style_border_color(r, lv_color_hex(C_BORDER), 0);
