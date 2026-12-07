@@ -1028,6 +1028,8 @@ void UITask::forgetPassword() {
 void UITask::adminOpen(CydScreen target) {
   if (isAdminFor(_detail_pub)) {
     if (target == CydScreen::Status && !_status_len) requestStatus();
+    if (target == CydScreen::Neighbors && !_nb_pending &&
+        (memcmp(_nb_pub, _detail_pub, 6) != 0 || !_nb_n || millis() - _nb_at > 60000)) requestNeighbors();
     show(target);
     return;
   }
@@ -1065,6 +1067,7 @@ void UITask::onLoginResult(const ContactInfo& contact, bool ok, uint8_t permissi
   _login_pending = false;
   _admin_ok = ok;
   if (!ok) {
+    _after_login_advert = false;
     for (auto& e : _pws) if (memcmp(e.pub, _admin_pub, 6) == 0) memset(&e, 0, sizeof(e));
     savePasswords();
     _admin_pw[0] = 0;
@@ -1075,7 +1078,64 @@ void UITask::onLoginResult(const ContactInfo& contact, bool ok, uint8_t permissi
   rememberPassword(_admin_pub, _admin_pw);
   toast((permissions & 0x03) == 0x03 || (permissions & 0x01) ? "Logged in (admin)" : "Logged in");
   if (_after_login == CydScreen::Status) requestStatus();
+  if (_after_login == CydScreen::Neighbors) requestNeighbors();
   show(_after_login);
+  if (_after_login_advert) { _after_login_advert = false; sendCli("advert"); }
+}
+
+// Neighbours: who the repeater hears directly (REQ_TYPE_GET_NEIGHBOURS, v0), strongest first.
+void UITask::requestNeighbors() {
+  uint8_t req[11] = { 0x06, 0, CYD_MAX_NEIGHBORS, 0, 0, 2 /* strongest first */, 6 /* key prefix bytes */ };
+  uint32_t r = (uint32_t)millis() * 2654435761u ^ ++_tag_ctr;   // packet uniqueness
+  memcpy(&req[7], &r, 4);
+  uint32_t tag = 0, timeout = 0;
+  if (the_mesh.uiSendRequest(_detail_pub, req, sizeof(req), tag, timeout) == MSG_SEND_FAILED) { toast("Request failed to send"); return; }
+  if (memcmp(_nb_pub, _detail_pub, 6) != 0) { _nb_n = 0; _nb_total = 0; memcpy(_nb_pub, _detail_pub, 6); }
+  _nb_tag = tag;
+  _nb_pending = true;
+  _nb_deadline = millis() + (timeout ? timeout : 10000) + 3000;
+  _dirty = true;
+}
+
+bool UITask::onUnhandledResponse(const ContactInfo& from, uint32_t tag, const uint8_t* data, uint8_t len) {
+  if (!_nb_pending || tag != _nb_tag || memcmp(from.id.pub_key, _nb_pub, 6) != 0 || len < 4) return false;
+  _nb_pending = false;
+  uint16_t total, count;
+  memcpy(&total, data, 2); memcpy(&count, data + 2, 2);
+  _nb_total = total;
+  _nb_n = 0;
+  for (int i = 0; i < count && _nb_n < CYD_MAX_NEIGHBORS && 4 + (i + 1) * 11 <= len; i++) {
+    const uint8_t* e = data + 4 + i * 11;
+    CydNeighbor& n = _nb[_nb_n++];
+    memcpy(n.pub, e, 6); memcpy(&n.ago, e + 6, 4); n.snr4 = (int8_t)e[10];
+  }
+  _nb_at = millis();
+  _dirty = true;
+  return true;
+}
+
+void UITask::repeaterAdvert() {
+  if (isAdminFor(_detail_pub)) { sendCli("advert"); return; }
+  _after_login_advert = true;
+  adminOpen(CydScreen::Console);
+}
+
+bool UITask::repeatOn() const { return the_mesh.uiRepeatEnabled(); }
+uint32_t UITask::repeatCount() const { return the_mesh.ui_fwd_count; }
+
+void UITask::toggleRepeat() {
+  bool on = !the_mesh.uiRepeatEnabled();
+  char t[48];
+  // MeshSyd firmware allows repeat at any frequency (MESHSYD_ANY_REPEAT_FREQ); a stock node
+  // connected from the desktop/Android app only on 433 / 869.495 / 918 MHz
+  if ((on && !the_mesh.uiRepeatAllowed()) || !the_mesh.uiSetRepeat(on)) {
+    if (on) snprintf(t, sizeof(t), "Not allowed on %.3f MHz", _node_prefs->freq);
+    else snprintf(t, sizeof(t), "Couldn't turn repeat off");
+    toast(t);
+    return;
+  }
+  toast(on ? "Repeating other nodes' packets" : "Repeat off");
+  _dirty = true;
 }
 
 void UITask::requestStatus() {
@@ -1275,6 +1335,7 @@ void UITask::coreTick(unsigned long now) {
     show(CydScreen::Login);
   }
   if (_status_pending && now > _status_deadline) { _status_pending = false; toast("No status reply"); _dirty = true; }
+  if (_nb_pending && now > _nb_deadline) { _nb_pending = false; toast("No neighbors reply"); _dirty = true; }
   if (_cli_pending && now > _cli_deadline) { _cli_pending = false; consoleAppend("", "(no reply)"); }
   if (_ping_tag && now > _ping_deadline) {
     _ping_tag = 0;

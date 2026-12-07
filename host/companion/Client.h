@@ -33,6 +33,7 @@ struct DeviceInfo {
   uint8_t fw_ver = 0, max_contacts = 0, max_channels = 0;
   uint32_t ble_pin = 0;
   std::string build_date, manufacturer, version;
+  bool repeat = false;   // client repeat on (firmware v9+)
 };
 
 struct SelfInfo {
@@ -92,6 +93,7 @@ public:
     // path_hashes: path_len bytes; path_snrs: one per hop (SNR*4); final_snr4: last leg to us (SNR*4)
     std::function<void(uint32_t tag, uint32_t auth, uint8_t flags, uint8_t path_len, const uint8_t* path_hashes,
                        const int8_t* path_snrs, int8_t final_snr4)> onTrace;
+    std::function<void(uint32_t tag, const uint8_t* data, size_t len)> onBinaryResponse;   // answer to sendBinaryReq
     std::function<void(const uint8_t* data, size_t len)> onUnhandled;   // any other frame
   } events;
 
@@ -110,6 +112,9 @@ public:
   // Requests to repeaters / room servers. RESP_SENT comes back first; the answer arrives as a push.
   void sendLogin(const PubKey& pub, const std::string& password, Cb<SentInfo> cb);
   void sendStatusReq(const PubKey& pub, Cb<SentInfo> cb);
+  void sendBinaryReq(const PubKey& pub, const uint8_t* data, size_t len, Cb<SentInfo> cb);   // SentInfo.ack = tag
+  // Radio settings + client repeat (the node refuses repeat outside its client-repeat frequencies).
+  void setRadioParams(uint32_t freq_khz, uint32_t bw_hz, uint8_t sf, uint8_t cr, bool repeat, DoneCb cb);
   void sendCli(const uint8_t pub_prefix6[6], const std::string& cmd, Cb<SentInfo> cb);   // reply: InMessage with TXT_CLI_DATA
   void sendTrace(uint32_t tag, uint32_t auth, uint8_t flags, const uint8_t* path, size_t path_len, Cb<SentInfo> cb);
   void getChannel(uint8_t idx, Cb<Channel> cb);   // err ERR_NOT_FOUND for an empty slot

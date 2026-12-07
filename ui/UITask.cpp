@@ -318,8 +318,23 @@ void UITask::buildHome() {
   // status bar
   lv_obj_t* sb = row(root, 20, 5);
   lv_obj_set_style_pad_hor(sb, DPS(8), 0);
-  label(sb, _node_prefs->node_name, &F12B, C_TXT);
+  lv_obj_t* nml = label(sb, _node_prefs->node_name, &F12B, C_TXT);
+  lv_label_set_long_mode(nml, LV_LABEL_LONG_DOT);
+  lv_obj_set_style_max_width(nml, DPS(SW() - (repeatOn() ? 150 : 90)), 0);
   spacer(sb);
+  if (repeatOn()) {   // client repeat on: a small green chip, with the count forwarded (firmware)
+    lv_obj_t* rc = row(sb, 16, 3);
+    lv_obj_set_width(rc, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_hor(rc, DPS(6), 0);
+    lv_obj_set_style_radius(rc, DPS(8), 0);
+    lv_obj_set_style_bg_color(rc, lv_color_hex(0x123A24), 0);
+    lv_obj_set_style_bg_opa(rc, LV_OPA_COVER, 0);
+    label(rc, I_SYNC, &icons_14, C_GREEN);
+    char rt[24];
+    if (repeatCount()) snprintf(rt, sizeof(rt), "Repeat %lu", (unsigned long)repeatCount()); else snprintf(rt, sizeof(rt), "Repeat");
+    lv_obj_t* rl = label(rc, rt, &F10, C_GREEN);
+    lv_obj_set_style_text_font(rl, &inter_10, 0);
+  }
   bool conn = hasConnection();
   if (isBluetoothEnabled()) label(sb, I_BT, &icons_14, conn ? C_ACCENT : C_TXT3);
   uint16_t mv = getBattMilliVolts();
@@ -488,6 +503,7 @@ void UITask::buildHome() {
   // tap: nearby (zero hop); hold: choose zero hop / flood, like the MeshCore app's advert menu
   lv_obj_add_event_cb(adv, [](lv_event_t* e) { g_ui->sendAdvert(); }, LV_EVENT_SHORT_CLICKED, nullptr);
   lv_obj_add_event_cb(adv, [](lv_event_t* e) { advert_modal(); }, LV_EVENT_LONG_PRESSED, nullptr);
+  hold_mark(adv);
   char as[80];
   if (advertStatus(as, sizeof(as))) {
     // two lines in the button: the action, and what came back from the last advert (details: Settings > Activity)
@@ -681,6 +697,7 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
     // hold a bubble to delete it (a drag still scrolls the list)
     lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_style_bg_color(b, lv_color_hex(m.out ? 0x16507A : C_KEY), LV_STATE_PRESSED);
+    hold_mark(b);
     lv_obj_add_event_cb(b, [](lv_event_t* e) { msg_menu((int)(intptr_t)lv_event_get_user_data(e)); },
                         LV_EVENT_LONG_PRESSED, (void*)(intptr_t)slot);
     lv_obj_set_style_radius(b, DPS(12), 0);
@@ -950,6 +967,7 @@ void UITask::buildCompose() {
   lv_obj_t* send = icon_btn(in, I_SEND, 42, lv_pct(100), C_ACCENT, C_ACC_INK, nullptr, nullptr, 10);
   lv_obj_add_event_cb(send, [](lv_event_t* e) { submit_text(); }, LV_EVENT_SHORT_CLICKED, nullptr);
   lv_obj_add_event_cb(send, [](lv_event_t* e) { if (g_ui->openConvIsDm()) route_modal(); }, LV_EVENT_LONG_PRESSED, nullptr);
+  if (g_ui->openConvIsDm()) hold_mark(send);
   make_keyboard(root);
 }
 
@@ -1206,6 +1224,11 @@ void UITask::buildContactDetail() {
     lv_obj_t* a0 = pair();
     action_btn(a0, I_INFO, "Status", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->adminOpen(CydScreen::Status); });
     action_btn(a0, I_SLIDERS, "Console", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->adminOpen(CydScreen::Console); });
+    if (ci.type == ADV_TYPE_REPEATER) {
+      lv_obj_t* a3 = pair();
+      action_btn(a3, I_USERS, "Neighbors", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->adminOpen(CydScreen::Neighbors); });
+      action_btn(a3, I_TOWER, "Advert", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->repeaterAdvert(); });
+    }
   }
   lv_obj_t* a1 = pair();
   if (person || ci.type == ADV_TYPE_ROOM)
@@ -1319,6 +1342,56 @@ void UITask::buildMsgInfo() {
     lv_obj_set_flex_grow(t, 1);
   }
   tab_bar(root, CydScreen::Chats, totalUnread());
+}
+
+// A repeater's neighbours: name (or key prefix), SNR, last heard. Strongest first.
+void UITask::buildNeighbors() {
+  ContactInfo* ci = the_mesh.lookupContactByPubKey(_detail_pub, 32);
+  lv_obj_t* root = screen_root();
+  char t[48]; snprintf(t, sizeof(t), "%s", ci ? ci->name : "Neighbors");
+  lv_obj_t* hd = sub_header(root, t, CydScreen::ContactDetail);
+  icon_btn(hd, I_SYNC, 30, 26, C_CARD2, C_ACCENT, [](lv_event_t* e) { g_ui->requestNeighbors(); }, nullptr);
+  lv_obj_t* body = col(root, lv_pct(100), 1, 0);
+  lv_obj_set_flex_grow(body, 1);
+  lv_obj_set_style_pad_hor(body, DPS(8), 0);
+  lv_obj_set_style_pad_bottom(body, DPS(8), 0);
+  lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scroll_dir(body, LV_DIR_VER);
+  style_scrollbar(body);
+  bool mine = memcmp(_nb_pub, _detail_pub, 6) == 0;
+  int n = mine ? _nb_n : 0;
+  char h[64];
+  if (_nb_pending && !n) snprintf(h, sizeof(h), "Asking for its neighbors\xE2\x80\xA6");
+  else if (!n) snprintf(h, sizeof(h), mine && _nb_at ? "It hasn't heard any neighbors yet" : "No list yet \xE2\x80\x94 tap refresh");
+  else if (_nb_total > n) snprintf(h, sizeof(h), "Heard directly: %u \xC2\xB7 strongest %d", _nb_total, n);
+  else snprintf(h, sizeof(h), "Heard directly: %u", _nb_total);
+  lv_obj_t* hl = label(body, h, &F12, C_TXT2);
+  lv_obj_set_style_pad_ver(hl, DPS(6), 0);
+  for (int i = 0; i < n; i++) {
+    const CydNeighbor& nb = _nb[i];
+    lv_obj_t* r = row(body, 34, 8);
+    lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, 0);
+    lv_obj_set_style_border_width(r, DPS(1), 0);
+    lv_obj_set_style_border_color(r, lv_color_hex(C_DIVIDER), 0);
+    ContactInfo* c = the_mesh.lookupContactByPubKey(nb.pub, 6);
+    char nm[40];
+    if (c && c->name[0]) snprintf(nm, sizeof(nm), "%s", c->name);
+    else snprintf(nm, sizeof(nm), "%02X%02X%02X%02X\xE2\x80\xA6", nb.pub[0], nb.pub[1], nb.pub[2], nb.pub[3]);
+    avatar(r, 22, nm, !c || c->type != ADV_TYPE_CHAT, false);
+    lv_obj_t* nl = label(r, nm, &F12, c ? C_TXT : C_TXT2);
+    lv_label_set_long_mode(nl, LV_LABEL_LONG_DOT);
+    lv_obj_set_flex_grow(nl, 1);
+    char v[32], ago[12];
+    uint32_t a = nb.ago;
+    if (a < 60) snprintf(ago, sizeof(ago), "now");
+    else if (a < 3600) snprintf(ago, sizeof(ago), "%lum", (unsigned long)(a / 60));
+    else if (a < 86400) snprintf(ago, sizeof(ago), "%luh", (unsigned long)(a / 3600));
+    else snprintf(ago, sizeof(ago), "%lud", (unsigned long)(a / 86400));
+    snprintf(v, sizeof(v), "%.1f dB \xC2\xB7 %s", nb.snr4 / 4.0f, ago);
+    lv_obj_t* vl = label(r, v, &F10, nb.snr4 >= 0 ? C_GREEN : nb.snr4 > -40 ? C_AMBER_TXT : C_RED);
+    lv_obj_set_style_text_font(vl, &inter_10, 0);
+  }
+  tab_bar(root, CydScreen::Contacts, totalUnread());
 }
 
 static void fmt_dur(uint32_t s, char* b, size_t n) {
@@ -2068,7 +2141,9 @@ void UITask::buildSettings() {
   if (!isBluetoothEnabled()) snprintf(bt, sizeof(bt), "Off");
   else if (hasConnection()) snprintf(bt, sizeof(bt), "Connected");
   else snprintf(bt, sizeof(bt), "PIN %06lu", (unsigned long)the_mesh.getBLEPin());
-  settings_row(g1, I_BT, C_AMBER, "Bluetooth", bt, true, [](lv_event_t* e) { g_ui->toggleBluetooth(); }, false);
+  settings_row(g1, I_BT, C_AMBER, "Bluetooth", bt, false, [](lv_event_t* e) { g_ui->toggleBluetooth(); }, false);
+  settings_row(g1, I_SYNC, C_GREEN, "Repeat packets", repeatOn() ? "On" : "Off", true,
+               [](lv_event_t* e) { g_ui->toggleRepeat(); g_ui->show(CydScreen::Settings); }, false);
 
   // brightness
   lv_obj_t* g2 = group_box(body);
@@ -2189,6 +2264,7 @@ void UITask::show(CydScreen s) {
     case CydScreen::SharePick:    buildSharePick(); break;
     case CydScreen::Activity:     buildActivity(); break;
     case CydScreen::MsgInfo:      buildMsgInfo(); break;
+    case CydScreen::Neighbors:    buildNeighbors(); break;
   }
   _dirty = false;
 #ifdef MESH_DEBUG

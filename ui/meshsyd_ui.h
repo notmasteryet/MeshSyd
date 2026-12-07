@@ -153,6 +153,27 @@ static inline lv_obj_t* col(lv_obj_t* p, lv_coord_t w, lv_coord_t h, lv_coord_t 
   return o;
 }
 
+// "Has a hold menu" mark: a tiny triangle tucked into the object's bottom-right corner, drawn after the
+// object (no extra LVGL objects, so long lists stay cheap). Dark on light backgrounds, light on dark.
+static void hold_mark_draw(lv_event_t* e) {
+  lv_obj_t* o = lv_event_get_target(e);
+  lv_draw_ctx_t* ctx = lv_event_get_draw_ctx(e);
+  lv_area_t a; lv_obj_get_coords(o, &a);
+  bool light = lv_color_brightness(lv_obj_get_style_bg_color(o, LV_PART_MAIN)) > 140 &&
+               lv_obj_get_style_bg_opa(o, LV_PART_MAIN) > LV_OPA_50;
+  lv_draw_rect_dsc_t d; lv_draw_rect_dsc_init(&d);
+  d.bg_color = light ? lv_color_hex(0x000000) : lv_color_hex(0xFFFFFF);
+  d.bg_opa = light ? LV_OPA_40 : LV_OPA_40;
+  lv_coord_t r = lv_obj_get_style_radius(o, LV_PART_MAIN);
+  lv_coord_t in = LV_MAX(DP(3), LV_MIN(r, DP(12)) / 3);   // clear of the rounded corner
+  lv_coord_t sz = DP(6);
+  lv_point_t t[3] = { { (lv_coord_t)(a.x2 - in), (lv_coord_t)(a.y2 - in - sz) },
+                      { (lv_coord_t)(a.x2 - in), (lv_coord_t)(a.y2 - in) },
+                      { (lv_coord_t)(a.x2 - in - sz), (lv_coord_t)(a.y2 - in) } };
+  lv_draw_triangle(ctx, &d, t);
+}
+static inline void hold_mark(lv_obj_t* o) { lv_obj_add_event_cb(o, hold_mark_draw, LV_EVENT_DRAW_POST, nullptr); }
+
 static inline lv_obj_t* label(lv_obj_t* p, const char* txt, const lv_font_t* f, uint32_t color) {
   lv_obj_t* l = lv_label_create(p);
   lv_obj_remove_style_all(l);

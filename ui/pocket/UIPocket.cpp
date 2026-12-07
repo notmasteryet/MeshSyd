@@ -123,6 +123,7 @@ static uint8_t g_route = CYD_ROUTE_AUTO;   // route for the next typed message (
 // Holding the knob runs the focused item's other action, if it has one: delete a message, clear a chat,
 // message a contact, flood an advert. (Back is the BOOT button.)
 static void on_hold(lv_obj_t* o, lv_event_cb_t cb, void* ud = nullptr) {
+  hold_mark(o);
   lv_obj_add_event_cb(o, cb, LV_EVENT_LONG_PRESSED, ud);   // LVGL never sends it itself: presses are reported on release
 }
 static void hold_action() {
@@ -574,6 +575,11 @@ void UITask::buildHome() {
   lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
   lv_obj_set_style_max_width(nm, DPS(SW() - 170), 0);   // 150 on the pocket
   spacer(sb);
+  if (repeatOn()) {   // client repeat on: green icon + count forwarded
+    label(sb, I_SYNC, &icons_14, C_GREEN);
+    char rt[16]; snprintf(rt, sizeof(rt), "%lu", (unsigned long)repeatCount());
+    if (repeatCount()) small(sb, rt, C_GREEN);
+  }
   bool conn = hasConnection();
   if (isBluetoothEnabled()) label(sb, I_BT, &icons_14, conn ? C_ACCENT : C_TXT3);
   uint16_t mv = getBattMilliVolts();
@@ -1034,6 +1040,10 @@ void UITask::buildContactDetail() {
   if (node) {
     add("Status", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->adminOpen(CydScreen::Status); });
     add("Console", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->adminOpen(CydScreen::Console); });
+    if (ci.type == ADV_TYPE_REPEATER) {
+      add("Neighbors", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->adminOpen(CydScreen::Neighbors); });
+      add("Advert", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->repeaterAdvert(); });
+    }
   }
   add("Ping", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->contactPing(); });
   add("Reset path", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->contactResetPath(); });
@@ -1563,6 +1573,8 @@ void UITask::buildSettings() {
   else if (hasConnection()) snprintf(bt, sizeof(bt), "Connected");
   else snprintf(bt, sizeof(bt), "PIN %06lu", (unsigned long)the_mesh.getBLEPin());
   settings_row(list, I_BT, C_AMBER, "Bluetooth", bt, [](lv_event_t* e) { g_ui->toggleBluetooth(); });
+  settings_row(list, I_SYNC, C_GREEN, "Repeat", repeatOn() ? "On" : "Off",
+               [](lv_event_t* e) { g_ui->toggleRepeat(); g_ui->show(CydScreen::Settings); });
   int bi = 0;
   for (int i = 0; i < 5; i++) if (_prefs.brightness >= BRIGHT[i]) bi = i;
   char br[12]; snprintf(br, sizeof(br), "%d / 5", bi + 1);
@@ -1596,6 +1608,52 @@ void UITask::buildSettings() {
   snprintf(about, sizeof(about), "MeshSyd " MESHSYD_VERSION " \xC2\xB7 %u mV", getBattMilliVolts());
   settings_row(list, I_INFO, C_TXT2, "About", about, nullptr);
   lv_group_focus_obj(first);
+}
+
+// A repeater's neighbours, strongest first. Press the first row (the summary) to ask again.
+void UITask::buildNeighbors() {
+  ContactInfo* ci = the_mesh.lookupContactByPubKey(_detail_pub, 32);
+  lv_obj_t* root = screen_root();
+  char t[48]; snprintf(t, sizeof(t), "%s", ci ? ci->name : "Neighbors");
+  header(root, t, true);
+  lv_obj_t* list = col(root, lv_pct(100), 1, 0);
+  lv_obj_set_flex_grow(list, 1);
+  lv_obj_set_style_pad_bottom(list, DPS(4), 0);
+  scroll_list(list);
+  bool mine = memcmp(_nb_pub, _detail_pub, 6) == 0;
+  int n = mine ? _nb_n : 0;
+  char h[64];
+  if (_nb_pending && !n) snprintf(h, sizeof(h), "Asking for its neighbors\xE2\x80\xA6");
+  else if (!n) snprintf(h, sizeof(h), mine && _nb_at ? "No neighbors heard yet \xC2\xB7 press to ask again" : "Press to ask");
+  else snprintf(h, sizeof(h), "Heard directly: %u \xC2\xB7 press to refresh", _nb_total);
+  lv_obj_t* hr = row(list, 24, 6);
+  lv_obj_set_style_pad_hor(hr, DPS(5), 0);
+  lv_obj_set_style_radius(hr, DPS(6), 0);
+  focusable(hr, [](lv_event_t* e) { g_ui->requestNeighbors(); });
+  small(hr, h, C_TXT2);
+  for (int i = 0; i < n; i++) {
+    const CydNeighbor& nb = _nb[i];
+    lv_obj_t* r = row(list, 26, 6);
+    lv_obj_set_style_pad_hor(r, DPS(5), 0);
+    lv_obj_set_style_radius(r, DPS(6), 0);
+    focusable(r);
+    ContactInfo* c = the_mesh.lookupContactByPubKey(nb.pub, 6);
+    char nm[40];
+    if (c && c->name[0]) snprintf(nm, sizeof(nm), "%s", c->name);
+    else snprintf(nm, sizeof(nm), "%02X%02X%02X%02X\xE2\x80\xA6", nb.pub[0], nb.pub[1], nb.pub[2], nb.pub[3]);
+    lv_obj_t* nl = label(r, nm, &F12, c ? C_TXT : C_TXT2);
+    lv_label_set_long_mode(nl, LV_LABEL_LONG_DOT);
+    lv_obj_set_flex_grow(nl, 1);
+    char v[32], ago[12];
+    uint32_t a = nb.ago;
+    if (a < 60) snprintf(ago, sizeof(ago), "now");
+    else if (a < 3600) snprintf(ago, sizeof(ago), "%lum", (unsigned long)(a / 60));
+    else if (a < 86400) snprintf(ago, sizeof(ago), "%luh", (unsigned long)(a / 3600));
+    else snprintf(ago, sizeof(ago), "%lud", (unsigned long)(a / 86400));
+    snprintf(v, sizeof(v), "%.1f dB \xC2\xB7 %s", nb.snr4 / 4.0f, ago);
+    small(r, v, nb.snr4 >= 0 ? C_GREEN : nb.snr4 > -40 ? C_AMBER_TXT : C_RED);
+  }
+  lv_group_focus_obj(hr);
 }
 
 // A message's Details (see UITask::msgInfo). Rows are focusable so the knob scrolls them.
@@ -1685,6 +1743,7 @@ static CydScreen back_of(CydScreen s, int open_conv) {
     case CydScreen::SharePick: return CydScreen::ChannelInfo;
     case CydScreen::Activity: return CydScreen::Settings;
     case CydScreen::MsgInfo: return CydScreen::Conversation;
+    case CydScreen::Neighbors: return CydScreen::ContactDetail;
     default: return CydScreen::Home;
   }
 }
@@ -1734,6 +1793,7 @@ void UITask::show(CydScreen s) {
     case CydScreen::SharePick:    buildSharePick(); break;
     case CydScreen::Activity:     buildActivity(); break;
     case CydScreen::MsgInfo:      buildMsgInfo(); break;
+    case CydScreen::Neighbors:    buildNeighbors(); break;
   }
   // A rebuild of the same screen (new data) keeps the focus where the user left it.
   if (_screen == s && keep >= 0 && !g_modal) focus_nth(keep);

@@ -184,6 +184,7 @@ bool MyMesh::start(const char* app_name, NodePrefs* prefs, std::string* err) {
   }
   if (!ok) { if (err) *err = "the node did not answer (is it running MeshCore companion firmware?)"; _connected = false; return false; }
   memcpy(_self_pub, self.pub.data(), PUB_KEY_SIZE);
+  _repeat = _c.device().repeat;
   if (prefs) {
     prefs->freq = float(self.freq_mhz); prefs->bw = float(self.bw_khz);
     prefs->sf = self.sf; prefs->cr = self.cr; prefs->tx_power_dbm = int8_t(self.tx_power);
@@ -226,6 +227,14 @@ bool MyMesh::start(const char* app_name, NodePrefs* prefs, std::string* err) {
   };
   _c.events.onAdvert = [this](const PubKey&) { refreshContacts(); };
   _c.events.onPathUpdated = [this](const PubKey& k) { _path_updates.push_back(k); refreshContacts(); };
+  _c.events.onBinaryResponse = [this](uint32_t tag, const uint8_t* data, size_t len) {
+    std::vector<uint8_t> d(data, data + len);
+    PubKey k = _req_pub;
+    defer([this, tag, d, k]() {
+      ContactInfo* ci = lookupContactByPubKey(k.data(), PUB_KEY_SIZE);
+      if (ci && _listener) _listener->onUnhandledResponse(*ci, tag, d.data(), uint8_t(d.size() > 255 ? 255 : d.size()));
+    });
+  };
   _c.events.onLoginResult = [this](const uint8_t* prefix, bool ok2, uint8_t perms) {
     std::array<uint8_t, 6> p; memcpy(p.data(), prefix, 6);
     defer([this, p, ok2, perms]() {
@@ -465,6 +474,21 @@ int MyMesh::uiSendLogin(const uint8_t* pub_key, const char* password, uint32_t& 
 int MyMesh::uiSendStatusReq(const uint8_t* pub_key, uint32_t& est_timeout) {
   PubKey k; memcpy(k.data(), pub_key, PUB_KEY_SIZE);
   return waitSent([&](Client::Cb<SentInfo> cb) { _c.sendStatusReq(k, cb); }, nullptr, est_timeout);
+}
+
+int MyMesh::uiSendRequest(const uint8_t* pub_key, const uint8_t* data, uint8_t len, uint32_t& tag, uint32_t& est_timeout) {
+  PubKey k; memcpy(k.data(), pub_key, PUB_KEY_SIZE);
+  _req_pub = k;
+  return waitSent([&](Client::Cb<SentInfo> cb) { _c.sendBinaryReq(k, data, len, cb); }, &tag, est_timeout);
+}
+
+bool MyMesh::uiSetRepeat(bool en) {
+  if (!_prefs) return false;
+  bool ok = waitOk([&](Client::DoneCb cb) {
+    _c.setRadioParams(uint32_t(_prefs->freq * 1000 + 0.5f), uint32_t(_prefs->bw * 1000 + 0.5f), _prefs->sf, _prefs->cr, en, cb);
+  });
+  if (ok) _repeat = en;
+  return ok;
 }
 
 int MyMesh::uiSendCli(const uint8_t* pub_key, const char* text, uint32_t& est_timeout) {

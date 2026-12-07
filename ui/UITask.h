@@ -22,7 +22,7 @@ class BaseChatMesh;
 #define CYD_MSG_LEN 160
 #define CYD_CONSOLE_LEN 1536
 
-enum class CydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, Settings, EditName, ContactDetail, Login, Status, Console, CliInput, PathEdit, PathInput, ChannelName, ChannelKey, ChannelInfo, ContactName, ContactKey, ContactType, SharePick, Activity, MsgInfo };
+enum class CydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, Settings, EditName, ContactDetail, Login, Status, Console, CliInput, PathEdit, PathInput, ChannelName, ChannelKey, ChannelInfo, ContactName, ContactKey, ContactType, SharePick, Activity, MsgInfo, Neighbors };
 
 struct CydMsg {
   uint32_t ts;           // epoch (our clock)
@@ -56,6 +56,10 @@ struct CydHeard {
   int8_t   rssi;         // ECHO: dBm
   uint8_t  pad[2];
 };
+
+// A repeater's neighbour list (REQ_TYPE_GET_NEIGHBOURS reply), strongest first.
+#define CYD_MAX_NEIGHBORS 11       // what fits one reply with 6-byte key prefixes
+struct CydNeighbor { uint8_t pub[6]; uint32_t ago; int8_t snr4; };
 
 // Activity log (RAM only): what the mesh told us back. Newest first in the UI.
 #define CYD_MAX_EVENTS 20
@@ -182,6 +186,15 @@ class UITask : public AbstractUITask {
   bool      _cli_pending = false;
   unsigned long _cli_deadline = 0;
   bool      isAdminFor(const uint8_t* pub) const { return _admin_ok && memcmp(_admin_pub, pub, 6) == 0; }
+  bool      _after_login_advert = false;   // Advert pressed before logging in: send it once logged in
+  // repeater neighbours
+  CydNeighbor _nb[CYD_MAX_NEIGHBORS];
+  uint8_t   _nb_n = 0;
+  uint16_t  _nb_total = 0;
+  uint8_t   _nb_pub[6] = {};
+  bool      _nb_pending = false;
+  uint32_t  _nb_tag = 0;
+  unsigned long _nb_deadline = 0, _nb_at = 0;
   void      consoleAppend(const char* prefix, const char* text);
   // saved admin passwords (flash, /meshsyd_pw), one per node
   struct SavedPw { uint8_t pub[6]; char pw[24]; };
@@ -323,6 +336,17 @@ public:
   void submitLogin(const char* password);
   void requestStatus();
   void sendCli(const char* cmd);
+  void requestNeighbors();
+  void repeaterAdvert();                 // the repeater's own advert (its CLI "advert"; logs in first)
+  bool onUnhandledResponse(const ContactInfo& from, uint32_t tag, const uint8_t* data, uint8_t len) override;
+  int  neighborCount() const { return _nb_n; }
+  const CydNeighbor& neighborAt(int i) const { return _nb[i]; }
+  uint16_t neighborsTotal() const { return _nb_total; }
+  bool neighborsPending() const { return _nb_pending; }
+  // client repeat: forward other nodes' packets (Settings; Home shows it)
+  bool repeatOn() const;
+  uint32_t repeatCount() const;          // forwarded since boot (firmware only; 0 on the host)
+  void toggleRepeat();
   void onLoginResult(const ContactInfo &contact, bool ok, uint8_t permissions) override;
   void onStatusResult(const ContactInfo &contact, const uint8_t *data, uint8_t len) override;
 
@@ -354,6 +378,7 @@ public:
   void buildSharePick();
   void buildActivity();
   void buildMsgInfo();
+  void buildNeighbors();
   const CydConv& conv(int i) const { return _convs[i]; }
   int eventCount() const { return _ev_count; }
   const CydEvent& eventAt(int i) const { return _events[(_ev_head + CYD_MAX_EVENTS - 1 - i) % CYD_MAX_EVENTS]; }   // 0 = newest

@@ -66,6 +66,7 @@ public:
     virtual void onEchoHeard(uint32_t ui_tag, uint8_t count) {}
     virtual void onPathUpdated(const ContactInfo& contact) {}
     virtual void onEchoPacket(uint32_t ui_tag, const mesh::Packet* pkt) {}   // not on the host (no raw packets)
+    virtual bool onUnhandledResponse(const ContactInfo& from, uint32_t tag, const uint8_t* data, uint8_t len) { return false; }
     virtual ~Listener() {}
   };
 
@@ -106,6 +107,11 @@ public:
   bool uiSendTrace(const uint8_t* path, uint8_t path_len, uint8_t flags, uint32_t tag, uint32_t& est_timeout);
   int  uiSendLogin(const uint8_t* pub_key, const char* password, uint32_t& est_timeout);
   int  uiSendStatusReq(const uint8_t* pub_key, uint32_t& est_timeout);
+  int  uiSendRequest(const uint8_t* pub_key, const uint8_t* data, uint8_t len, uint32_t& tag, uint32_t& est_timeout);
+  bool uiSetRepeat(bool en);                      // the node refuses outside its client-repeat frequencies
+  bool uiRepeatEnabled() const { return _repeat; }
+  bool uiRepeatAllowed() const { return true; }   // the node decides (uiSetRepeat fails)
+  uint32_t ui_fwd_count = 0;                      // not reported over the companion protocol
   int  uiSendCli(const uint8_t* pub_key, const char* text, uint32_t& est_timeout);
   void uiTrackNextTx(uint32_t, uint8_t) {}   // echo counting needs raw packets; not on the host (yet)
   void setClock(uint32_t epoch);
@@ -129,6 +135,8 @@ private:
   int _num_contacts = 0;
   uint32_t _contacts_since = 0;
   bool _refresh_pending = false;
+  bool _repeat = false;
+  meshsyd::PubKey _req_pub{};                                   // who the last uiSendRequest went to
   bool _refresh_again = false;                         // a change came in while a refresh was in flight
   std::vector<meshsyd::PubKey> _path_updates;                   // contacts whose path the node reported changed
   std::vector<std::function<void()>> _after_refresh;   // events that need the refreshed contacts (ACKs)

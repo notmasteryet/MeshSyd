@@ -117,6 +117,9 @@ void Client::onPush(const uint8_t* f, size_t n) {
     case PUSH_LOGIN_SUCCESS: case PUSH_LOGIN_FAIL:
       if (n >= 8 && events.onLoginResult) events.onLoginResult(f + 2, f[0] == PUSH_LOGIN_SUCCESS, f[1]);
       return;
+    case PUSH_BINARY_RESPONSE:
+      if (n >= 6 && events.onBinaryResponse) events.onBinaryResponse(u32(f + 2), f + 6, n - 6);
+      return;
     case PUSH_STATUS_RESPONSE:
       if (n >= 8 && events.onStatusResponse) events.onStatusResponse(f + 2, f + 8, n - 8);
       return;
@@ -159,6 +162,7 @@ void Client::deviceQuery(Cb<DeviceInfo> cb) {
     d.build_date = cstr(f + 8, 12);
     d.manufacturer = cstr(f + 20, 40);
     d.version = cstr(f + 60, 20);
+    d.repeat = n > 80 && f[80] != 0;
     _dev = d;
     cb(&_dev, 0);
     return true;
@@ -385,6 +389,29 @@ void Client::sendStatusReq(const PubKey& pub, Cb<SentInfo> cb) {
   p.payload.insert(p.payload.end(), pub.begin(), pub.end());
   p.onResp = [cb](const uint8_t* f, size_t n) { SentInfo s; if (parseSent(f, n, s)) cb(&s, 0); else cb(nullptr, ERR_ILLEGAL_ARG); return true; };
   p.onFail = [cb](int e) { cb(nullptr, e); };
+  enqueue(std::move(p));
+}
+
+void Client::sendBinaryReq(const PubKey& pub, const uint8_t* data, size_t len, Cb<SentInfo> cb) {
+  if (!cb) cb = noop_sent();
+  Pending p;
+  p.payload = { CMD_SEND_BINARY_REQ };
+  p.payload.insert(p.payload.end(), pub.begin(), pub.end());
+  p.payload.insert(p.payload.end(), data, data + len);
+  p.onResp = [cb](const uint8_t* f, size_t n) { SentInfo s; if (parseSent(f, n, s)) cb(&s, 0); else cb(nullptr, ERR_ILLEGAL_ARG); return true; };
+  p.onFail = [cb](int e) { cb(nullptr, e); };
+  enqueue(std::move(p));
+}
+
+void Client::setRadioParams(uint32_t freq_khz, uint32_t bw_hz, uint8_t sf, uint8_t cr, bool repeat, DoneCb cb) {
+  Pending p;
+  p.payload = { CMD_SET_RADIO_PARAMS };
+  put32(p.payload, freq_khz);
+  put32(p.payload, bw_hz);
+  p.payload.push_back(sf);
+  p.payload.push_back(cr);
+  p.payload.push_back(repeat ? 1 : 0);
+  expectOk(p, cb);
   enqueue(std::move(p));
 }
 

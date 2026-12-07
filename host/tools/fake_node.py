@@ -86,7 +86,20 @@ def handle(cmd, out, later):
     elif c == 13:  # RESET_PATH
         set_path(bytes(cmd[1:33]), 0xFF); out(bytes([0]))
     elif c in (3, 7, 8, 9, 15): out(bytes([0]))
-    elif c in (26, 27, 36):
+    elif c == 26:  # SEND_LOGIN -> RESP_SENT, then PUSH_LOGIN_SUCCESS (admin)
+        out(bytes([6, 1]) + struct.pack("<II", random.getrandbits(32), 4000))
+        later(1.0, bytes([0x85, 1]) + bytes(cmd[1:7]) + struct.pack("<I", NOW) + bytes([3, 1]))
+    elif c == 50:  # SEND_BINARY_REQ: neighbours (0x06) -> PUSH_BINARY_RESPONSE
+        tag = random.getrandbits(32)
+        out(bytes([6, 1]) + struct.pack("<II", tag, 4000))
+        if len(cmd) > 33 and cmd[33] == 0x06:
+            nb = [(pub(0x20), 300, 34), (pub(0x50), 45, 10), (pub(0x77), 4000, -38), (pub(0x88), 90000, -60)]
+            body = struct.pack("<HH", 6, len(nb)) + b"".join(k[:6] + struct.pack("<Ib", a, sn) for k, a, sn in nb)
+            later(1.0, bytes([0x8C, 0]) + struct.pack("<I", tag) + body)
+    elif c == 11:  # SET_RADIO_PARAMS [freq, bw, sf, cr, repeat]: repeat only on the allowed frequencies
+        f = struct.unpack("<I", cmd[1:5])[0]
+        out(bytes([1, 6]) if len(cmd) > 11 and cmd[11] and f not in (433000, 869495, 918000) and not os.environ.get('FAKE_REPEAT_OK') else bytes([0]))
+    elif c in (27, 36):
         out(bytes([6, 1]) + struct.pack("<II", random.getrandbits(32), 4000))
     else:
         out(bytes([1, 1]))   # ERR_UNSUPPORTED_CMD
