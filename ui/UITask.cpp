@@ -716,7 +716,12 @@ static void kb_cb(lv_event_t* e) {
   update_count();
 }
 
+static bool g_dev_kb = false;       // typing through the device keyboard: no on-screen keyboard
+static bool g_hw_kb = false;        // a physical keyboard exists or was used
+static bool g_kb_request = false;   // text field tapped (host re-shows the system keyboard)
+
 static lv_obj_t* make_keyboard(lv_obj_t* root, bool hex = false) {
+  if (g_dev_kb) return nullptr;
   lv_obj_t* kb = lv_btnmatrix_create(root);
   lv_obj_set_size(kb, lv_pct(100), DPS(kb_height()));
   lv_obj_set_style_bg_color(kb, lv_color_hex(C_CARD), 0);
@@ -761,6 +766,10 @@ static lv_obj_t* make_textarea(lv_obj_t* p, lv_coord_t h, const char* initial, i
   lv_textarea_set_max_length(ta, max_len);
   lv_textarea_set_text(ta, initial);
   lv_obj_add_state(ta, LV_STATE_FOCUSED);   // keeps the cursor visible
+  lv_obj_add_event_cb(ta, [](lv_event_t* e) {   // the textarea drops FOCUSED on release: keep the cursor
+    lv_obj_add_state(lv_event_get_target(e), LV_STATE_FOCUSED);
+    g_kb_request = true;
+  }, LV_EVENT_CLICKED, nullptr);
   return ta;
 }
 
@@ -781,8 +790,10 @@ void UITask::buildCompose() {
   g_count = label(hd, "0 / 140", &F10, C_TXT3);
   lv_obj_set_style_text_font(g_count, &inter_10, 0);
 
-  lv_obj_t* in = row(root, 1, 6);
-  lv_obj_set_flex_grow(in, 1);
+  // with the on-screen keyboard the input fills what's left above it; with the device keyboard it's a
+  // fixed box (the system keyboard, if any, takes the bottom of the window)
+  lv_obj_t* in = row(root, g_dev_kb ? LV_MIN(132, SH() / 2) : 1, 6);
+  if (!g_dev_kb) lv_obj_set_flex_grow(in, 1);
   lv_obj_set_style_pad_hor(in, DPS(6), 0);
   lv_obj_set_style_pad_bottom(in, DPS(6), 0);
   lv_obj_set_flex_align(in, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
@@ -832,7 +843,9 @@ static void input_screen(const char* title, const char* initial, int max_len, bo
     lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(h, lv_pct(100));
   }
-  make_keyboard(root, mode == 5 || mode == 7 || mode == 9);   // hex keypad for route IDs and channel keys
+  bool hex = mode == 5 || mode == 7 || mode == 9;   // route IDs and channel/contact keys
+  if (hex) lv_textarea_set_accepted_chars(g_ta, "0123456789abcdefABCDEF ");
+  make_keyboard(root, hex);   // hex keypad
 }
 
 void UITask::buildPathInput() {
@@ -1547,11 +1560,24 @@ static lv_obj_t* settings_row(lv_obj_t* group, const char* icon, uint32_t icon_b
   lv_obj_center(label(ic, icon, &icons_14, C_BG));
   lv_obj_t* t = label(r, text, &F12, C_TXT);
   lv_obj_set_flex_grow(t, 1);
+  lv_obj_t* v = nullptr;
   if (value) {
-    lv_obj_t* v = label(r, value, &F12, C_TXT2);
+    v = label(r, value, &F12, C_TXT2);
     lv_obj_set_style_text_font(v, &inter_12, 0);
   }
-  if (chevron && cb) label(r, I_RIGHT, &icons_14, C_TXT3);
+  lv_obj_t* chev = chevron && cb ? label(r, I_RIGHT, &icons_14, C_TXT3) : nullptr;
+  if (v) {   // a long value would squeeze the title into wrapping: cut the value short (one line, "...")
+    lv_point_t tz;
+    lv_txt_get_size(&tz, text, &F12, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_obj_update_layout(r);
+    lv_coord_t gap = lv_obj_get_style_pad_column(r, 0);
+    lv_coord_t room = lv_obj_get_content_width(r) - lv_obj_get_width(ic) - tz.x - 2 * gap -
+                      (chev ? lv_obj_get_width(chev) + gap : 0);
+    if (lv_obj_get_width(v) > room && room > 0) {
+      lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
+      lv_obj_set_size(v, room, lv_font_get_line_height(&inter_12));
+    }
+  }
   return r;
 }
 
@@ -1747,11 +1773,30 @@ void UITask::buildSettings() {
   char clk[12]; fmt_hm(clock_valid() ? now_epoch() : 0, clk, sizeof(clk));
   settings_row(g3, I_CLOCK, C_GREEN, "Clock", clk, false, [](lv_event_t* e) { time_modal(); });
   settings_row(g3, I_CLOCK, C_ACCENT, "Time zone", tz, false, [](lv_event_t* e) { tz_modal(); });
-  settings_row(g3, I_BELL, C_RED, "Message LED", _prefs.msg_led ? "On" : "Off", true, [](lv_event_t* e) {
+#ifdef MESHSYD_HOST
+  const bool led_last = false;   // the Keyboard row follows
+#else
+  const bool led_last = true;
+#endif
+  settings_row(g3, I_BELL, C_RED, "Message LED", _prefs.msg_led ? "On" : "Off", led_last, [](lv_event_t* e) {
     g_ui->prefs().msg_led = !g_ui->prefs().msg_led;
     g_ui->prefsChanged();
     g_ui->show(CydScreen::Settings);
   }, false);
+#ifdef MESHSYD_HOST
+  {   // typing: auto = the device keyboard once one is seen (always on desktop), else the on-screen one
+    static const char* KB_TXT[] = { "Auto", "On-screen", "Device" };
+    char kb[32];
+    snprintf(kb, sizeof(kb), _prefs.kb_mode ? "%s" : "%s (%s)", KB_TXT[_prefs.kb_mode % 3],
+             g_dev_kb ? "device" : "on-screen");
+    settings_row(g3, I_SLIDERS, 0x6E7681, "Keyboard", kb, true, [](lv_event_t* e) {
+      g_ui->prefs().kb_mode = (g_ui->prefs().kb_mode + 1) % 3;
+      g_ui->prefsChanged();
+      g_ui->applyKeyboardMode();
+      g_ui->show(CydScreen::Settings);
+    }, false);
+  }
+#endif
 
   lv_obj_t* g4 = group_box(body);
   char about[48];
@@ -1853,13 +1898,50 @@ void UITask::resize(int w, int h) {
   disp_drv.hor_res = w;
   disp_drv.ver_res = h;
   lv_disp_drv_update(lv_disp_get_default(), &disp_drv);
-  char* typed = g_ta ? strdup(lv_textarea_get_text(g_ta)) : nullptr;
   close_modal();
+  rebuildKeepText();
+}
+
+// Rebuild the current screen; a text field being typed in keeps its text.
+void UITask::rebuildKeepText() {
+  char* typed = g_ta ? strdup(lv_textarea_get_text(g_ta)) : nullptr;
   show(_screen);
   if (typed) {
     if (g_ta) { lv_textarea_set_text(g_ta, typed); update_count(); }
     free(typed);
   }
+}
+
+// ---- device keyboard (desktop/Android; see UITask.h) ----
+void UITask::applyKeyboardMode() {
+  bool dev = _prefs.kb_mode == 2 || (_prefs.kb_mode == 0 && g_hw_kb);
+  if (dev == g_dev_kb) return;
+  g_dev_kb = dev;
+  if (g_ta && !g_modal) rebuildKeepText();   // add/remove the on-screen keyboard
+}
+bool UITask::textInputActive() const { return g_ta != nullptr; }
+bool UITask::deviceKeyboard() const { return g_dev_kb; }
+void UITask::setHardwareKeyboard(bool present) { g_hw_kb = present; applyKeyboardMode(); }
+bool UITask::takeKeyboardRequest() { bool r = g_kb_request; g_kb_request = false; return r; }
+void UITask::textInput(const char* utf8) {
+  if (!g_ta || g_modal) return;
+  onTouchActivity();
+  lv_textarea_add_text(g_ta, utf8);   // max length, one-line and accepted chars apply
+  update_count();
+}
+void UITask::textKey(int key) {
+  if (!g_ta || g_modal) return;
+  onTouchActivity();
+  switch (key) {
+    case TK_BACKSPACE: lv_textarea_del_char(g_ta); break;
+    case TK_DELETE:    lv_textarea_del_char_forward(g_ta); break;
+    case TK_LEFT:      lv_textarea_cursor_left(g_ta); break;
+    case TK_RIGHT:     lv_textarea_cursor_right(g_ta); break;
+    case TK_HOME:      lv_textarea_set_cursor_pos(g_ta, 0); break;
+    case TK_END:       lv_textarea_set_cursor_pos(g_ta, LV_TEXTAREA_CURSOR_LAST); break;
+    case TK_ENTER:     submit_text(); return;
+  }
+  update_count();
 }
 
 // Screens with typed input or an open modal: a rebuild would throw away what's being edited.

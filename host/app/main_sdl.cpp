@@ -102,9 +102,17 @@ static void setPanelSize(int w, int h) {
   g_fb_dirty = true;
 }
 
+// Android: output pixels at the bottom covered by the system keyboard while it's up. The fullscreen
+// window doesn't shrink for it, so the panel does (like a rotation: the screen relayouts above it).
+static int g_ime_inset = 0;
+#ifdef __ANDROID__
+int meshsyd_ime_inset();   // android_glue.cpp, from the activity's visible frame
+#endif
+
 static void layoutPanel(SDL_Window* win, SDL_Renderer* ren) {
   int ow, oh, ww, wh;
   SDL_GetRendererOutputSize(ren, &ow, &oh);
+  if (g_ime_inset > 0 && g_ime_inset < oh * 3 / 4) oh -= g_ime_inset;   // keep at least a quarter
   SDL_GetWindowSize(win, &ww, &wh);
   g_px_per_pt = ww > 0 ? float(ow) / float(ww) : 1.0f;
   int pw = W, ph = H;
@@ -172,6 +180,17 @@ struct Script {
     if (c == "wait") { resume_at = now + uint32_t(num(1)); pos++; return true; }
     if (c == "shot") { if (w.size() > 1) saveShot(w[1].c_str()); pos++; return true; }
     if (c == "key") { user_btn.pending = w.size() > 1 && w[1] == "h" ? BUTTON_EVENT_LONG_PRESS : BUTTON_EVENT_CLICK; pos++; resume_at = now + 100; return true; }
+    if (c == "type") {  // device keyboard text: type hello world
+      std::string t;
+      for (size_t i = 1; i < w.size(); i++) t += (i > 1 ? " " : "") + w[i];
+      ui_task.textInput(t.c_str()); pos++; resume_at = now + 100; return true;
+    }
+    if (c == "tkey") {  // device keyboard editing key: tkey bksp|del|left|right|home|end|enter
+      static const char* names[] = { "", "bksp", "enter", "left", "right", "del", "home", "end" };
+      for (int k = 1; k < 8; k++) if (w.size() > 1 && w[1] == names[k]) ui_task.textKey(k);
+      pos++; resume_at = now + 100; return true;
+    }
+    if (c == "hwkb") { ui_task.setHardwareKeyboard(num(1) != 0); pos++; resume_at = now + 100; return true; }
     if (c == "tap") {   // press for 80 ms, release, settle 300 ms
       if (phase == 0) { g_mx = num(1); g_my = num(2); g_mouse_down = true; phase = 1; resume_at = now + 80; }
       else { g_mouse_down = false; phase = 0; pos++; resume_at = now + 300; }
@@ -219,6 +238,26 @@ static int fail(const std::string& msg) {
 }
 
 static int run(int argc, char** argv);
+
+// Text input follows the UI: on while a text field is open (Android: and typing goes through the
+// device keyboard, since starting it shows the IME). Tapping the field re-shows a dismissed IME.
+static void syncTextInput(SDL_Window* win, SDL_Renderer* ren) {
+  if (!win) return;   // headless
+  static bool on = false;
+  bool want = ui_task.textInputActive();
+#ifdef __ANDROID__
+  want = want && ui_task.deviceKeyboard();
+#endif
+  bool again = ui_task.takeKeyboardRequest();
+  if (want != on) { on = want; if (on) SDL_StartTextInput(); else SDL_StopTextInput(); }
+  else if (on && again) SDL_StartTextInput();
+#ifdef __ANDROID__
+  int ins = on ? meshsyd_ime_inset() : 0;
+  if (ins != g_ime_inset) { g_ime_inset = ins; layoutPanel(win, ren); ui_task.resize(W, H); g_fb_dirty = true; }
+#else
+  (void)ren;
+#endif
+}
 
 int main(int argc, char** argv) {
 #ifdef __ANDROID__
@@ -306,6 +345,11 @@ static int run(int argc, char** argv) {
   meshsyd_set_density(g_density ? g_density : 1);   // before begin(): picks the fonts
   ui_task.begin(&display, &sensors, &g_prefs, &g_iface, nullptr, 0, "host", __DATE__);
   ui_task.resize(W, H);
+#ifndef __ANDROID__
+  ui_task.setHardwareKeyboard(true);   // desktop: type on the computer's keyboard (Settings > Keyboard)
+#else
+  ui_task.setHardwareKeyboard(false);  // until a physical keyboard is used; the IME if Settings says Device
+#endif
   if (first_run) {   // no saved MeshSyd prefs yet: start in the computer's time zone (whole hours, like the UI)
     time_t now = time(nullptr); struct tm lt; localtime_r(&now, &lt);
     ui_task.prefs().tz_hours = int8_t(lt.tm_gmtoff / 3600);
@@ -335,11 +379,28 @@ static int run(int argc, char** argv) {
           if (e.type == SDL_MOUSEBUTTONUP && e.button.button == SDL_BUTTON_LEFT) g_mouse_down = false;
           break;
         }
-        case SDL_KEYDOWN:
-          if (e.key.keysym.sym == SDLK_ESCAPE) quit = true;
-          if (e.key.keysym.sym == SDLK_SPACE) user_btn.pending = BUTTON_EVENT_CLICK;
-          if (e.key.keysym.sym == SDLK_h || e.key.keysym.sym == SDLK_AC_BACK) user_btn.pending = BUTTON_EVENT_LONG_PRESS;
+        case SDL_TEXTINPUT:   // typed text from a physical keyboard or the system keyboard (IME)
+          if (ui_task.textInputActive()) ui_task.textInput(e.text.text);
           break;
+        case SDL_KEYDOWN: {
+          SDL_Keycode k = e.key.keysym.sym;
+#ifdef __ANDROID__
+          // letter keys arrive as key events only from a physical keyboard (the IME sends text)
+          if (k >= SDLK_a && k <= SDLK_z && !ui_task.deviceKeyboard()) ui_task.setHardwareKeyboard(true);
+#endif
+          if (ui_task.textInputActive()) {   // editing keys; text itself comes as SDL_TEXTINPUT
+            int tk = k == SDLK_BACKSPACE ? UITask::TK_BACKSPACE : k == SDLK_RETURN || k == SDLK_KP_ENTER ? UITask::TK_ENTER :
+                     k == SDLK_LEFT ? UITask::TK_LEFT : k == SDLK_RIGHT ? UITask::TK_RIGHT : k == SDLK_DELETE ? UITask::TK_DELETE :
+                     k == SDLK_HOME ? UITask::TK_HOME : k == SDLK_END ? UITask::TK_END : 0;
+            if (tk) ui_task.textKey(tk);
+            if (k == SDLK_AC_BACK) user_btn.pending = BUTTON_EVENT_LONG_PRESS;
+            break;
+          }
+          if (k == SDLK_ESCAPE) quit = true;
+          if (k == SDLK_SPACE) user_btn.pending = BUTTON_EVENT_CLICK;
+          if (k == SDLK_h || k == SDLK_AC_BACK) user_btn.pending = BUTTON_EVENT_LONG_PRESS;
+          break;
+        }
       }
     }
     the_mesh.loop();
@@ -352,6 +413,7 @@ static int run(int argc, char** argv) {
       quit = true;
     }
     ui_task.loop();
+    syncTextInput(win, ren);
     if (getenv("MESHSYD_TRACE_TOUCH")) {   // which object LVGL thinks is pressed
       static lv_obj_t* last = nullptr; static bool was = false;
       lv_indev_t* id = lv_indev_get_next(nullptr);

@@ -13,6 +13,8 @@ import android.bluetooth.le.ScanResult;
 import android.bluetooth.le.ScanSettings;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Rect;
+import android.view.View;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.Build;
@@ -48,12 +50,26 @@ public class MeshSydActivity extends SDLActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);   // loads libSDL2.so / libmain.so
         NodeLink.nativeInit();
+        watchImeInset();
         prefs = getSharedPreferences("meshsyd", MODE_PRIVATE);
         Intent in = getIntent();
         String given = in != null ? in.getStringExtra("target") : null;
         if (given != null && !given.isEmpty()) { useTcp(given); return; }
         if (UsbLink.hasDevice(this)) { decided = true; UsbLink.start(this); return; }
         if (needBtPermissions()) requestBtPermissions(); else showChooser();
+    }
+
+    /** The fullscreen window doesn't resize for the system keyboard: report how much of it the keyboard
+     *  covers (visible frame vs. the whole window), and the native UI shrinks above it. */
+    private void watchImeInset() {
+        final View root = getWindow().getDecorView();
+        root.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
+            Rect r = new Rect();
+            root.getWindowVisibleDisplayFrame(r);
+            int covered = root.getHeight() - r.bottom;
+            // nav bar / cutouts are a few dozen px; the keyboard is much more
+            NodeLink.nativeSetImeInset(covered > root.getHeight() / 6 ? covered : 0);
+        });
     }
 
     @Override protected String[] getLibraries() { return new String[] { "c++_shared", "SDL2", "main" }; }

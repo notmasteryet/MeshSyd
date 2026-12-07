@@ -5,6 +5,7 @@
 #include <jni.h>
 #include <SDL.h>
 #include <condition_variable>
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <deque>
@@ -85,6 +86,10 @@ extern "C" JNIEXPORT void JNICALL Java_com_meshsyd_app_NodeLink_nativeOnData(JNI
   g_link.push((const uint8_t*)p, size_t(n));
   env->ReleaseByteArrayElements(a, p, JNI_ABORT);
 }
+// Height (px) of the window hidden by the system keyboard, from the activity's layout listener.
+static std::atomic<int> g_ime_inset{0};
+int meshsyd_ime_inset() { return g_ime_inset.load(); }
+extern "C" JNIEXPORT void JNICALL Java_com_meshsyd_app_NodeLink_nativeSetImeInset(JNIEnv*, jclass, jint px) { g_ime_inset = px; }
 extern "C" JNIEXPORT void JNICALL Java_com_meshsyd_app_NodeLink_nativeSetTcpTarget(JNIEnv* env, jclass, jstring t) {
   const char* c = env->GetStringUTFChars(t, nullptr);
   g_link.setTcp(c);

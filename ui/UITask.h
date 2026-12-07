@@ -72,6 +72,7 @@ struct CydPrefs {
   uint8_t  screen_off_idx = 1;   // 15s, 30s, 1m, 5m, never
   int8_t   tz_hours = 0;         // UTC offset
   uint8_t  msg_led = 1;          // blink the RGB LED for unread messages
+  uint8_t  kb_mode = 0;          // desktop/Android: 0 auto (device keyboard once one is seen), 1 on-screen, 2 device
 };
 
 class UITask : public AbstractUITask {
@@ -213,6 +214,18 @@ public:
   CydScreen screen() const { return _screen; }
   void goBack();            // pocket view: encoder long-press
   void resize(int w, int h); // touch view on desktop/Android: window resized or device rotated
+
+  // Device keyboard (desktop/Android). The host feeds typed text and editing keys while a text field is
+  // open, and shows/hides the system keyboard (IME) as textInputActive() / deviceKeyboard() say.
+  enum TextKey { TK_BACKSPACE = 1, TK_ENTER, TK_LEFT, TK_RIGHT, TK_DELETE, TK_HOME, TK_END };
+  bool textInputActive() const;            // a text field is open
+  bool deviceKeyboard() const;             // typing goes through the device keyboard (no on-screen one)
+  void textInput(const char* utf8);
+  void textKey(int key);
+  void setHardwareKeyboard(bool present);  // a physical keyboard exists (desktop) or was just used (Android)
+  bool takeKeyboardRequest();              // the text field was tapped: show the system keyboard again
+  void applyKeyboardMode();                // after prefs().kb_mode changes
+  void rebuildKeepText();
 
   // MeshEventListener
   void onMessageRecv(mesh::Packet *pkt, const ContactInfo &from, uint8_t txt_type, uint32_t sender_timestamp, const char* text) override;

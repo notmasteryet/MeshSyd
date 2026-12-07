@@ -93,6 +93,7 @@ void UITask::loadPrefs() {
   }
   if (_prefs.brightness < 10) _prefs.brightness = 10;
   if (_prefs.screen_off_idx > 4) _prefs.screen_off_idx = 1;
+  if (_prefs.kb_mode > 2) _prefs.kb_mode = 0;
 }
 
 void UITask::savePrefs() {
