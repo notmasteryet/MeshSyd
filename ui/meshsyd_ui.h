@@ -36,6 +36,12 @@ extern UITask* g_ui;
   #define DPS(v) (v)
 #endif
 
+// Screen size in layout pixels (CYD pixels: DP() turns them into real ones on desktop/Android). Both
+// views lay out from these instead of a fixed panel size: CYD 240x320, pocket 320x172, host any size.
+static inline lv_coord_t SW() { return lv_disp_get_hor_res(nullptr) / DP(1); }
+static inline lv_coord_t SH() { return lv_disp_get_ver_res(nullptr) / DP(1); }
+static inline bool landscape() { return SW() > SH(); }
+
 LV_FONT_DECLARE(inter_10)
 LV_FONT_DECLARE(inter_12)
 LV_FONT_DECLARE(inter_12b)

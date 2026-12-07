@@ -15,10 +15,6 @@ static void close_modal() { if (g_modal) { lv_obj_del(g_modal); g_modal = nullpt
 
 // ---- responsive layout: the screen is whatever size the display is (CYD 240x320; desktop/Android any
 // size and orientation, see UITask::resize). Layout is relative; these give the few derived sizes.
-// SW()/SH() are in CYD pixels like every size in this file (DP() turns them into real pixels).
-static inline lv_coord_t SW() { return lv_disp_get_hor_res(nullptr) / DP(1); }
-static inline lv_coord_t SH() { return lv_disp_get_ver_res(nullptr) / DP(1); }
-static inline bool landscape() { return SW() > SH(); }
 static lv_coord_t g_conv_w = 0;   // width the conversation is laid out in (0 = the screen)
 // widest a message bubble's text may get: 172 px on the 240-wide CYD, ~72% of the width, capped for big screens
 static inline lv_coord_t bubble_text_w() { return LV_MIN((g_conv_w ? g_conv_w : SW()) * 172 / 240, 420); }
