@@ -117,6 +117,8 @@ static void wheel_press();
 static void wheel_hold();
 static void clear_chat_modal(int conv);
 static void flood_advert_modal();
+static void route_modal(const char* text);
+static uint8_t g_route = CYD_ROUTE_AUTO;   // route for the next typed message (set by route_modal)
 
 // Holding the knob runs the focused item's other action, if it has one: delete a message, clear a chat,
 // message a contact, flood an advert. (Back is the BOOT button.)
@@ -445,8 +447,12 @@ static void wheel_press() {
   update_count();
 }
 
-// Typing wheel: holding the knob deletes the last character (the delete cell stays on the wheel too).
+// Typing wheel: holding the knob deletes the last character (the delete cell stays on the wheel too);
+// on OK in a DM it asks for the route instead (like holding Send in the MeshCore app).
 static void wheel_hold() {
+  int tok, arg;
+  wheel_item(g_wsel, &tok, &arg);
+  if (tok == 3 && g_typing && g_ui->screen() == CydScreen::Compose && g_ui->openConvIsDm()) { route_modal(nullptr); return; }
   lv_textarea_del_char(g_ta);
   update_count();
 }
@@ -479,7 +485,7 @@ static void submit_text() {
   if (!n && mode != 3 && mode != 5 && mode != 7) return;   // empty password (guest), route (direct), key (new) are fine
   g_ta = nullptr; g_count = nullptr; g_wheel = false;
   switch (mode) {
-    case 1: g_typing = false; g_ui->sendCompose(buf); break;
+    case 1: { g_typing = false; uint8_t r = g_route; g_route = CYD_ROUTE_AUTO; g_ui->sendCompose(buf, r); break; }
     case 2: g_ui->setNodeName(buf); g_ui->show(CydScreen::Settings); break;
     case 3: g_ui->submitLogin(buf); break;
     case 4: g_ui->sendCli(buf); break;
@@ -849,8 +855,11 @@ void UITask::buildCompose() {
   lv_obj_t* first = btn(grid, I_CHAT "  Type\xE2\x80\xA6", w, 29, C_ACCENT, C_ACC_INK,
                         [](lv_event_t* e) { g_typing = true; g_ui->show(CydScreen::Compose); });
   for (auto q : QUICK)
-    btn(grid, q, w, 29, C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->sendCompose((const char*)lv_event_get_user_data(e)); },
-        (void*)q, &F12);
+  {
+    lv_obj_t* qb = btn(grid, q, w, 29, C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->sendCompose((const char*)lv_event_get_user_data(e)); },
+                       (void*)q, &F12);
+    if (openConvIsDm()) on_hold(qb, [](lv_event_t* e) { route_modal((const char*)lv_event_get_user_data(e)); }, (void*)q);
+  }
   lv_group_focus_obj(first);
 }
 
@@ -1387,6 +1396,26 @@ static void clear_chat_modal(int k) {
   }, (void*)(intptr_t)k);
 }
 
+// Hold OK on the typing wheel / a quick reply, in a DM: the route for this one message.
+// text: the quick reply, or nullptr = what's typed.
+static const char* g_route_text = nullptr;
+static void route_modal(const char* text) {
+  g_route_text = text;
+  lv_obj_t* card = modal_card("Send via", 250);
+  lv_obj_t* nl = small(card, "Auto: known path, flood on the last retry. Direct: nearby only.", C_TXT2);
+  lv_label_set_long_mode(nl, LV_LABEL_LONG_WRAP);
+  lv_obj_set_width(nl, lv_pct(100));
+  lv_obj_t* r = row(card, 32, 5);
+  static const char* const names[] = { "Auto", "Direct", "Flood" };
+  for (int i = 0; i < 3; i++)
+    btn(r, names[i], 72, 30, i ? C_CARD2 : C_ACCENT, i ? C_TXT : C_ACC_INK, [](lv_event_t* e) {
+      uint8_t route = (uint8_t)(intptr_t)lv_event_get_user_data(e);
+      close_modal();
+      if (g_route_text) g_ui->sendCompose(g_route_text, route);
+      else { g_route = route; submit_text(); }
+    }, (void*)(intptr_t)i);
+}
+
 // Home: hold Send advert = the whole mesh (flood), after asking.
 static void flood_advert_modal() {
   lv_obj_t* card = modal_card("Advert to the whole mesh?", 250);
@@ -1578,6 +1607,7 @@ static CydScreen back_of(CydScreen s, int open_conv) {
 // BOOT click: close a dialog, leave scroll/edit mode, leave the typing wheel, or go one screen back;
 // on Home, turn the screen off.
 void UITask::goBack() {
+  if (g_modal && wheel_active()) { close_modal(); return; }   // route menu over the typing wheel: keep the text
   if (g_modal) { g_time_lbl = nullptr; close_modal(); show(_screen); return; }
   if (lv_group_get_editing(g_grp)) { lv_group_set_editing(g_grp, false); return; }
   g_wheel = false; g_ta = nullptr;

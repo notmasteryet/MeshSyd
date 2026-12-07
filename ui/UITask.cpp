@@ -23,6 +23,9 @@ static inline bool split_view() { return landscape() && SW() >= 560; }
 // on-screen keyboard height: 176 px in portrait (CYD), half the height in landscape
 static inline lv_coord_t kb_height() { return landscape() ? LV_MIN(176, SH() / 2) : 176; }
 static void share_me_modal();
+static void route_modal();
+static void advert_modal();
+static uint8_t g_route = CYD_ROUTE_AUTO;   // route for the next typed message (set by route_modal)
 static void delete_msg_modal(int slot);
 static void clear_chat_modal();
 static lv_obj_t* confirm_modal(const char* title, const char* note, const char* action, lv_event_cb_t cb, void* ud,
@@ -478,7 +481,9 @@ void UITask::buildHome() {
   lv_obj_set_style_radius(adv, DPS(10), 0);
   lv_obj_set_flex_align(adv, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   pressable(adv, 0x8AD8FF);
-  lv_obj_add_event_cb(adv, [](lv_event_t* e) { g_ui->sendAdvert(); }, LV_EVENT_CLICKED, nullptr);
+  // tap: nearby (zero hop); hold: choose zero hop / flood, like the MeshCore app's advert menu
+  lv_obj_add_event_cb(adv, [](lv_event_t* e) { g_ui->sendAdvert(); }, LV_EVENT_SHORT_CLICKED, nullptr);
+  lv_obj_add_event_cb(adv, [](lv_event_t* e) { advert_modal(); }, LV_EVENT_LONG_PRESSED, nullptr);
   label(adv, I_TOWER, &icons_14, C_ACC_INK);
   label(adv, "Send advert", &F12B, C_ACC_INK);
 
@@ -802,7 +807,7 @@ static void submit_text() {
   if (!n && mode != 3 && mode != 5 && mode != 7) return;   // empty key = generate one   // empty password (guest) / empty route (direct) are allowed
   g_ta = nullptr; g_count = nullptr;
   switch (mode) {
-    case 1: g_ui->sendCompose(buf); break;
+    case 1: { uint8_t r = g_route; g_route = CYD_ROUTE_AUTO; g_ui->sendCompose(buf, r); break; }
     case 2: g_ui->setNodeName(buf); g_ui->show(CydScreen::Settings); break;
     case 3: g_ui->submitLogin(buf); break;
     case 4: g_ui->sendCli(buf); break;
@@ -914,9 +919,10 @@ void UITask::buildCompose() {
   lv_obj_set_style_pad_bottom(in, DPS(6), 0);
   lv_obj_set_flex_align(in, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   g_ta = make_textarea(in, lv_pct(100), "", 140);
-  lv_obj_t* send = icon_btn(in, I_SEND, 42, lv_pct(100), C_ACCENT, C_ACC_INK,
-                            [](lv_event_t* e) { submit_text(); }, nullptr, 10);
-  (void)send;
+  // tap: send (auto route); hold, in a DM: choose the route for this message
+  lv_obj_t* send = icon_btn(in, I_SEND, 42, lv_pct(100), C_ACCENT, C_ACC_INK, nullptr, nullptr, 10);
+  lv_obj_add_event_cb(send, [](lv_event_t* e) { submit_text(); }, LV_EVENT_SHORT_CLICKED, nullptr);
+  lv_obj_add_event_cb(send, [](lv_event_t* e) { if (g_ui->openConvIsDm()) route_modal(); }, LV_EVENT_LONG_PRESSED, nullptr);
   make_keyboard(root);
 }
 
@@ -1602,6 +1608,54 @@ void UITask::openLink(const char* url) {
       g_ui->joinChannelFromText(text);   // same as accepting an invite
     }, nullptr, false);
   }
+}
+
+// Dimmed overlay + card: title, note, one full-width button per choice (the first one accented).
+// The choice's index goes to cb as user data. Tapping outside cancels.
+static void choice_modal(const char* title, const char* note, const char* const* names, int n, lv_event_cb_t cb) {
+  close_modal();
+  g_modal = box(lv_layer_top(), lv_pct(100), lv_pct(100), 0x000000, 0);
+  lv_obj_set_style_bg_opa(g_modal, LV_OPA_70, 0);
+  lv_obj_add_flag(g_modal, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(g_modal, [](lv_event_t* e) { if (lv_event_get_target(e) == g_modal) close_modal(); }, LV_EVENT_CLICKED, nullptr);
+  lv_obj_t* card = col(g_modal, 210, LV_SIZE_CONTENT, 8);
+  lv_obj_center(card);
+  lv_obj_set_style_bg_color(card, lv_color_hex(C_CARD), 0);
+  lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(card, DPS(12), 0);
+  lv_obj_set_style_pad_all(card, DPS(12), 0);
+  label(card, title, &F16B, C_TXT);
+  lv_obj_t* h = label(card, note, &F10, C_TXT2);
+  lv_obj_set_style_text_font(h, &inter_10, 0);
+  lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
+  lv_obj_set_width(h, lv_pct(100));
+  for (int i = 0; i < n; i++) {
+    lv_obj_t* b = row(card, 38, 6);
+    lv_obj_set_style_bg_color(b, lv_color_hex(i ? C_CARD2 : C_ACCENT), 0);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(b, DPS(10), 0);
+    lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    pressable(b, i ? C_KEY : 0x8AD8FF);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
+    label(b, names[i], &F12B, i ? C_TXT : C_ACC_INK);
+  }
+}
+
+// Hold Send in a DM: the route for this one message.
+static void route_modal() {
+  static const char* const names[] = { "Auto (path, else flood)", "Direct (nearby only)", "Flood (whole mesh)" };
+  choice_modal("Send via", "Auto uses the known path and floods on the last retry.", names, 3, [](lv_event_t* e) {
+    close_modal();
+    g_route = (uint8_t)(intptr_t)lv_event_get_user_data(e);
+    submit_text();
+  });
+}
+
+// Hold Send advert.
+static void advert_modal() {
+  static const char* const names[] = { "Zero hop (nearby)", "Flood (whole mesh)" };
+  choice_modal("Send advert", "Zero hop reaches nodes in radio range; flood goes through every repeater.", names, 2,
+               [](lv_event_t* e) { close_modal(); g_ui->sendAdvert((bool)(intptr_t)lv_event_get_user_data(e)); });
 }
 
 static void share_me_modal() {

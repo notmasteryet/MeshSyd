@@ -37,6 +37,7 @@ def contact_frame(code, c):
 
 def handle(cmd, out, later):
     c = cmd[0]
+    if os.environ.get('FAKE_NODE_LOG'): print(f'cmd {c} len {len(cmd)} path_len {cmd[34] if c == 9 and len(cmd) > 34 else "-"}', file=sys.stderr, flush=True)
     if c == 22:   # DEVICE_QUERY
         out(bytes([13, 8, 100, 8]) + struct.pack("<I", 0) + s("3 Dec 2026", 12) + s("Fake node", 40) + s("v1.18.0", 20) + bytes(2))
     elif c == 1:  # APP_START

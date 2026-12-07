@@ -490,9 +490,13 @@ bool UITask::retrySend(CydRetry& r) {
   ContactInfo* ci = the_mesh.lookupContactByPubKey(r.pub, 6);
   if (!m || !ci || r.attempt >= 4) return false;
   bool last = r.attempt + 1 == r.total;
-  if (last && r.total > RETRY_FLOOD_TRIES && ci->out_path_len != OUT_PATH_UNKNOWN) the_mesh.uiResetPath(ci->id.pub_key);
+  if (r.route == CYD_ROUTE_AUTO && last && r.total > RETRY_FLOOD_TRIES && ci->out_path_len != OUT_PATH_UNKNOWN)
+    the_mesh.uiResetPath(ci->id.pub_key);
+  ContactInfo to = *ci;   // a one-message route goes in a copy; the stored path stays
+  if (r.route == CYD_ROUTE_DIRECT) to.out_path_len = 0;
+  else if (r.route == CYD_ROUTE_FLOOD) to.out_path_len = OUT_PATH_UNKNOWN;
   uint32_t ack = 0, timeout = 0;
-  int rc = the_mesh.sendMessage(*ci, r.send_ts, r.attempt, m->text, ack, timeout);
+  int rc = the_mesh.sendMessage(to, r.send_ts, r.attempt, m->text, ack, timeout);
   if (rc == MSG_SEND_FAILED) return false;
   r.acks[r.attempt] = ack;
   r.attempt++;
@@ -524,8 +528,8 @@ void UITask::retryTick(unsigned long now) {
 }
 
 // ---- actions ----
-void UITask::sendAdvert() {
-  toast(the_mesh.uiAdvert(false) ? "Advert sent" : "Advert failed");
+void UITask::sendAdvert(bool flood) {
+  toast(the_mesh.uiAdvert(flood) ? (flood ? "Advert sent to the whole mesh" : "Advert sent to nearby nodes") : "Advert failed");
 }
 
 void UITask::openConversation(int k) {
@@ -967,7 +971,7 @@ void UITask::onTraceRecv(mesh::Packet* pkt, uint32_t tag, uint32_t auth_code, ui
   _dirty = true;
 }
 
-void UITask::sendCompose(const char* text) {
+void UITask::sendCompose(const char* text, uint8_t route) {
   if (_open_conv < 0 || !text || !text[0]) return;
   CydConv& c = _convs[_open_conv];
   uint32_t ts = rtc_clock.getCurrentTimeUnique();
@@ -994,7 +998,12 @@ void UITask::sendCompose(const char* text) {
     slot->tag = tag;
     memcpy(slot->pub, ci->id.pub_key, 6);
     slot->send_ts = ts;
-    slot->total = ci->out_path_len == OUT_PATH_UNKNOWN ? RETRY_FLOOD_TRIES : RETRY_DIRECT_TRIES + 1;
+    slot->route = route;
+    slot->total = route == CYD_ROUTE_DIRECT ? RETRY_DIRECT_TRIES
+                : route == CYD_ROUTE_FLOOD || ci->out_path_len == OUT_PATH_UNKNOWN ? RETRY_FLOOD_TRIES
+                : RETRY_DIRECT_TRIES + 1;
+    if (route == CYD_ROUTE_DIRECT) toast("Sending direct (nearby only)");
+    else if (route == CYD_ROUTE_FLOOD) toast("Sending by flood");
     if (!retrySend(*slot)) {
       slot->tag = 0;
       CydMsg* m = msgByTag(tag); if (m) m->status = 3;

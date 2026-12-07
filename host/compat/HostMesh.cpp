@@ -338,8 +338,22 @@ void MyMesh::savePrefs() {
 
 void MyMesh::setClock(uint32_t epoch) { _c.setTime(epoch, nullptr); }
 
+// The node routes a DM by the path it has stored for the contact. When the UI asks for another route for
+// one message (to.out_path_len differs: zero-hop direct or flood), set it for this send and put the old
+// path back. Pushes received meanwhile (e.g. a path learned from the ACK) are queued and applied after.
+bool MyMesh::applyPath(const ContactInfo& want) {
+  if (want.out_path_len == OUT_PATH_UNKNOWN) return uiResetPath(want.id.pub_key);
+  return uiSetPath(want.id.pub_key, want.out_path, want.out_path_len & 63, (want.out_path_len >> 6) + 1);
+}
+
 int MyMesh::sendMessage(const ContactInfo& to, uint32_t ts, uint8_t attempt, const char* text, uint32_t& expected_ack, uint32_t& est_timeout) {
-  return waitSent([&](Client::Cb<SentInfo> cb) { _c.sendText(to.id.pub_key, ts, attempt, text, cb); }, &expected_ack, est_timeout);
+  ContactInfo* cur = lookupContactByPubKey(to.id.pub_key, PUB_KEY_SIZE);
+  bool swap = cur && cur != &to && cur->out_path_len != to.out_path_len;
+  ContactInfo saved;
+  if (swap) { saved = *cur; if (!applyPath(to)) return MSG_SEND_FAILED; }
+  int rc = waitSent([&](Client::Cb<SentInfo> cb) { _c.sendText(to.id.pub_key, ts, attempt, text, cb); }, &expected_ack, est_timeout);
+  if (swap) applyPath(saved);
+  return rc;
 }
 
 bool MyMesh::sendGroupMessage(uint32_t ts, mesh::GroupChannel& ch, const char*, const char* text, int len) {

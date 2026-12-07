@@ -94,6 +94,7 @@ public:
   int  sendMessage(const ContactInfo& to, uint32_t ts, uint8_t attempt, const char* text, uint32_t& expected_ack, uint32_t& est_timeout);
   bool sendGroupMessage(uint32_t ts, mesh::GroupChannel& ch, const char* sender, const char* text, int len);
   bool uiResetPath(const uint8_t* pub_key);
+  bool applyPath(const ContactInfo& want);   // the contact's stored path := want's (sendMessage's one-off routes)
   int  uiAddChannel(const char* name, const uint8_t* secret16);
   bool uiRemoveChannel(int idx);
   int  uiAddContact(const char* name, const uint8_t* pub_key, uint8_t type);

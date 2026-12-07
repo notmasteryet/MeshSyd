@@ -43,6 +43,13 @@ struct CydMsg {
 #define RETRY_DIRECT_TRIES 3     // with a known route: 3 direct tries, then 1 flood (route reset)
 #define RETRY_FLOOD_TRIES  3     // without a route: 3 flood tries
 #define RETRY_LINGER_MS   60000  // keep listening for a late ACK after giving up
+// How a DM is routed (the MeshCore app's choices). Auto: the known path, else flood; the last retry
+// resets the path and floods. Direct: zero hop (only a node in radio range gets it). Flood: through
+// every repeater (the ACK teaches the node a fresh path). Direct and Flood apply to that one message:
+// the stored path is not changed.
+#define CYD_ROUTE_AUTO   0
+#define CYD_ROUTE_DIRECT 1
+#define CYD_ROUTE_FLOOD  2
 struct CydRetry {
   uint32_t tag;          // CydMsg.tag of the message (0 = slot free)
   uint8_t  pub[6];
@@ -50,6 +57,7 @@ struct CydRetry {
   uint8_t  attempt;      // attempts sent so far
   uint8_t  total;        // planned attempts
   bool     done;         // gave up; only waiting for a late ACK
+  uint8_t  route;        // CYD_ROUTE_*
   uint32_t acks[4];
   unsigned long deadline;
 };
@@ -198,8 +206,9 @@ public:
   void show(CydScreen s);
   void openConversation(int conv);
   void openContact(int contact_idx);
-  void sendCompose(const char* text);
-  void sendAdvert();
+  void sendCompose(const char* text, uint8_t route = CYD_ROUTE_AUTO);
+  void sendAdvert(bool flood = false);   // zero hop (nearby) or flood (whole mesh)
+  bool openConvIsDm() const { return _open_conv >= 0 && !_convs[_open_conv].is_channel; }
   void setContactFilter(int f) { _contact_filter = f; show(CydScreen::Contacts); }
   void toast(const char* text);
   void onTouchActivity();
