@@ -335,6 +335,7 @@ static int run(int argc, char** argv) {
 #ifdef __ANDROID__
   SDL_SetHint(SDL_HINT_ORIENTATIONS, "Portrait PortraitUpsideDown LandscapeLeft LandscapeRight");
   SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");   // Back = Home screen, not "close the app"
+  SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");     // no keep-screen-on: the system's sleep timeout applies
   const Uint32 win_flags = SDL_WINDOW_FULLSCREEN;
   {   // logical pixels: ~1 per 2 physical on a 800-px-tall tablet, 3 on a 1080-px phone (until real density scaling)
     SDL_DisplayMode dm;
@@ -426,7 +427,9 @@ static int run(int argc, char** argv) {
             break;
           }
           if (k == SDLK_ESCAPE) quit = true;
-          if (k == SDLK_SPACE) user_btn.pending = BUTTON_EVENT_CLICK;
+#ifndef __ANDROID__
+          if (k == SDLK_SPACE) user_btn.pending = BUTTON_EVENT_CLICK;   // the CYD's BOOT button: screen on/off
+#endif
           if (k == SDLK_h || k == SDLK_AC_BACK) user_btn.pending = BUTTON_EVENT_LONG_PRESS;
           break;
         }

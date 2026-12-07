@@ -1938,11 +1938,13 @@ void UITask::buildSettings() {
   lv_obj_add_event_cb(sl, [](lv_event_t* e) { g_ui->prefsChanged(); }, LV_EVENT_RELEASED, nullptr);
 
   lv_obj_t* g3 = group_box(body);
+#ifndef __ANDROID__   // Android: the system's screen timeout applies
   settings_row(g3, I_LOCK, 0xB392F0, "Screen off", SCREEN_OFF_TXT[_prefs.screen_off_idx], false, [](lv_event_t* e) {
     g_ui->prefs().screen_off_idx = (g_ui->prefs().screen_off_idx + 1) % 5;
     g_ui->prefsChanged();
     g_ui->show(CydScreen::Settings);
   }, false);
+#endif
   char tz[12]; snprintf(tz, sizeof(tz), _prefs.tz_hours == 0 ? "UTC" : "UTC%+d", _prefs.tz_hours);
   char clk[12]; fmt_hm(clock_valid() ? now_epoch() : 0, clk, sizeof(clk));
   settings_row(g3, I_CLOCK, C_GREEN, "Clock", clk, false, [](lv_event_t* e) { time_modal(); });

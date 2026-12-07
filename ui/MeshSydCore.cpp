@@ -139,7 +139,13 @@ void UITask::applyBrightness() {
   if (_screen_on) display.gfx()->setBrightness(_prefs.brightness);
 }
 
-unsigned long UITask::screenOffMillis() const { return SCREEN_OFF_MS[_prefs.screen_off_idx]; }
+unsigned long UITask::screenOffMillis() const {
+#ifdef __ANDROID__
+  return 0;   // the phone/tablet sleeps by its own settings; the app doesn't go dark by itself
+#else
+  return SCREEN_OFF_MS[_prefs.screen_off_idx];
+#endif
+}
 
 // ---- power saving while dark ----
 // The radio, mesh and BLE keep running; only the UI goes quiet. With the screen off the CPU drops to
