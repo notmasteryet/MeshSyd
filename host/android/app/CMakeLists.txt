@@ -23,7 +23,7 @@ target_compile_definitions(lvgl_meshsyd PUBLIC LV_CONF_INCLUDE_SIMPLE)
 target_include_directories(lvgl_meshsyd PUBLIC ${COMPAT} ${UI} ${lvgl_SOURCE_DIR})
 target_compile_options(lvgl_meshsyd PRIVATE -w)
 
-file(GLOB FONTS ${UI}/fonts/*.c)
+file(GLOB FONTS ${UI}/fonts/*.c ${UI}/fonts/hd/*.c ${UI}/fonts/hd/*.cpp)   # hd: 2x/3x fonts + density
 # SDLActivity loads the last library in getLibraries(): "main"
 add_library(main SHARED
     ${HOST}/app/main_sdl.cpp
@@ -37,6 +37,6 @@ add_library(main SHARED
     ${UI}/UITask.cpp
     ${FONTS})
 target_include_directories(main BEFORE PRIVATE ${COMPAT} ${UI} ${HOST}/companion ${HOST}/platform/posix)
-target_compile_definitions(main PRIVATE MESHSYD_HOST CYD_LVGL MESHSYD_MAX_W=4096 PIN_LED_R=4 PIN_LED_G=17 PIN_LED_B=16)
+target_compile_definitions(main PRIVATE MESHSYD_HOST CYD_LVGL MESHSYD_DPI MESHSYD_MAX_W=4096 PIN_LED_R=4 PIN_LED_G=17 PIN_LED_B=16)
 target_compile_options(main PRIVATE -Wno-unused-parameter)
 target_link_libraries(main SDL2 lvgl_meshsyd log android)

@@ -42,7 +42,8 @@ if(MESHSYD_DESKTOP AND SDL2_FOUND AND UNIX)
   target_include_directories(lvgl_meshsyd PUBLIC ${MESHSYD_COMPAT} ${MESHSYD_UI} ${lvgl_SOURCE_DIR})
   target_compile_options(lvgl_meshsyd PRIVATE -w)
 
-  file(GLOB MESHSYD_FONTS ${MESHSYD_UI}/fonts/*.c)
+  # CYD fonts + 2x/3x fonts and the density module (ui/fonts/hd: desktop/Android only)
+  file(GLOB MESHSYD_FONTS ${MESHSYD_UI}/fonts/*.c ${MESHSYD_UI}/fonts/hd/*.c ${MESHSYD_UI}/fonts/hd/*.cpp)
   add_executable(meshsyd-desktop
     app/main_sdl.cpp
     compat/HostMesh.cpp
@@ -51,7 +52,7 @@ if(MESHSYD_DESKTOP AND SDL2_FOUND AND UNIX)
     ${MESHSYD_FONTS})
   # compat/ first: host versions of Arduino.h, MeshCore.h, MyMesh.h, target.h ...
   target_include_directories(meshsyd-desktop BEFORE PRIVATE ${MESHSYD_COMPAT} ${MESHSYD_UI} platform/posix)
-  target_compile_definitions(meshsyd-desktop PRIVATE MESHSYD_HOST CYD_LVGL MESHSYD_MAX_W=4096 PIN_LED_R=4 PIN_LED_G=17 PIN_LED_B=16)
+  target_compile_definitions(meshsyd-desktop PRIVATE MESHSYD_HOST CYD_LVGL MESHSYD_DPI MESHSYD_MAX_W=4096 PIN_LED_R=4 PIN_LED_G=17 PIN_LED_B=16)
   set_source_files_properties(${MESHSYD_UI}/MeshSydCore.cpp ${MESHSYD_UI}/UITask.cpp PROPERTIES COMPILE_OPTIONS "-Wno-unused-parameter;-Wno-missing-field-initializers;-Wno-sign-compare")
   target_compile_options(meshsyd-desktop PRIVATE -Wno-unused-parameter)
   target_link_libraries(meshsyd-desktop meshsyd_posix lvgl_meshsyd SDL2::SDL2)

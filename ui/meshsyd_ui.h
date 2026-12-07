@@ -14,6 +14,28 @@
 extern MyMesh the_mesh;
 extern UITask* g_ui;
 
+// ---- density (desktop/Android): sizes in this code are CYD pixels; DP() scales them to the screen ----
+// DPS() leaves LVGL's special values (percent, LV_SIZE_CONTENT, LV_RADIUS_CIRCLE) alone. Firmware: no-ops.
+#ifdef MESHSYD_DPI
+  extern int g_dp;   // 1, 2 or 3 (ui/fonts/hd/meshsyd_density.cpp)
+  void meshsyd_set_density(int d);
+  static inline lv_coord_t DP(lv_coord_t v) { return v * g_dp; }
+  static inline lv_coord_t DPS(lv_coord_t v) { return (LV_COORD_IS_SPEC(v) || v == LV_RADIUS_CIRCLE) ? v : v * g_dp; }
+  // the font names below resolve to the fonts generated for g_dp
+  #define inter_10  (*msf_inter_10)
+  #define inter_12  (*msf_inter_12)
+  #define inter_12b (*msf_inter_12b)
+  #define inter_14  (*msf_inter_14)
+  #define inter_16b (*msf_inter_16b)
+  #define inter_17b (*msf_inter_17b)
+  #define inter_46b (*msf_inter_46b)
+  #define icons_14  (*msf_icons_14)
+  #define icons_18  (*msf_icons_18)
+#else
+  #define DP(v)  (v)
+  #define DPS(v) (v)
+#endif
+
 LV_FONT_DECLARE(inter_10)
 LV_FONT_DECLARE(inter_12)
 LV_FONT_DECLARE(inter_12b)
@@ -100,12 +122,12 @@ void close_modal_ext();   // each view: close its modal, if any
 static inline lv_obj_t* box(lv_obj_t* p, lv_coord_t w, lv_coord_t h, uint32_t bg = 0, lv_coord_t radius = 0, bool opaque = true) {
   lv_obj_t* o = lv_obj_create(p);
   lv_obj_remove_style_all(o);
-  lv_obj_set_size(o, w, h);
+  lv_obj_set_size(o, DPS(w), DPS(h));
   if (opaque) {
     lv_obj_set_style_bg_color(o, lv_color_hex(bg), 0);
     lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
   }
-  lv_obj_set_style_radius(o, radius, 0);
+  lv_obj_set_style_radius(o, DPS(radius), 0);
   lv_obj_clear_flag(o, LV_OBJ_FLAG_SCROLLABLE);
   return o;
 }
@@ -114,14 +136,14 @@ static inline lv_obj_t* row(lv_obj_t* p, lv_coord_t h, lv_coord_t gap = 6) {
   lv_obj_t* o = box(p, lv_pct(100), h, 0, 0, false);
   lv_obj_set_flex_flow(o, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(o, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_column(o, gap, 0);
+  lv_obj_set_style_pad_column(o, DP(gap), 0);
   return o;
 }
 
 static inline lv_obj_t* col(lv_obj_t* p, lv_coord_t w, lv_coord_t h, lv_coord_t gap = 0) {
   lv_obj_t* o = box(p, w, h, 0, 0, false);
   lv_obj_set_flex_flow(o, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_style_pad_row(o, gap, 0);
+  lv_obj_set_style_pad_row(o, DP(gap), 0);
   return o;
 }
 
@@ -141,11 +163,11 @@ static inline lv_obj_t* spacer(lv_obj_t* p) {
 }
 
 static inline void style_scrollbar(lv_obj_t* o) {
-  lv_obj_set_style_width(o, 3, LV_PART_SCROLLBAR);
+  lv_obj_set_style_width(o, DP(3), LV_PART_SCROLLBAR);
   lv_obj_set_style_bg_color(o, lv_color_hex(C_KEY), LV_PART_SCROLLBAR);
   lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_PART_SCROLLBAR);
-  lv_obj_set_style_radius(o, 2, LV_PART_SCROLLBAR);
-  lv_obj_set_style_pad_right(o, 1, LV_PART_SCROLLBAR);
+  lv_obj_set_style_radius(o, DP(2), LV_PART_SCROLLBAR);
+  lv_obj_set_style_pad_right(o, DP(1), LV_PART_SCROLLBAR);
 }
 
 // round avatar with an initial
@@ -175,8 +197,8 @@ static inline lv_obj_t* avatar(lv_obj_t* p, lv_coord_t size, const char* name, b
 static inline lv_obj_t* badge(lv_obj_t* p, int n) {
   char b[8]; snprintf(b, sizeof(b), "%d", n > 99 ? 99 : n);
   lv_obj_t* o = box(p, LV_SIZE_CONTENT, 15, C_AMBER, 8);
-  lv_obj_set_style_min_width(o, 15, 0);
-  lv_obj_set_style_pad_hor(o, 4, 0);
+  lv_obj_set_style_min_width(o, DP(15), 0);
+  lv_obj_set_style_pad_hor(o, DP(4), 0);
   lv_obj_t* l = label(o, b, &F10, C_AMBER_INK);
   lv_obj_set_style_text_font(l, &inter_10, 0);
   lv_obj_center(l);

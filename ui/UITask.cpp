@@ -14,8 +14,9 @@ static void close_modal() { if (g_modal) { lv_obj_del(g_modal); g_modal = nullpt
 
 // ---- responsive layout: the screen is whatever size the display is (CYD 240x320; desktop/Android any
 // size and orientation, see UITask::resize). Layout is relative; these give the few derived sizes.
-static inline lv_coord_t SW() { return lv_disp_get_hor_res(nullptr); }
-static inline lv_coord_t SH() { return lv_disp_get_ver_res(nullptr); }
+// SW()/SH() are in CYD pixels like every size in this file (DP() turns them into real pixels).
+static inline lv_coord_t SW() { return lv_disp_get_hor_res(nullptr) / DP(1); }
+static inline lv_coord_t SH() { return lv_disp_get_ver_res(nullptr) / DP(1); }
 static inline bool landscape() { return SW() > SH(); }
 // widest a message bubble's text may get: 172 px on the 240-wide CYD, ~72% of the width, capped for big screens
 static inline lv_coord_t bubble_text_w() { return LV_MIN(SW() * 172 / 240, 420); }
@@ -84,6 +85,9 @@ static lv_obj_t* screen_root() {
   lv_obj_clean(scr);
   lv_obj_set_style_bg_color(scr, lv_color_hex(C_BG), 0);
   lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
+  // the default font for anything that doesn't set one (lv_conf's LV_FONT_DEFAULT is the 1x font)
+  lv_obj_set_style_text_font(scr, &inter_12, 0);
+  lv_obj_set_style_text_font(lv_layer_top(), &inter_12, 0);
   lv_obj_t* root = col(scr, lv_pct(100), lv_pct(100));
   return root;
 }
@@ -120,7 +124,7 @@ static void click_target(lv_obj_t* o) {
 static void tab_bar(lv_obj_t* root, CydScreen active, int unread) {
   lv_obj_t* bar = box(root, lv_pct(100), 46, C_CARD);
   lv_obj_set_style_border_side(bar, LV_BORDER_SIDE_TOP, 0);
-  lv_obj_set_style_border_width(bar, 1, 0);
+  lv_obj_set_style_border_width(bar, DPS(1), 0);
   lv_obj_set_style_border_color(bar, lv_color_hex(C_BORDER), 0);
   lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
   struct T { CydScreen s; const char* icon; const char* name; } tabs[] = {
@@ -140,14 +144,14 @@ static void tab_bar(lv_obj_t* root, CydScreen active, int unread) {
     if (t.s == CydScreen::Chats && unread > 0) {
       lv_obj_t* bd = badge(b, unread);
       lv_obj_add_flag(bd, LV_OBJ_FLAG_IGNORE_LAYOUT);
-      lv_obj_align(bd, LV_ALIGN_TOP_MID, 12, 4);
+      lv_obj_align(bd, LV_ALIGN_TOP_MID, DPS(12), DPS(4));
     }
   }
 }
 
 static lv_obj_t* title_bar(lv_obj_t* root, const char* title) {
   lv_obj_t* r = row(root, 32);
-  lv_obj_set_style_pad_hor(r, 10, 0);
+  lv_obj_set_style_pad_hor(r, DPS(10), 0);
   label(r, title, &F16B, C_TXT);
   spacer(r);
   return r;
@@ -174,10 +178,10 @@ static void pressable(lv_obj_t* o, uint32_t pressed_bg) {
 void UITask::toast(const char* text) {
   if (g_toast) { lv_obj_del(g_toast); g_toast = nullptr; }
   g_toast = box(lv_layer_top(), LV_SIZE_CONTENT, 30, C_KEY, 15);
-  lv_obj_set_style_pad_hor(g_toast, 14, 0);
+  lv_obj_set_style_pad_hor(g_toast, DPS(14), 0);
   lv_obj_t* l = label(g_toast, text, &F12B, C_TXT);
   lv_obj_center(l);
-  lv_obj_align(g_toast, LV_ALIGN_BOTTOM_MID, 0, -56);
+  lv_obj_align(g_toast, LV_ALIGN_BOTTOM_MID, 0, DPS(-56));
   _toast_until = millis() + 1800;
 }
 
@@ -240,7 +244,7 @@ void UITask::buildHome() {
 
   // status bar
   lv_obj_t* sb = row(root, 20, 5);
-  lv_obj_set_style_pad_hor(sb, 8, 0);
+  lv_obj_set_style_pad_hor(sb, DPS(8), 0);
   label(sb, _node_prefs->node_name, &F12B, C_TXT);
   spacer(sb);
   bool conn = hasConnection();
@@ -254,9 +258,9 @@ void UITask::buildHome() {
 
   lv_obj_t* body = col(root, lv_pct(100), 1, 7);
   lv_obj_set_flex_grow(body, 1);
-  lv_obj_set_style_pad_hor(body, 10, 0);
-  lv_obj_set_style_pad_top(body, 4, 0);
-  lv_obj_set_style_pad_bottom(body, 8, 0);
+  lv_obj_set_style_pad_hor(body, DPS(10), 0);
+  lv_obj_set_style_pad_top(body, DPS(4), 0);
+  lv_obj_set_style_pad_bottom(body, DPS(8), 0);
   lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);   // in case PIN + unread card + radio line don't all fit
   lv_obj_set_scroll_dir(body, LV_DIR_VER);
   lv_obj_set_scrollbar_mode(body, LV_SCROLLBAR_MODE_OFF);
@@ -266,7 +270,7 @@ void UITask::buildHome() {
   bool two_col = landscape() && SH() < 400;
   if (two_col) {
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(body, 10, 0);
+    lv_obj_set_style_pad_column(body, DPS(10), 0);
     left = col(body, lv_pct(45), lv_pct(100), 2);
     lv_obj_set_flex_align(left, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     body = col(body, 1, lv_pct(100), 7);
@@ -307,7 +311,7 @@ void UITask::buildHome() {
       lv_obj_set_style_text_align(rl, LV_TEXT_ALIGN_CENTER, 0);
     }
     lv_obj_set_style_text_font(rl, &F10, 0);
-    lv_obj_set_style_pad_top(rl, 2, 0);
+    lv_obj_set_style_pad_top(rl, DPS(2), 0);
   }
   if (isBluetoothEnabled() && !conn) {
     char pin[40]; snprintf(pin, sizeof(pin), I_BT "  Pair with PIN %06lu", (unsigned long)the_mesh.getBLEPin());
@@ -320,8 +324,8 @@ void UITask::buildHome() {
     lv_obj_t* card = row(body, 40, 8);
     lv_obj_set_style_bg_color(card, lv_color_hex(C_AMBER_BG), 0);
     lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(card, 10, 0);
-    lv_obj_set_style_pad_hor(card, 10, 0);
+    lv_obj_set_style_radius(card, DPS(10), 0);
+    lv_obj_set_style_pad_hor(card, DPS(10), 0);
     pressable(card, 0x3A2E16);
     lv_obj_add_event_cb(card, nav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)CydScreen::Chats);
     lv_obj_t* n = box(card, 22, 22, C_AMBER, 11);
@@ -378,9 +382,9 @@ void UITask::buildHome() {
     lv_obj_set_flex_grow(c, 1);
     lv_obj_set_style_bg_color(c, lv_color_hex(C_CARD), 0);
     lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(c, 10, 0);
-    lv_obj_set_style_pad_hor(c, 8, 0);
-    lv_obj_set_style_pad_ver(c, 7, 0);
+    lv_obj_set_style_radius(c, DPS(10), 0);
+    lv_obj_set_style_pad_hor(c, DPS(8), 0);
+    lv_obj_set_style_pad_ver(c, DPS(7), 0);
     lv_obj_t* kl = label(c, st[i].k, &F10, C_TXT2);
     lv_obj_set_style_text_font(kl, &inter_10, 0);
     lv_obj_t* vl = label(c, st[i].v, &inter_17b, st[i].col);
@@ -394,7 +398,7 @@ void UITask::buildHome() {
   lv_obj_t* adv = row(body, 38, 7);
   lv_obj_set_style_bg_color(adv, lv_color_hex(C_ACCENT), 0);
   lv_obj_set_style_bg_opa(adv, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(adv, 10, 0);
+  lv_obj_set_style_radius(adv, DPS(10), 0);
   lv_obj_set_flex_align(adv, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   pressable(adv, 0x8AD8FF);
   lv_obj_add_event_cb(adv, [](lv_event_t* e) { g_ui->sendAdvert(); }, LV_EVENT_CLICKED, nullptr);
@@ -417,7 +421,7 @@ void UITask::buildChats() {
 
   lv_obj_t* list = col(root, lv_pct(100), 1, 2);
   lv_obj_set_flex_grow(list, 1);
-  lv_obj_set_style_pad_hor(list, 6, 0);
+  lv_obj_set_style_pad_hor(list, DPS(6), 0);
   lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_scroll_dir(list, LV_DIR_VER);
   style_scrollbar(list);
@@ -432,15 +436,15 @@ void UITask::buildChats() {
   }
   if (n == 0) {
     lv_obj_t* e = label(list, "No chats yet.\nAdd channels in the phone app,\nor open a contact.", &F12, C_TXT3);
-    lv_obj_set_style_pad_top(e, 20, 0);
+    lv_obj_set_style_pad_top(e, DPS(20), 0);
     lv_obj_set_style_text_align(e, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_width(e, lv_pct(100));
   }
   for (int i = 0; i < n; i++) {
     const CydConv& c = _convs[order[i]];
     lv_obj_t* r = row(list, 40, 8);
-    lv_obj_set_style_pad_hor(r, 6, 0);
-    lv_obj_set_style_radius(r, 9, 0);
+    lv_obj_set_style_pad_hor(r, DPS(6), 0);
+    lv_obj_set_style_radius(r, DPS(9), 0);
     if (c.unread) { lv_obj_set_style_bg_color(r, lv_color_hex(C_CARD), 0); lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0); }
     pressable(r, C_CARD2);
     lv_obj_add_event_cb(r, conv_click_cb, LV_EVENT_CLICKED, (void*)(intptr_t)order[i]);
@@ -474,10 +478,10 @@ void UITask::buildConversation() {
   lv_obj_set_style_bg_color(hd, lv_color_hex(C_CARD), 0);
   lv_obj_set_style_bg_opa(hd, LV_OPA_COVER, 0);
   lv_obj_set_style_border_side(hd, LV_BORDER_SIDE_BOTTOM, 0);
-  lv_obj_set_style_border_width(hd, 1, 0);
+  lv_obj_set_style_border_width(hd, DPS(1), 0);
   lv_obj_set_style_border_color(hd, lv_color_hex(C_BORDER), 0);
-  lv_obj_set_style_pad_left(hd, 2, 0);
-  lv_obj_set_style_pad_right(hd, 8, 0);
+  lv_obj_set_style_pad_left(hd, DPS(2), 0);
+  lv_obj_set_style_pad_right(hd, DPS(8), 0);
   icon_btn(hd, I_LEFT, 30, 30, 0, C_TXT, nav_cb, (void*)(intptr_t)CydScreen::Chats);
   avatar(hd, 24, c.name, false, c.is_channel);
   lv_obj_t* tc = col(hd, 1, LV_SIZE_CONTENT);
@@ -512,8 +516,8 @@ void UITask::buildConversation() {
   // messages
   lv_obj_t* list = col(root, lv_pct(100), 1, 5);
   lv_obj_set_flex_grow(list, 1);
-  lv_obj_set_style_pad_hor(list, 8, 0);
-  lv_obj_set_style_pad_ver(list, 6, 0);
+  lv_obj_set_style_pad_hor(list, DPS(8), 0);
+  lv_obj_set_style_pad_ver(list, DPS(6), 0);
   lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_scroll_dir(list, LV_DIR_VER);
   style_scrollbar(list);
@@ -535,9 +539,9 @@ void UITask::buildConversation() {
     lv_obj_set_style_bg_color(b, lv_color_hex(m.out ? 0x16507A : C_KEY), LV_STATE_PRESSED);
     lv_obj_add_event_cb(b, [](lv_event_t* e) { delete_msg_modal((int)(intptr_t)lv_event_get_user_data(e)); },
                         LV_EVENT_LONG_PRESSED, (void*)(intptr_t)slot);
-    lv_obj_set_style_radius(b, 12, 0);
-    lv_obj_set_style_pad_hor(b, 9, 0);
-    lv_obj_set_style_pad_ver(b, 6, 0);
+    lv_obj_set_style_radius(b, DPS(12), 0);
+    lv_obj_set_style_pad_hor(b, DPS(9), 0);
+    lv_obj_set_style_pad_ver(b, DPS(6), 0);
     if (c.is_channel && !m.out && m.sender[0]) {
       lv_obj_t* sn = label(b, m.sender, &F10, C_ACCENT);
       lv_obj_set_style_text_font(sn, &inter_10, 0);
@@ -546,7 +550,7 @@ void UITask::buildConversation() {
     lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
     lv_point_t sz;   // labels sized to content ignore max_width, so size explicitly
     lv_txt_get_size(&sz, m.text, &F12, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    lv_obj_set_width(t, LV_MIN(sz.x + 1, bubble_text_w()));
+    lv_obj_set_width(t, LV_MIN(sz.x + 1, DP(bubble_text_w())));   // sz is in real pixels
     char meta[40]; char hm[8]; fmt_hm(m.ts, hm, sizeof(hm));
     if (m.out) {
       char st[32];
@@ -567,8 +571,8 @@ void UITask::buildConversation() {
       lv_obj_set_width(jb, LV_SIZE_CONTENT);
       lv_obj_set_style_bg_color(jb, lv_color_hex(C_ACCENT), 0);
       lv_obj_set_style_bg_opa(jb, LV_OPA_COVER, 0);
-      lv_obj_set_style_radius(jb, 8, 0);
-      lv_obj_set_style_pad_hor(jb, 12, 0);
+      lv_obj_set_style_radius(jb, DPS(8), 0);
+      lv_obj_set_style_pad_hor(jb, DPS(12), 0);
       pressable(jb, 0x8AD8FF);
       lv_obj_add_event_cb(jb, [](lv_event_t* e) { g_ui->joinChannelFromText((const char*)lv_event_get_user_data(e)); },
                           LV_EVENT_CLICKED, (void*)m.text);
@@ -597,17 +601,17 @@ void UITask::buildConversation() {
   lv_obj_set_style_bg_color(ib, lv_color_hex(C_CARD), 0);
   lv_obj_set_style_bg_opa(ib, LV_OPA_COVER, 0);
   lv_obj_set_style_border_side(ib, LV_BORDER_SIDE_TOP, 0);
-  lv_obj_set_style_border_width(ib, 1, 0);
+  lv_obj_set_style_border_width(ib, DPS(1), 0);
   lv_obj_set_style_border_color(ib, lv_color_hex(C_BORDER), 0);
-  lv_obj_set_style_pad_hor(ib, 6, 0);
+  lv_obj_set_style_pad_hor(ib, DPS(6), 0);
   lv_obj_t* fake = row(ib, 30, 0);
   lv_obj_set_flex_grow(fake, 1);
   lv_obj_set_style_bg_color(fake, lv_color_hex(C_BG), 0);
   lv_obj_set_style_bg_opa(fake, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(fake, 15, 0);
-  lv_obj_set_style_border_width(fake, 1, 0);
+  lv_obj_set_style_radius(fake, DPS(15), 0);
+  lv_obj_set_style_border_width(fake, DPS(1), 0);
   lv_obj_set_style_border_color(fake, lv_color_hex(0x2D3640), 0);
-  lv_obj_set_style_pad_hor(fake, 12, 0);
+  lv_obj_set_style_pad_hor(fake, DPS(12), 0);
   pressable(fake, C_CARD2);
   lv_obj_add_event_cb(fake, nav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)CydScreen::Compose);
   char ph[48]; snprintf(ph, sizeof(ph), "Message %s\xE2\x80\xA6", c.name);
@@ -714,18 +718,18 @@ static void kb_cb(lv_event_t* e) {
 
 static lv_obj_t* make_keyboard(lv_obj_t* root, bool hex = false) {
   lv_obj_t* kb = lv_btnmatrix_create(root);
-  lv_obj_set_size(kb, lv_pct(100), kb_height());
+  lv_obj_set_size(kb, lv_pct(100), DPS(kb_height()));
   lv_obj_set_style_bg_color(kb, lv_color_hex(C_CARD), 0);
   lv_obj_set_style_bg_opa(kb, LV_OPA_COVER, 0);
   lv_obj_set_style_border_width(kb, 0, 0);
   lv_obj_set_style_radius(kb, 0, 0);
-  lv_obj_set_style_pad_all(kb, 4, 0);
-  lv_obj_set_style_pad_row(kb, 5, 0);
-  lv_obj_set_style_pad_column(kb, 3, 0);
+  lv_obj_set_style_pad_all(kb, DPS(4), 0);
+  lv_obj_set_style_pad_row(kb, DPS(5), 0);
+  lv_obj_set_style_pad_column(kb, DPS(3), 0);
   lv_obj_set_style_bg_color(kb, lv_color_hex(C_KEY), LV_PART_ITEMS);
   lv_obj_set_style_bg_opa(kb, LV_OPA_COVER, LV_PART_ITEMS);
   lv_obj_set_style_bg_color(kb, lv_color_hex(0x46505C), LV_PART_ITEMS | LV_STATE_PRESSED);
-  lv_obj_set_style_radius(kb, 6, LV_PART_ITEMS);
+  lv_obj_set_style_radius(kb, DPS(6), LV_PART_ITEMS);
   lv_obj_set_style_border_width(kb, 0, LV_PART_ITEMS);
   lv_obj_set_style_shadow_width(kb, 0, LV_PART_ITEMS);
   lv_obj_set_style_text_color(kb, lv_color_hex(C_TXT), LV_PART_ITEMS);
@@ -741,13 +745,13 @@ static lv_obj_t* make_keyboard(lv_obj_t* root, bool hex = false) {
 
 static lv_obj_t* make_textarea(lv_obj_t* p, lv_coord_t h, const char* initial, int max_len) {
   lv_obj_t* ta = lv_textarea_create(p);
-  lv_obj_set_height(ta, h);
+  lv_obj_set_height(ta, DPS(h));
   lv_obj_set_flex_grow(ta, 1);
   lv_obj_set_style_bg_color(ta, lv_color_hex(C_CARD), 0);
   lv_obj_set_style_border_color(ta, lv_color_hex(C_ACCENT), 0);
-  lv_obj_set_style_border_width(ta, 1, 0);
-  lv_obj_set_style_radius(ta, 10, 0);
-  lv_obj_set_style_pad_all(ta, 7, 0);
+  lv_obj_set_style_border_width(ta, DPS(1), 0);
+  lv_obj_set_style_radius(ta, DPS(10), 0);
+  lv_obj_set_style_pad_all(ta, DPS(7), 0);
   lv_obj_set_style_text_color(ta, lv_color_hex(C_TXT), 0);
   lv_obj_set_style_text_font(ta, &F12, 0);
   lv_obj_set_style_bg_color(ta, lv_color_hex(C_ACCENT), LV_PART_CURSOR);
@@ -767,8 +771,8 @@ void UITask::buildCompose() {
   lv_obj_set_user_data(lv_scr_act(), (void*)1);
 
   lv_obj_t* hd = row(root, 26, 6);
-  lv_obj_set_style_pad_left(hd, 2, 0);
-  lv_obj_set_style_pad_right(hd, 8, 0);
+  lv_obj_set_style_pad_left(hd, DPS(2), 0);
+  lv_obj_set_style_pad_right(hd, DPS(8), 0);
   icon_btn(hd, I_CLOSE, 28, 24, 0, C_TXT2, nav_cb, (void*)(intptr_t)CydScreen::Conversation);
   char to[48]; snprintf(to, sizeof(to), "To  %s", c.name);
   lv_obj_t* tl = label(hd, to, &F12B, C_TXT);
@@ -779,8 +783,8 @@ void UITask::buildCompose() {
 
   lv_obj_t* in = row(root, 1, 6);
   lv_obj_set_flex_grow(in, 1);
-  lv_obj_set_style_pad_hor(in, 6, 0);
-  lv_obj_set_style_pad_bottom(in, 6, 0);
+  lv_obj_set_style_pad_hor(in, DPS(6), 0);
+  lv_obj_set_style_pad_bottom(in, DPS(6), 0);
   lv_obj_set_flex_align(in, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   g_ta = make_textarea(in, lv_pct(100), "", 140);
   lv_obj_t* send = icon_btn(in, I_SEND, 42, lv_pct(100), C_ACCENT, C_ACC_INK,
@@ -794,8 +798,8 @@ static void input_screen(const char* title, const char* initial, int max_len, bo
   lv_obj_t* root = screen_root();
   lv_obj_set_user_data(lv_scr_act(), (void*)(intptr_t)mode);
   lv_obj_t* hd = row(root, 26, 6);
-  lv_obj_set_style_pad_left(hd, 2, 0);
-  lv_obj_set_style_pad_right(hd, 8, 0);
+  lv_obj_set_style_pad_left(hd, DPS(2), 0);
+  lv_obj_set_style_pad_right(hd, DPS(8), 0);
   icon_btn(hd, I_CLOSE, 28, 24, 0, C_TXT2, nav_cb, (void*)(intptr_t)back);
   lv_obj_t* tl = label(hd, title, &F12B, C_TXT);
   lv_label_set_long_mode(tl, LV_LABEL_LONG_DOT);
@@ -803,7 +807,7 @@ static void input_screen(const char* title, const char* initial, int max_len, bo
   g_count = nullptr;
   lv_obj_t* area = col(root, lv_pct(100), 1, 6);
   lv_obj_set_flex_grow(area, 1);
-  lv_obj_set_style_pad_hor(area, 6, 0);
+  lv_obj_set_style_pad_hor(area, DPS(6), 0);
   lv_obj_t* in = row(area, 36, 6);
   g_ta = make_textarea(in, 36, initial, max_len);
   lv_textarea_set_one_line(g_ta, true);
@@ -872,13 +876,13 @@ void UITask::buildContacts() {
 
   // segmented filter
   lv_obj_t* segw = row(root, 32, 0);
-  lv_obj_set_style_pad_hor(segw, 8, 0);
-  lv_obj_set_style_pad_bottom(segw, 6, 0);
+  lv_obj_set_style_pad_hor(segw, DPS(8), 0);
+  lv_obj_set_style_pad_bottom(segw, DPS(6), 0);
   lv_obj_t* seg = row(segw, 26, 0);
   lv_obj_set_style_bg_color(seg, lv_color_hex(C_CARD), 0);
   lv_obj_set_style_bg_opa(seg, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(seg, 8, 0);
-  lv_obj_set_style_pad_all(seg, 2, 0);
+  lv_obj_set_style_radius(seg, DPS(8), 0);
+  lv_obj_set_style_pad_all(seg, DPS(2), 0);
   const char* names[] = { "All", "People", "Repeaters" };
   for (int i = 0; i < 3; i++) {
     bool on = i == _contact_filter;
@@ -893,7 +897,7 @@ void UITask::buildContacts() {
 
   lv_obj_t* list = col(root, lv_pct(100), 1, 0);
   lv_obj_set_flex_grow(list, 1);
-  lv_obj_set_style_pad_hor(list, 6, 0);
+  lv_obj_set_style_pad_hor(list, DPS(6), 0);
   lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_scroll_dir(list, LV_DIR_VER);
   style_scrollbar(list);
@@ -924,15 +928,15 @@ void UITask::buildContacts() {
     lv_obj_t* e = label(list, "Nobody heard yet.\nSend an advert from Home.", &F12, C_TXT3);
     lv_obj_set_width(e, lv_pct(100));
     lv_obj_set_style_text_align(e, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_pad_top(e, 20, 0);
+    lv_obj_set_style_pad_top(e, DPS(20), 0);
   }
   for (int i = 0; i < n; i++) {
     ContactInfo ci;
     if (!the_mesh.getContactByIdx(idx[i], ci)) continue;
     lv_obj_t* r = row(list, 38, 8);
-    lv_obj_set_style_pad_hor(r, 6, 0);
+    lv_obj_set_style_pad_hor(r, DPS(6), 0);
     lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, 0);
-    lv_obj_set_style_border_width(r, 1, 0);
+    lv_obj_set_style_border_width(r, DPS(1), 0);
     lv_obj_set_style_border_color(r, lv_color_hex(C_DIVIDER), 0);
     pressable(r, C_CARD);
     lv_obj_add_event_cb(r, contact_click_cb, LV_EVENT_CLICKED, (void*)(intptr_t)idx[i]);
@@ -960,10 +964,11 @@ void UITask::buildContacts() {
 
 static lv_obj_t* action_btn(lv_obj_t* p, const char* icon, const char* text, uint32_t bg, uint32_t fg, lv_event_cb_t cb) {
   lv_obj_t* b = row(p, 40, 6);
-  lv_obj_set_width(b, 110);
+  // two per row: half the width (110 on the CYD), capped on big screens; some callers set their own width
+  lv_obj_set_width(b, DPS(LV_MAX(110, LV_MIN(SW() / 2 - 14, 240))));
   lv_obj_set_style_bg_color(b, lv_color_hex(bg), 0);
   lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(b, 10, 0);
+  lv_obj_set_style_radius(b, DPS(10), 0);
   lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   pressable(b, bg == C_ACCENT ? 0x8AD8FF : C_KEY);
   lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, nullptr);
@@ -979,14 +984,14 @@ void UITask::buildContactDetail() {
   lv_obj_t* root = screen_root();
 
   lv_obj_t* hd = row(root, 34, 4);
-  lv_obj_set_style_pad_left(hd, 2, 0);
+  lv_obj_set_style_pad_left(hd, DPS(2), 0);
   icon_btn(hd, I_LEFT, 30, 30, 0, C_TXT, nav_cb, (void*)(intptr_t)CydScreen::Contacts);
   label(hd, "Contact", &F16B, C_TXT);
 
   lv_obj_t* body = col(root, lv_pct(100), 1, 8);
   lv_obj_set_flex_grow(body, 1);
-  lv_obj_set_style_pad_hor(body, 10, 0);
-  lv_obj_set_style_pad_bottom(body, 8, 0);
+  lv_obj_set_style_pad_hor(body, DPS(10), 0);
+  lv_obj_set_style_pad_bottom(body, DPS(8), 0);
   lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_scroll_dir(body, LV_DIR_VER);
   style_scrollbar(body);
@@ -1006,8 +1011,8 @@ void UITask::buildContactDetail() {
   lv_obj_t* card = col(body, lv_pct(100), LV_SIZE_CONTENT, 0);
   lv_obj_set_style_bg_color(card, lv_color_hex(C_CARD), 0);
   lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(card, 10, 0);
-  lv_obj_set_style_pad_hor(card, 10, 0);
+  lv_obj_set_style_radius(card, DPS(10), 0);
+  lv_obj_set_style_pad_hor(card, DPS(10), 0);
   char route[48]; route_text(ci, route, sizeof(route));
   char ago[16]; fmt_ago(ci.lastmod, ago, sizeof(ago));
   char key[20]; snprintf(key, sizeof(key), "%02X%02X%02X%02X", ci.id.pub_key[0], ci.id.pub_key[1], ci.id.pub_key[2], ci.id.pub_key[3]);
@@ -1017,11 +1022,11 @@ void UITask::buildContactDetail() {
     lv_obj_t* r = row(card, 28, 8);
     if (i < 3) {
       lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, 0);
-      lv_obj_set_style_border_width(r, 1, 0);
+      lv_obj_set_style_border_width(r, DPS(1), 0);
       lv_obj_set_style_border_color(r, lv_color_hex(C_BORDER), 0);
     }
     lv_obj_t* k = label(r, rows_k[i], &F12, C_TXT2);
-    lv_obj_set_width(k, 70);
+    lv_obj_set_width(k, DPS(70));
     lv_obj_t* v = label(r, rows_v[i], &F12, i == 3 && _ping_result[0] ? C_ACCENT : C_TXT);
     lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
     lv_obj_set_flex_grow(v, 1);
@@ -1055,7 +1060,7 @@ void UITask::buildContactDetail() {
   if (node && (hasSavedPassword(ci.id.pub_key) || isAdminFor(ci.id.pub_key))) {
     lv_obj_t* fr = row(body, 34, 6);
     lv_obj_set_flex_align(fr, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_radius(fr, 10, 0);
+    lv_obj_set_style_radius(fr, DPS(10), 0);
     pressable(fr, C_CARD);
     lv_obj_add_event_cb(fr, [](lv_event_t* e) { g_ui->forgetPassword(); }, LV_EVENT_CLICKED, nullptr);
     label(fr, I_LOCK, &icons_14, C_TXT2);
@@ -1067,8 +1072,8 @@ void UITask::buildContactDetail() {
 
 static lv_obj_t* sub_header(lv_obj_t* root, const char* title, CydScreen back) {
   lv_obj_t* hd = row(root, 34, 4);
-  lv_obj_set_style_pad_left(hd, 2, 0);
-  lv_obj_set_style_pad_right(hd, 8, 0);
+  lv_obj_set_style_pad_left(hd, DPS(2), 0);
+  lv_obj_set_style_pad_right(hd, DPS(8), 0);
   icon_btn(hd, I_LEFT, 30, 30, 0, C_TXT, nav_cb, (void*)(intptr_t)back);
   lv_obj_t* t = label(hd, title, &F16B, C_TXT);
   lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
@@ -1091,15 +1096,15 @@ void UITask::buildStatus() {
 
   lv_obj_t* body = col(root, lv_pct(100), 1, 6);
   lv_obj_set_flex_grow(body, 1);
-  lv_obj_set_style_pad_hor(body, 8, 0);
-  lv_obj_set_style_pad_bottom(body, 8, 0);
+  lv_obj_set_style_pad_hor(body, DPS(8), 0);
+  lv_obj_set_style_pad_bottom(body, DPS(8), 0);
   lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_scroll_dir(body, LV_DIR_VER);
   style_scrollbar(body);
 
   if (_status_len < 48) {
     lv_obj_t* l = label(body, _status_pending ? "Requesting status\xE2\x80\xA6" : "No status yet \xE2\x80\x94 tap refresh", &F12, C_TXT2);
-    lv_obj_set_style_pad_top(l, 20, 0);
+    lv_obj_set_style_pad_top(l, DPS(20), 0);
     lv_obj_set_width(l, lv_pct(100));
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
     tab_bar(root, CydScreen::Contacts, totalUnread());
@@ -1131,9 +1136,9 @@ void UITask::buildStatus() {
       lv_obj_set_flex_grow(c, 1);
       lv_obj_set_style_bg_color(c, lv_color_hex(C_CARD), 0);
       lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
-      lv_obj_set_style_radius(c, 10, 0);
-      lv_obj_set_style_pad_hor(c, 8, 0);
-      lv_obj_set_style_pad_ver(c, 6, 0);
+      lv_obj_set_style_radius(c, DPS(10), 0);
+      lv_obj_set_style_pad_hor(c, DPS(8), 0);
+      lv_obj_set_style_pad_ver(c, DPS(6), 0);
       lv_obj_t* kl = label(c, k[j], &F10, C_TXT2);
       lv_obj_set_style_text_font(kl, &inter_10, 0);
       label(c, v[j], &F12B, C_TXT);
@@ -1158,7 +1163,7 @@ void UITask::buildConsole() {
   lv_obj_set_flex_grow(log, 1);
   lv_obj_set_style_bg_color(log, lv_color_hex(0x080B10), 0);
   lv_obj_set_style_bg_opa(log, LV_OPA_COVER, 0);
-  lv_obj_set_style_pad_all(log, 8, 0);
+  lv_obj_set_style_pad_all(log, DPS(8), 0);
   lv_obj_add_flag(log, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_scroll_dir(log, LV_DIR_VER);
   style_scrollbar(log);
@@ -1177,7 +1182,7 @@ void UITask::buildConsole() {
       lv_obj_t* l = label(log, line, &F12, cmd ? C_ACCENT : C_TXT);
       lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
       lv_obj_set_width(l, lv_pct(100));
-      if (cmd) lv_obj_set_style_pad_top(l, 4, 0);
+      if (cmd) lv_obj_set_style_pad_top(l, DPS(4), 0);
       last = l;
       p += n + (nl ? 1 : 0);
     }
@@ -1186,14 +1191,14 @@ void UITask::buildConsole() {
 
   // quick commands
   lv_obj_t* chips = row(root, 34, 6);
-  lv_obj_set_style_pad_hor(chips, 6, 0);
+  lv_obj_set_style_pad_hor(chips, DPS(6), 0);
   lv_obj_add_flag(chips, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_scroll_dir(chips, LV_DIR_HOR);
   lv_obj_set_scrollbar_mode(chips, LV_SCROLLBAR_MODE_OFF);
   static const char* CMDS[] = { "ver", "clock", "neighbors", "get radio", "advert", "clock sync" };
   for (auto c : CMDS) {
     lv_obj_t* b = box(chips, LV_SIZE_CONTENT, 26, C_CARD2, 13);
-    lv_obj_set_style_pad_hor(b, 10, 0);
+    lv_obj_set_style_pad_hor(b, DPS(10), 0);
     pressable(b, C_KEY);
     lv_obj_add_event_cb(b, cli_chip_cb, LV_EVENT_CLICKED, (void*)c);
     lv_obj_center(label(b, c, &F12, C_TXT));
@@ -1202,15 +1207,15 @@ void UITask::buildConsole() {
   lv_obj_t* ib = row(root, 40, 6);
   lv_obj_set_style_bg_color(ib, lv_color_hex(C_CARD), 0);
   lv_obj_set_style_bg_opa(ib, LV_OPA_COVER, 0);
-  lv_obj_set_style_pad_hor(ib, 6, 0);
+  lv_obj_set_style_pad_hor(ib, DPS(6), 0);
   lv_obj_t* fake = row(ib, 30, 0);
   lv_obj_set_flex_grow(fake, 1);
   lv_obj_set_style_bg_color(fake, lv_color_hex(C_BG), 0);
   lv_obj_set_style_bg_opa(fake, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(fake, 15, 0);
-  lv_obj_set_style_border_width(fake, 1, 0);
+  lv_obj_set_style_radius(fake, DPS(15), 0);
+  lv_obj_set_style_border_width(fake, DPS(1), 0);
   lv_obj_set_style_border_color(fake, lv_color_hex(0x2D3640), 0);
-  lv_obj_set_style_pad_hor(fake, 12, 0);
+  lv_obj_set_style_pad_hor(fake, DPS(12), 0);
   pressable(fake, C_CARD2);
   lv_obj_add_event_cb(fake, nav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)CydScreen::CliInput);
   label(fake, "Type a command\xE2\x80\xA6", &F12, C_TXT3);
@@ -1223,7 +1228,7 @@ static void pe_rm_cb(lv_event_t* e) { g_ui->pathEditRemove((int)(intptr_t)lv_eve
 
 static lv_obj_t* chip(lv_obj_t* p, const char* text, uint32_t bg, uint32_t fg) {
   lv_obj_t* c = box(p, LV_SIZE_CONTENT, 24, bg, 12);
-  lv_obj_set_style_pad_hor(c, 9, 0);
+  lv_obj_set_style_pad_hor(c, DPS(9), 0);
   lv_obj_t* l = label(c, text, &F12, fg);
   lv_obj_center(l);
   return c;
@@ -1238,15 +1243,15 @@ void UITask::buildPathEdit() {
 
   lv_obj_t* body = col(root, lv_pct(100), 1, 6);
   lv_obj_set_flex_grow(body, 1);
-  lv_obj_set_style_pad_hor(body, 8, 0);
+  lv_obj_set_style_pad_hor(body, DPS(8), 0);
 
   // current route as chips (tap a hop to remove it)
   lv_obj_t* rc = box(body, lv_pct(100), LV_SIZE_CONTENT, C_CARD, 10);
   lv_obj_set_flex_flow(rc, LV_FLEX_FLOW_ROW_WRAP);
   lv_obj_set_flex_align(rc, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_all(rc, 8, 0);
-  lv_obj_set_style_pad_row(rc, 6, 0);
-  lv_obj_set_style_pad_column(rc, 4, 0);
+  lv_obj_set_style_pad_all(rc, DPS(8), 0);
+  lv_obj_set_style_pad_row(rc, DPS(6), 0);
+  lv_obj_set_style_pad_column(rc, DPS(4), 0);
   chip(rc, "You", C_ACC_SOFT, C_ACCENT);
   for (int i = 0; i < _pe_n; i++) {
     label(rc, I_RIGHT, &icons_14, C_TXT3);
@@ -1285,9 +1290,9 @@ void UITask::buildPathEdit() {
   for (int i = 0; i < n; i++) {
     ContactInfo r; the_mesh.getContactByIdx(idx[i], r);
     lv_obj_t* row_ = row(list, 34, 8);
-    lv_obj_set_style_pad_hor(row_, 6, 0);
+    lv_obj_set_style_pad_hor(row_, DPS(6), 0);
     lv_obj_set_style_border_side(row_, LV_BORDER_SIDE_BOTTOM, 0);
-    lv_obj_set_style_border_width(row_, 1, 0);
+    lv_obj_set_style_border_width(row_, DPS(1), 0);
     lv_obj_set_style_border_color(row_, lv_color_hex(C_DIVIDER), 0);
     pressable(row_, C_CARD);
     lv_obj_add_event_cb(row_, pe_add_cb, LV_EVENT_CLICKED, (void*)(intptr_t)idx[i]);
@@ -1303,14 +1308,14 @@ void UITask::buildPathEdit() {
 
   // save bar
   lv_obj_t* bar = row(root, 46, 8);
-  lv_obj_set_style_pad_hor(bar, 8, 0);
+  lv_obj_set_style_pad_hor(bar, DPS(8), 0);
   lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_t* b1 = action_btn(bar, I_SYNC, "Flood", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->pathEditSave(true); });
   lv_obj_t* b2 = action_btn(bar, I_HASH, "IDs", C_CARD2, C_TXT, nav_cb);
   lv_obj_remove_event_cb(b2, nav_cb);
   lv_obj_add_event_cb(b2, nav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)CydScreen::PathInput);
   lv_obj_t* b3 = action_btn(bar, I_CHECK, "Save", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->pathEditSave(false); });
-  lv_obj_set_width(b1, 70); lv_obj_set_width(b2, 64); lv_obj_set_width(b3, 80);
+  lv_obj_set_width(b1, DPS(70)); lv_obj_set_width(b2, DPS(64)); lv_obj_set_width(b3, DPS(80));
 }
 
 void UITask::buildChannelName() {
@@ -1330,7 +1335,7 @@ void UITask::buildChannelInfo() {
   sub_header(root, cd.name, _open_conv >= 0 ? CydScreen::Conversation : CydScreen::Chats);
   lv_obj_t* body = col(root, lv_pct(100), 1, 8);
   lv_obj_set_flex_grow(body, 1);
-  lv_obj_set_style_pad_hor(body, 10, 0);
+  lv_obj_set_style_pad_hor(body, DPS(10), 0);
   lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_scroll_dir(body, LV_DIR_VER);
 
@@ -1339,8 +1344,8 @@ void UITask::buildChannelInfo() {
   lv_obj_t* card = col(body, lv_pct(100), LV_SIZE_CONTENT, 2);
   lv_obj_set_style_bg_color(card, lv_color_hex(C_CARD), 0);
   lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(card, 10, 0);
-  lv_obj_set_style_pad_all(card, 10, 0);
+  lv_obj_set_style_radius(card, DPS(10), 0);
+  lv_obj_set_style_pad_all(card, DPS(10), 0);
   for (int line = 0; line < 2; line++) {
     char hx[40]; int n = 0;
     for (int i = 0; i < 8; i++) {
@@ -1356,12 +1361,12 @@ void UITask::buildChannelInfo() {
   action_btn(r0, I_SEND, "Share via DM", C_ACCENT, C_ACC_INK, nav_cb);
   lv_obj_remove_event_cb(lv_obj_get_child(r0, 0), nav_cb);
   lv_obj_add_event_cb(lv_obj_get_child(r0, 0), nav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)CydScreen::SharePick);
-  lv_obj_set_width(lv_obj_get_child(r0, 0), 160);
+  lv_obj_set_width(lv_obj_get_child(r0, 0), DPS(160));
   lv_obj_t* r = row(body, 40, 0);
   lv_obj_set_flex_align(r, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   if (_leave_armed) action_btn(r, I_CLOSE, "Confirm leave", 0x5A1F1F, C_RED, [](lv_event_t* e) { g_ui->leaveChannel(); });
   else action_btn(r, I_CLOSE, "Leave channel", C_CARD2, C_RED, [](lv_event_t* e) { g_ui->leaveChannel(); });
-  lv_obj_set_width(lv_obj_get_child(r, 0), 160);
+  lv_obj_set_width(lv_obj_get_child(r, 0), DPS(160));
   tab_bar(root, CydScreen::Chats, totalUnread());
 }
 
@@ -1371,15 +1376,15 @@ void UITask::buildContactType() {
   sub_header(root, t, CydScreen::ContactKey);
   lv_obj_t* body = col(root, lv_pct(100), 1, 10);
   lv_obj_set_flex_grow(body, 1);
-  lv_obj_set_style_pad_all(body, 14, 0);
+  lv_obj_set_style_pad_all(body, DPS(14), 0);
   struct T { const char* icon; const char* name; uint8_t type; } ts[] = {
     { I_USER, "Person", ADV_TYPE_CHAT }, { I_TOWER, "Repeater", ADV_TYPE_REPEATER }, { I_CHAT, "Room server", ADV_TYPE_ROOM } };
   for (auto& x : ts) {
     lv_obj_t* b = row(body, 46, 10);
     lv_obj_set_style_bg_color(b, lv_color_hex(C_CARD), 0);
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(b, 10, 0);
-    lv_obj_set_style_pad_hor(b, 14, 0);
+    lv_obj_set_style_radius(b, DPS(10), 0);
+    lv_obj_set_style_pad_hor(b, DPS(14), 0);
     pressable(b, C_CARD2);
     lv_obj_add_event_cb(b, [](lv_event_t* e) { g_ui->contactTypeChosen((uint8_t)(intptr_t)lv_event_get_user_data(e)); },
                         LV_EVENT_CLICKED, (void*)(intptr_t)x.type);
@@ -1398,7 +1403,7 @@ void UITask::buildSharePick() {
   sub_header(root, t, CydScreen::ChannelInfo);
   lv_obj_t* list = col(root, lv_pct(100), 1, 0);
   lv_obj_set_flex_grow(list, 1);
-  lv_obj_set_style_pad_hor(list, 6, 0);
+  lv_obj_set_style_pad_hor(list, DPS(6), 0);
   lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_scroll_dir(list, LV_DIR_VER);
   style_scrollbar(list);
@@ -1408,9 +1413,9 @@ void UITask::buildSharePick() {
     if (!the_mesh.getContactByIdx(i, ci) || !ci.name[0] || ci.type != ADV_TYPE_CHAT) continue;
     shown++;
     lv_obj_t* r = row(list, 38, 8);
-    lv_obj_set_style_pad_hor(r, 6, 0);
+    lv_obj_set_style_pad_hor(r, DPS(6), 0);
     lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, 0);
-    lv_obj_set_style_border_width(r, 1, 0);
+    lv_obj_set_style_border_width(r, DPS(1), 0);
     lv_obj_set_style_border_color(r, lv_color_hex(C_DIVIDER), 0);
     pressable(r, C_CARD);
     lv_obj_add_event_cb(r, share_pick_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
@@ -1425,7 +1430,7 @@ void UITask::buildSharePick() {
   lv_obj_set_style_text_font(h, &inter_10, 0);
   lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
   lv_obj_set_width(h, lv_pct(95));
-  lv_obj_set_style_pad_all(h, 6, 0);
+  lv_obj_set_style_pad_all(h, DPS(6), 0);
 }
 
 static void share_me_modal() {
@@ -1438,8 +1443,8 @@ static void share_me_modal() {
   lv_obj_center(card);
   lv_obj_set_style_bg_color(card, lv_color_hex(C_CARD), 0);
   lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(card, 12, 0);
-  lv_obj_set_style_pad_all(card, 12, 0);
+  lv_obj_set_style_radius(card, DPS(12), 0);
+  lv_obj_set_style_pad_all(card, DPS(12), 0);
   label(card, "Share my contact", &F16B, C_TXT);
   lv_obj_t* h = label(card, "Sends your advert so others can add you.", &F10, C_TXT2);
   lv_obj_set_style_text_font(h, &inter_10, 0);
@@ -1450,7 +1455,7 @@ static void share_me_modal() {
     lv_obj_t* b = row(card, 38, 6);
     lv_obj_set_style_bg_color(b, lv_color_hex(i ? C_CARD2 : C_ACCENT), 0);
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(b, 10, 0);
+    lv_obj_set_style_radius(b, DPS(10), 0);
     lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     pressable(b, i ? C_KEY : 0x8AD8FF);
     lv_obj_add_event_cb(b, [](lv_event_t* e) { g_ui->shareMe((bool)(intptr_t)lv_event_get_user_data(e)); }, LV_EVENT_CLICKED, (void*)(intptr_t)i);
@@ -1471,8 +1476,8 @@ static lv_obj_t* confirm_modal(const char* title, const char* note, const char* 
   lv_obj_center(card);
   lv_obj_set_style_bg_color(card, lv_color_hex(C_CARD), 0);
   lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(card, 12, 0);
-  lv_obj_set_style_pad_all(card, 12, 0);
+  lv_obj_set_style_radius(card, DPS(12), 0);
+  lv_obj_set_style_pad_all(card, DPS(12), 0);
   label(card, title, &F16B, C_TXT);
   lv_obj_t* h = label(card, note, &F10, C_TXT2);
   lv_obj_set_style_text_font(h, &inter_10, 0);
@@ -1485,7 +1490,7 @@ static lv_obj_t* confirm_modal(const char* title, const char* note, const char* 
     lv_obj_set_flex_grow(b, 1);
     lv_obj_set_style_bg_color(b, lv_color_hex(i ? 0x5A1F1F : C_CARD2), 0);
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(b, 10, 0);
+    lv_obj_set_style_radius(b, DPS(10), 0);
     lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     pressable(b, i ? 0x7A2A2A : C_KEY);
     if (i) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
@@ -1531,10 +1536,10 @@ static void clear_chat_modal() {
 static lv_obj_t* settings_row(lv_obj_t* group, const char* icon, uint32_t icon_bg, const char* text, const char* value,
                               bool last, lv_event_cb_t cb, bool chevron = true) {
   lv_obj_t* r = row(group, 34, 9);
-  lv_obj_set_style_pad_hor(r, 10, 0);
+  lv_obj_set_style_pad_hor(r, DPS(10), 0);
   if (!last) {
     lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, 0);
-    lv_obj_set_style_border_width(r, 1, 0);
+    lv_obj_set_style_border_width(r, DPS(1), 0);
     lv_obj_set_style_border_color(r, lv_color_hex(C_BORDER), 0);
   }
   if (cb) { pressable(r, C_CARD2); lv_obj_add_event_cb(r, cb, LV_EVENT_CLICKED, nullptr); }
@@ -1554,7 +1559,7 @@ static lv_obj_t* group_box(lv_obj_t* p) {
   lv_obj_t* g = col(p, lv_pct(100), LV_SIZE_CONTENT);
   lv_obj_set_style_bg_color(g, lv_color_hex(C_CARD), 0);
   lv_obj_set_style_bg_opa(g, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(g, 10, 0);
+  lv_obj_set_style_radius(g, DPS(10), 0);
   lv_obj_set_style_clip_corner(g, true, 0);
   return g;
 }
@@ -1569,8 +1574,8 @@ static void tz_modal() {
   lv_obj_center(card);
   lv_obj_set_style_bg_color(card, lv_color_hex(C_CARD), 0);
   lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(card, 12, 0);
-  lv_obj_set_style_pad_all(card, 12, 0);
+  lv_obj_set_style_radius(card, DPS(12), 0);
+  lv_obj_set_style_pad_all(card, DPS(12), 0);
   label(card, "Time zone", &F16B, C_TXT);
   static char opts[27 * 8];
   opts[0] = 0;
@@ -1592,7 +1597,7 @@ static void tz_modal() {
   lv_obj_t* ok = row(card, 36, 0);
   lv_obj_set_style_bg_color(ok, lv_color_hex(C_ACCENT), 0);
   lv_obj_set_style_bg_opa(ok, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(ok, 10, 0);
+  lv_obj_set_style_radius(ok, DPS(10), 0);
   lv_obj_set_flex_align(ok, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   pressable(ok, 0x8AD8FF);
   label(ok, "Done", &F12B, C_ACC_INK);
@@ -1633,8 +1638,8 @@ static void time_modal() {
   lv_obj_center(card);
   lv_obj_set_style_bg_color(card, lv_color_hex(C_CARD), 0);
   lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(card, 12, 0);
-  lv_obj_set_style_pad_all(card, 12, 0);
+  lv_obj_set_style_radius(card, DPS(12), 0);
+  lv_obj_set_style_pad_all(card, DPS(12), 0);
   lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   label(card, "Adjust clock", &F16B, C_TXT);
   g_time_lbl = label(card, "", &inter_17b, C_ACCENT);
@@ -1654,7 +1659,7 @@ static void time_modal() {
   lv_obj_t* mb = row(card, 36, 6);
   lv_obj_set_style_bg_color(mb, lv_color_hex(C_CARD2), 0);
   lv_obj_set_style_bg_opa(mb, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(mb, 10, 0);
+  lv_obj_set_style_radius(mb, DPS(10), 0);
   lv_obj_set_flex_align(mb, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   char mt[48];
   if (have) snprintf(mt, sizeof(mt), "Use mesh time (%+ld s, %d nodes)", (long)off, n);
@@ -1676,7 +1681,7 @@ static void time_modal() {
   lv_obj_t* ok = row(card, 36, 0);
   lv_obj_set_style_bg_color(ok, lv_color_hex(C_ACCENT), 0);
   lv_obj_set_style_bg_opa(ok, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(ok, 10, 0);
+  lv_obj_set_style_radius(ok, DPS(10), 0);
   lv_obj_set_flex_align(ok, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   pressable(ok, 0x8AD8FF);
   label(ok, "Done", &F12B, C_ACC_INK);
@@ -1689,8 +1694,8 @@ void UITask::buildSettings() {
   title_bar(root, "Settings");
   lv_obj_t* body = col(root, lv_pct(100), 1, 6);
   lv_obj_set_flex_grow(body, 1);
-  lv_obj_set_style_pad_hor(body, 8, 0);
-  lv_obj_set_style_pad_bottom(body, 6, 0);
+  lv_obj_set_style_pad_hor(body, DPS(8), 0);
+  lv_obj_set_style_pad_bottom(body, DPS(6), 0);
   lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_scroll_dir(body, LV_DIR_VER);
   style_scrollbar(body);
@@ -1710,21 +1715,21 @@ void UITask::buildSettings() {
   // brightness
   lv_obj_t* g2 = group_box(body);
   lv_obj_t* br = row(g2, 36, 9);
-  lv_obj_set_style_pad_hor(br, 10, 0);
+  lv_obj_set_style_pad_hor(br, DPS(10), 0);
   lv_obj_t* ic = box(br, 20, 20, 0xB392F0, 6);
   lv_obj_center(label(ic, I_SUN, &icons_14, C_BG));
   label(br, "Brightness", &F12, C_TXT);
   lv_obj_t* sl = lv_slider_create(br);
   lv_obj_set_flex_grow(sl, 1);
-  lv_obj_set_height(sl, 6);
+  lv_obj_set_height(sl, DPS(6));
   lv_slider_set_range(sl, 10, 255);
   lv_slider_set_value(sl, _prefs.brightness, LV_ANIM_OFF);
   lv_obj_set_style_bg_color(sl, lv_color_hex(0x2D3640), LV_PART_MAIN);
   lv_obj_set_style_bg_opa(sl, LV_OPA_COVER, LV_PART_MAIN);
   lv_obj_set_style_bg_color(sl, lv_color_hex(C_ACCENT), LV_PART_INDICATOR);
   lv_obj_set_style_bg_color(sl, lv_color_hex(C_TXT), LV_PART_KNOB);
-  lv_obj_set_style_pad_all(sl, 6, LV_PART_KNOB);
-  lv_obj_set_ext_click_area(sl, 14);
+  lv_obj_set_style_pad_all(sl, DPS(6), LV_PART_KNOB);
+  lv_obj_set_ext_click_area(sl, DPS(14));
   lv_obj_add_event_cb(sl, [](lv_event_t* e) {
     lv_obj_t* s = lv_event_get_target(e);
     g_ui->prefs().brightness = lv_slider_get_value(s);
@@ -1798,7 +1803,7 @@ void UITask::show(CydScreen s) {
 static void splash() {
   lv_obj_t* root = screen_root();
   lv_obj_set_flex_align(root, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_row(root, 8, 0);
+  lv_obj_set_style_pad_row(root, DPS(8), 0);
   lv_obj_t* logo = box(root, 64, 64, C_ACC_SOFT, 18);
   lv_obj_center(label(logo, I_TOWER, &icons_18, C_ACCENT));
   label(root, "MeshSyd", &F16B, C_TXT);
@@ -1825,7 +1830,7 @@ void UITask::begin(DisplayDriver* disp, SensorManager* sensors, NodePrefs* node_
   lv_indev_drv_init(&indev_drv);
   indev_drv.type = LV_INDEV_TYPE_POINTER;
   indev_drv.read_cb = touch_cb;
-  indev_drv.scroll_limit = 6;   // start scrolling sooner on the resistive panel
+  indev_drv.scroll_limit = DP(6);   // start scrolling sooner on the resistive panel
   lv_indev_drv_register(&indev_drv);
 
   user_btn.begin();

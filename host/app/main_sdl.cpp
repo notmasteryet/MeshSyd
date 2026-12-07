@@ -1,7 +1,7 @@
 // MeshSyd desktop: the CYD touch view (ui/UITask.cpp, unchanged) in an SDL2 window, driving a real
 // MeshCore companion node over USB serial.
 //
-//   meshsyd-desktop <serial-port | host:port> [--scale N] [--headless] [--script "cmd; cmd; ..."]
+//   meshsyd-desktop <serial-port | host:port> [--scale N] [--size WxH] [--density D] [--headless] [--script "cmd; cmd; ..."]
 //   script commands: wait <ms> · tap <x> <y> · hold <x> <y> [ms] · size <W>x<H> (headless) · drag <x1> <y1> <x2> <y2> · key space|h · shot <file.bmp> · quit
 //   (coordinates in panel pixels, 240x320; used for screenshots and UI smoke tests)
 //   mouse = touch · Space = BOOT click (screen off/on) · H = BOOT hold (Home) · Esc / close = quit
@@ -48,6 +48,19 @@ static UITask ui_task(&board);
 static int W = 240, H = 320;
 static std::vector<uint16_t> g_fb(W * H);
 static SDL_Texture* g_tex = nullptr;
+// Density: the UI draws at the screen's real resolution with sizes and fonts scaled by D = 1..3
+// (ui/fonts/hd/meshsyd_density.cpp). total = output pixels per CYD pixel (window --scale x HiDPI factor,
+// or the tablet/phone rule on Android); D takes as much of it as fonts exist for, the panel is upscaled
+// by the rest (g_k, a whole number). E.g. Fire HD 8: total 2 -> D 2, k 1; Retina at --scale 2: D 2, k 2.
+void meshsyd_set_density(int d);
+static int g_density = 0;   // --density D for headless runs; 0 = from the window
+static int g_k = 1;         // output pixels per panel pixel
+static void pickDensity(int total) {
+  if (total < 1) total = 1;
+  int d = total <= 3 ? total : total % 3 == 0 ? 3 : total % 2 == 0 ? 2 : 3;
+  g_density = d;
+  g_k = std::max(1, total / d);
+}
 static bool g_fb_dirty = true;
 static int g_scale = 2;
 static bool g_mouse_down = false;
@@ -95,7 +108,7 @@ static void layoutPanel(SDL_Window* win, SDL_Renderer* ren) {
   SDL_GetWindowSize(win, &ww, &wh);
   g_px_per_pt = ww > 0 ? float(ow) / float(ww) : 1.0f;
   int pw = W, ph = H;
-  setPanelSize(ww / g_scale, wh / g_scale);
+  setPanelSize(ow / g_k, oh / g_k);
   if (W != pw || H != ph || !g_tex) {
     if (g_tex) SDL_DestroyTexture(g_tex);
     g_tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, W, H);
@@ -219,12 +232,13 @@ int main(int argc, char** argv) {
 }
 
 static int run(int argc, char** argv) {
-  if (argc < 2) { fprintf(stderr, "usage: %s <serial-port | host:port> [--scale N] [--size WxH] [--headless] [--script \"...\"]\n", argv[0]); return 2; }
+  if (argc < 2) { fprintf(stderr, "usage: %s <serial-port | host:port> [--scale N] [--size WxH] [--density D] [--headless] [--script \"...\"]\n", argv[0]); return 2; }
   bool headless = false;
   std::string script_src;
   for (int i = 2; i < argc; i++) {
     if (!strcmp(argv[i], "--scale") && i + 1 < argc) { g_scale = atoi(argv[++i]); if (g_scale < 1) g_scale = 2; }
     else if (!strcmp(argv[i], "--headless")) headless = true;
+    else if (!strcmp(argv[i], "--density") && i + 1 < argc) g_density = atoi(argv[++i]);
     else if (!strcmp(argv[i], "--size") && i + 1 < argc) { int w = 0, h = 0; if (sscanf(argv[++i], "%dx%d", &w, &h) == 2) setPanelSize(w, h); }
     else if (!strcmp(argv[i], "--script") && i + 1 < argc) script_src = argv[++i];
   }
@@ -275,6 +289,12 @@ static int run(int argc, char** argv) {
     }
 #endif
     ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC | SDL_RENDERER_TARGETTEXTURE);
+    {
+      int ow = 0, oh = 0, ww = 1, wh = 1;
+      SDL_GetRendererOutputSize(ren, &ow, &oh);
+      SDL_GetWindowSize(win, &ww, &wh);
+      pickDensity(g_scale * std::max(1, int(std::lround(float(ow) / float(ww)))));
+    }
 #ifdef __ANDROID__
     SDL_EnableScreenSaver();   // let the tablet sleep on its own timeout
 #endif
@@ -283,6 +303,7 @@ static int run(int argc, char** argv) {
 
   the_mesh.setListener(&ui_task);
   bool first_run = !SPIFFS.exists("/meshsyd");
+  meshsyd_set_density(g_density ? g_density : 1);   // before begin(): picks the fonts
   ui_task.begin(&display, &sensors, &g_prefs, &g_iface, nullptr, 0, "host", __DATE__);
   ui_task.resize(W, H);
   if (first_run) {   // no saved MeshSyd prefs yet: start in the computer's time zone (whole hours, like the UI)
