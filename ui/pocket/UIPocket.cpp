@@ -1,5 +1,6 @@
 // MeshSyd pocket view: Waveshare ESP32-C6-LCD-1.47 (ST7789 320x172 landscape) + rotary encoder.
-// Turn = move focus, press = select, hold press = back. BOOT: click = screen on/off, hold = Home.
+// Turn = move focus, press = select, hold the knob = the focused item's other action (on_hold()).
+// BOOT: click = back (on Home: screen off; when dark: wake), hold = Home.
 // Data and mesh logic live in ../MeshSydCore.cpp (shared with the CYD touch view).
 #include "meshsyd_ui.h"
 #include <SPIFFS.h>
@@ -39,7 +40,6 @@ static void close_modal() { if (g_modal) { lv_obj_del(g_modal); g_modal = nullpt
 void close_modal_ext() { if (g_modal) { close_modal(); if (g_ui) g_ui->show(g_ui->screen()); } }
 static void share_me_modal();
 static void delete_msg_modal(int slot);
-static void clear_chat_modal();
 static void input_screen(const char* title, const char* initial, int max_len, int mode, const char* hint);
 
 // =====================================================================
@@ -114,8 +114,22 @@ static bool encoder_btn() {
 static bool wheel_active();
 static void wheel_turn(int steps);
 static void wheel_press();
+static void wheel_hold();
+static void clear_chat_modal(int conv);
+static void flood_advert_modal();
 
-// Press is reported to LVGL on release, so a hold can mean "back" without also clicking.
+// Holding the knob runs the focused item's other action, if it has one: delete a message, clear a chat,
+// message a contact, flood an advert. (Back is the BOOT button.)
+static void on_hold(lv_obj_t* o, lv_event_cb_t cb, void* ud = nullptr) {
+  lv_obj_add_event_cb(o, cb, LV_EVENT_LONG_PRESSED, ud);   // LVGL never sends it itself: presses are reported on release
+}
+static void hold_action() {
+  if (wheel_active() && !g_modal) { wheel_hold(); return; }
+  lv_obj_t* f = lv_group_get_focused(g_grp);
+  if (f) lv_event_send(f, LV_EVENT_LONG_PRESSED, nullptr);
+}
+
+// Press is reported to LVGL on release, so a hold can run the other action without also clicking.
 static void enc_read_cb(lv_indev_drv_t* drv, lv_indev_data_t* data) {
   static bool down = false, long_fired = false;
   static unsigned long t0 = 0;
@@ -151,7 +165,7 @@ static void enc_read_cb(lv_indev_drv_t* drv, lv_indev_data_t* data) {
   }
 
   if (btn && !down) { down = true; t0 = now; long_fired = false; }
-  if (btn && down && !long_fired && now - t0 > ENC_LONG_MS) { long_fired = true; g_ui->goBack(); }
+  if (btn && down && !long_fired && now - t0 > ENC_LONG_MS) { long_fired = true; hold_action(); }
   if (!btn && down) {
     down = false;
     if (!long_fired) {
@@ -273,7 +287,7 @@ static lv_obj_t* screen_root(bool with_rail = false, CydScreen active = CydScree
   return content;
 }
 
-// Title row: optional back chevron (a hint only: hold the knob to go back), title, then the caller's extras.
+// Title row: optional back chevron (a hint only: BOOT goes back), title, then the caller's extras.
 static lv_obj_t* header(lv_obj_t* root, const char* title, bool back) {
   lv_obj_t* r = row(root, 26, 5);
   lv_obj_set_style_pad_top(r, DPS(2), 0);
@@ -431,6 +445,12 @@ static void wheel_press() {
   update_count();
 }
 
+// Typing wheel: holding the knob deletes the last character (the delete cell stays on the wheel too).
+static void wheel_hold() {
+  lv_textarea_del_char(g_ta);
+  update_count();
+}
+
 static void make_wheel(lv_obj_t* root, bool hex) {
   lv_obj_t* strip = row(root, 36, 3);
   lv_obj_set_flex_align(strip, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -491,7 +511,7 @@ static lv_obj_t* make_textarea(lv_obj_t* p, lv_coord_t h, const char* initial, i
   return ta;
 }
 
-// Text entry screen: title, field, hint, wheel. Hold the knob to cancel.
+// Text entry screen: title, field, hint, wheel. BOOT cancels; holding the knob deletes a character.
 static void input_screen(const char* title, const char* initial, int max_len, int mode, const char* hint) {
   lv_obj_t* root = screen_root();
   lv_obj_set_user_data(lv_scr_act(), (void*)(intptr_t)mode);
@@ -502,7 +522,7 @@ static void input_screen(const char* title, const char* initial, int max_len, in
   lv_obj_t* body = col(root, lv_pct(100), 1, 4);
   lv_obj_set_flex_grow(body, 1);
   g_ta = make_textarea(body, mode == 1 ? 62 : 32, initial, max_len, mode != 1);
-  lv_obj_t* h = small(body, hint && hint[0] ? hint : "Turn to pick \xC2\xB7 press to add \xC2\xB7 hold to cancel", C_TXT2);
+  lv_obj_t* h = small(body, hint && hint[0] ? hint : "Turn to pick \xC2\xB7 press to add \xC2\xB7 hold to delete", C_TXT2);
   lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
   lv_obj_set_width(h, lv_pct(100));
   make_wheel(root, mode == 5 || mode == 7 || mode == 9);
@@ -647,6 +667,7 @@ void UITask::buildHome() {
   lv_obj_set_style_radius(adv, DPS(8), 0);
   lv_obj_set_flex_align(adv, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   focusable(adv, [](lv_event_t* e) { g_ui->sendAdvert(); }, nullptr, F_RING_W);
+  on_hold(adv, [](lv_event_t* e) { flood_advert_modal(); });   // press: nearby (zero hop); hold: whole mesh
   label(adv, I_TOWER, &icons_14, C_ACC_INK);
   label(adv, "Send advert", &F12B, C_ACC_INK);
 
@@ -696,6 +717,7 @@ void UITask::buildChats() {
     lv_obj_set_style_radius(r, DPS(8), 0);
     if (c.unread) { lv_obj_set_style_bg_color(r, lv_color_hex(C_CARD), 0); lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0); }
     focusable(r, conv_click_cb, (void*)(intptr_t)order[i]);
+    on_hold(r, [](lv_event_t* e) { clear_chat_modal((int)(intptr_t)lv_event_get_user_data(e)); }, (void*)(intptr_t)order[i]);
     avatar(r, 24, c.name, false, c.is_channel);
     lv_obj_t* tc = col(r, 1, LV_SIZE_CONTENT, 0);
     lv_obj_set_flex_grow(tc, 1);
@@ -763,6 +785,7 @@ void UITask::buildConversation() {
                           (void*)m.text, F_RING);
     else focusable(b, [](lv_event_t* e) { delete_msg_modal((int)(intptr_t)lv_event_get_user_data(e)); },
                    (void*)(intptr_t)slot, F_RING);   // focus scrolls the history; press offers Delete
+    on_hold(b, [](lv_event_t* e) { delete_msg_modal((int)(intptr_t)lv_event_get_user_data(e)); }, (void*)(intptr_t)slot);
     if (c.is_channel && !m.out && m.sender[0]) small(b, m.sender, C_ACCENT);
     lv_obj_t* t = label(b, m.text, &F12, C_TXT);
     lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
@@ -795,7 +818,7 @@ void UITask::buildConversation() {
   // actions at the end of the history: focus starts here (newest)
   lv_obj_t* acts = row(list, 30, 6);
   lv_obj_set_flex_align(acts, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  if (shown) btn(acts, "Clear", 56, 26, C_CARD2, C_TXT2, [](lv_event_t* e) { clear_chat_modal(); });
+  if (shown) btn(acts, "Clear", 56, 26, C_CARD2, C_TXT2, [](lv_event_t* e) { clear_chat_modal(g_ui->openConvIdx()); });
   if (c.is_channel) btn(acts, "Key / share", 96, 26, C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->openChannelInfo(); });
   lv_obj_t* reply = btn(acts, I_SEND "  Reply", 96, 26, C_ACCENT, C_ACC_INK,
                         [](lv_event_t* e) { g_typing = false; g_ui->show(CydScreen::Compose); });
@@ -917,6 +940,7 @@ void UITask::buildContacts() {
     lv_obj_t* r = row(list, 32, 7);
     lv_obj_set_style_pad_hor(r, DPS(5), 0);
     focusable(r, contact_click_cb, (void*)(intptr_t)idx[i]);
+    on_hold(r, [](lv_event_t* e) { g_ui->messageContact((int)(intptr_t)lv_event_get_user_data(e)); }, (void*)(intptr_t)idx[i]);
     if (!first) first = r;
     bool person = ci.type == ADV_TYPE_CHAT;
     avatar(r, 22, ci.name, !person, false);
@@ -1315,11 +1339,11 @@ static void share_me_modal() {
   btn(r, "Whole mesh", 100, 30, C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->shareMe(true); });
 }
 
-// ---- delete messages (local only). Focus starts on Cancel; long-press also cancels. ----
-static void confirm_row(lv_obj_t* card, const char* action, lv_event_cb_t cb, void* ud) {
+// ---- confirmations. Focus starts on Cancel; BOOT also cancels. ----
+static void confirm_row(lv_obj_t* card, const char* action, lv_event_cb_t cb, void* ud, bool danger = true) {
   lv_obj_t* r = row(card, 32, 6);
   lv_obj_t* cancel = btn(r, "Cancel", 100, 30, C_CARD2, C_TXT, [](lv_event_t* e) { close_modal_ext(); });
-  btn(r, action, 100, 30, 0x5A1F1F, C_RED, cb, ud);
+  btn(r, action, 100, 30, danger ? 0x5A1F1F : C_ACCENT, danger ? C_RED : C_ACC_INK, cb, ud);
   lv_group_focus_obj(cancel);
 }
 
@@ -1344,20 +1368,32 @@ static void delete_msg_modal(int slot) {
   }, (void*)(intptr_t)slot);
 }
 
-static void clear_chat_modal() {
-  int k = g_ui->openConvIdx();
+// From the conversation (Clear) or the chat list (hold a chat).
+static void clear_chat_modal(int k) {
   if (k < 0) return;
   lv_obj_t* card = modal_card("Clear chat?", 230);
-  char note[80];
+  char note[96];
   int n = g_ui->convMsgCount(k);
-  snprintf(note, sizeof(note), "Deletes %d message%s from this device.", n, n == 1 ? "" : "s");
-  small(card, note, C_TXT2);
+  snprintf(note, sizeof(note), "Deletes %d message%s %s %s from this device.", n, n == 1 ? "" : "s",
+           g_ui->conv(k).is_channel ? "on" : "with", g_ui->conv(k).name);
+  lv_obj_t* nl = small(card, note, C_TXT2);
+  lv_label_set_long_mode(nl, LV_LABEL_LONG_WRAP);
+  lv_obj_set_width(nl, lv_pct(100));
   confirm_row(card, "Clear", [](lv_event_t* e) {
     close_modal();
-    g_ui->clearConversation(g_ui->openConvIdx());
+    g_ui->clearConversation((int)(intptr_t)lv_event_get_user_data(e));
     g_ui->toast("Chat cleared");
-    g_ui->show(CydScreen::Conversation);
-  }, nullptr);
+    g_ui->show(g_ui->screen());
+  }, (void*)(intptr_t)k);
+}
+
+// Home: hold Send advert = the whole mesh (flood), after asking.
+static void flood_advert_modal() {
+  lv_obj_t* card = modal_card("Advert to the whole mesh?", 250);
+  lv_obj_t* nl = small(card, "Flooded through every repeater. A press on Send advert reaches nearby nodes only.", C_TXT2);
+  lv_label_set_long_mode(nl, LV_LABEL_LONG_WRAP);
+  lv_obj_set_width(nl, lv_pct(100));
+  confirm_row(card, "Flood", [](lv_event_t* e) { g_ui->shareMe(true); }, nullptr, false);
 }
 
 // Time zone: the roller starts in edit mode, so turning changes it; press confirms.
@@ -1539,13 +1575,14 @@ static CydScreen back_of(CydScreen s, int open_conv) {
   }
 }
 
-// Hold the knob: leave scroll/edit mode, close a dialog, or go one screen back.
+// BOOT click: close a dialog, leave scroll/edit mode, leave the typing wheel, or go one screen back;
+// on Home, turn the screen off.
 void UITask::goBack() {
   if (g_modal) { g_time_lbl = nullptr; close_modal(); show(_screen); return; }
   if (lv_group_get_editing(g_grp)) { lv_group_set_editing(g_grp, false); return; }
   g_wheel = false; g_ta = nullptr;
   if (_screen == CydScreen::Compose && g_typing) { g_typing = false; show(CydScreen::Compose); return; }
-  if (_screen == CydScreen::Home) return;
+  if (_screen == CydScreen::Home) { screenOff(); return; }
   _delete_armed = false; _leave_armed = false;
   show(back_of(_screen, _open_conv));
 }
@@ -1654,10 +1691,10 @@ void UITask::loop() {
   unsigned long now = millis();
   ledLoop(now);
 
-  // BOOT button: click = screen on/off, hold = wake and go Home
+  // BOOT button: click = back (on Home: screen off; when dark: wake), hold = wake and go Home
   int ev = user_btn.check();
   if (ev == BUTTON_EVENT_CLICK) {
-    if (_screen_on) screenOff();
+    if (_screen_on) goBack();
     else wake();
   } else if (ev == BUTTON_EVENT_LONG_PRESS) {
     wake();

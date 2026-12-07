@@ -262,6 +262,7 @@ public:
   void joinChannelFromText(const char* text);
   void openLink(const char* url);   // meshcore://contact/add?... or channel/add?... (asks first)
   void addContactFromLink(const char* name, const char* hex_key, uint8_t type);
+  void messageContact(int contact_idx);   // straight to the chat (pocket: hold a contact)
   const char* nodeName() const { return _node_prefs ? _node_prefs->node_name : ""; }
   void adminOpen(CydScreen target);
   void submitLogin(const char* password);

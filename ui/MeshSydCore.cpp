@@ -662,6 +662,13 @@ void UITask::contactTypeChosen(uint8_t type) {
   show(CydScreen::Contacts);
 }
 
+void UITask::messageContact(int idx) {
+  ContactInfo ci;
+  if (!the_mesh.getContactByIdx(idx, ci)) return;
+  if (ci.type == ADV_TYPE_REPEATER) { toast("Repeaters don't take messages"); return; }
+  openConversation(findOrAddContactConv(ci));
+}
+
 void UITask::addContactFromLink(const char* name, const char* hex_key, uint8_t type) {
   uint8_t key[32];
   if (!parse_hex(hex_key, key, 32)) { toast("The link's key isn't 64 hex digits"); return; }
