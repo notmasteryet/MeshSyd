@@ -600,6 +600,16 @@ void UITask::buildHome() {
   } else snprintf(date, sizeof(date), "Clock not set");
   label(left, date, &F12, C_TXT2);
   if (clock_valid() && !the_mesh.clock_trusted) small(left, "time not confirmed", C_AMBER_TXT);
+  {   // what came back from the last advert (the Activity log, in Settings, has more)
+    char as[80];
+    if (advertStatus(as, sizeof(as))) {
+      lv_obj_t* al = label(left, as + strlen("Last "), &F10, C_TXT2);   // "Advert 19:42 · flood · heard 3 repeats"
+      lv_obj_set_style_text_font(al, &inter_10, 0);
+      lv_label_set_long_mode(al, LV_LABEL_LONG_WRAP);
+      lv_obj_set_width(al, lv_pct(100));
+      lv_obj_set_style_pad_top(al, DPS(3), 0);
+    }
+  }
   if (isBluetoothEnabled() && !conn) {
     char pin[32]; snprintf(pin, sizeof(pin), I_BT " PIN %06lu", (unsigned long)the_mesh.getBLEPin());
     lv_obj_t* pl = label(left, pin, &F12, C_ACCENT);
@@ -805,7 +815,11 @@ void UITask::buildConversation() {
       else if (c.is_channel) {
         if (m.echoes) snprintf(st, sizeof(st), "heard %u repeat%s", m.echoes, m.echoes == 1 ? "" : "s");
         else snprintf(st, sizeof(st), "sent");
-      } else if (m.status == 2) snprintf(st, sizeof(st), "delivered \xE2\x9C\x93");
+      } else if (m.status == 2) {
+        if (m.hops == 1) snprintf(st, sizeof(st), "delivered \xE2\x9C\x93 \xC2\xB7 direct");
+        else if (m.hops > 1 && m.hops <= 65) snprintf(st, sizeof(st), "delivered \xE2\x9C\x93 \xC2\xB7 %u hop%s", m.hops - 1, m.hops == 2 ? "" : "s");
+        else snprintf(st, sizeof(st), "delivered \xE2\x9C\x93");
+      }
       else if (m.status == 0) snprintf(st, sizeof(st), "sent");
       else if (m.status == 4) snprintf(st, sizeof(st), "not confirmed");
       else if (retryAttempt(m.tag) > 1) snprintf(st, sizeof(st), "retry %d/%d\xE2\x80\xA6", retryAttempt(m.tag), retryTotal(m.tag));
@@ -1573,10 +1587,46 @@ void UITask::buildSettings() {
   char radio[40];
   snprintf(radio, sizeof(radio), "%.3f \xC2\xB7 SF%d", _node_prefs->freq, _node_prefs->sf);
   settings_row(list, I_SIGNAL, C_GREEN, "Radio", radio, nullptr);
+  char nev[12]; snprintf(nev, sizeof(nev), "%d", eventCount());
+  settings_row(list, I_TOWER, C_ACCENT, "Activity", nev, [](lv_event_t* e) { g_ui->showActivity(); });
   char about[40];
   snprintf(about, sizeof(about), "MeshSyd " MESHSYD_VERSION " \xC2\xB7 %u mV", getBattMilliVolts());
   settings_row(list, I_INFO, C_TXT2, "About", about, nullptr);
   lv_group_focus_obj(first);
+}
+
+// Activity log: adverts sent (and the repeats heard), paths learned, new contacts. Newest first.
+// Rows are focusable so turning the knob scrolls through them.
+void UITask::buildActivity() {
+  lv_obj_t* root = screen_root();
+  header(root, "Activity", true);
+  lv_obj_t* list = col(root, lv_pct(100), 1, 0);
+  lv_obj_set_flex_grow(list, 1);
+  lv_obj_set_style_pad_bottom(list, DPS(4), 0);
+  scroll_list(list);
+  if (!_ev_count) {
+    lv_obj_t* l = small(list, "Nothing yet. Adverts you send, paths learned and new contacts show up here.", C_TXT2);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(l, lv_pct(100));
+    lv_obj_set_style_pad_top(l, DPS(12), 0);
+  }
+  for (int i = 0; i < _ev_count; i++) {
+    const CydEvent& e = eventAt(i);
+    lv_obj_t* r = row(list, LV_SIZE_CONTENT, 6);
+    lv_obj_set_style_pad_hor(r, DPS(5), 0);
+    lv_obj_set_style_pad_ver(r, DPS(4), 0);
+    lv_obj_set_style_radius(r, DPS(6), 0);
+    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    focusable(r);
+    const char* ic = e.kind == EV_ADVERT ? I_TOWER : e.kind == EV_PATH ? I_SIGNAL : I_USER;
+    label(r, ic, &icons_14, e.kind == EV_ADVERT ? C_ACCENT : e.kind == EV_PATH ? C_GREEN : C_AMBER);
+    char t[96]; eventText(e, t, sizeof(t));
+    lv_obj_t* tl = label(r, t, &F12, C_TXT);
+    lv_label_set_long_mode(tl, LV_LABEL_LONG_WRAP);
+    lv_obj_set_flex_grow(tl, 1);
+    char hm[8]; fmt_hm(e.ts, hm, sizeof(hm));
+    small(r, e.ts ? hm : "--:--", C_TXT3);
+  }
 }
 
 // =====================================================================
@@ -1600,6 +1650,7 @@ static CydScreen back_of(CydScreen s, int open_conv) {
     case CydScreen::ContactKey: return CydScreen::ContactName;
     case CydScreen::ContactType: return CydScreen::ContactKey;
     case CydScreen::SharePick: return CydScreen::ChannelInfo;
+    case CydScreen::Activity: return CydScreen::Settings;
     default: return CydScreen::Home;
   }
 }
@@ -1644,9 +1695,10 @@ void UITask::show(CydScreen s) {
     case CydScreen::ChannelKey:   buildChannelKey(); break;
     case CydScreen::ChannelInfo:  buildChannelInfo(); break;
     case CydScreen::ContactName:  input_screen("New contact: name", "", 31, 8, "How this contact will appear on your device."); break;
-    case CydScreen::ContactKey:   input_screen("Public key (64 hex)", "", 80, 9, "From their app: Settings \xE2\x80\xBA public key."); break;
+    case CydScreen::ContactKey:   input_screen("Public key (64 hex)", "", 80, 9, "From their app: Settings > public key."); break;
     case CydScreen::ContactType:  buildContactType(); break;
     case CydScreen::SharePick:    buildSharePick(); break;
+    case CydScreen::Activity:     buildActivity(); break;
   }
   // A rebuild of the same screen (new data) keeps the focus where the user left it.
   if (_screen == s && keep >= 0 && !g_modal) focus_nth(keep);

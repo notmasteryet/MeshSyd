@@ -31,9 +31,20 @@ QUEUE = [  # pending messages for CMD_SYNC_NEXT_MESSAGE
     bytes([16, 40, 0, 0]) + pub(0x50)[:6] + bytes([0xFF, 0]) + struct.pack("<I", NOW - 30) + b"Lunch at noon?",
 ]
 
+PATHS = {}   # pub -> out_path bytes, for contacts whose path was learned or reset at run time
+
 def contact_frame(code, c):
     p, t, pl, name, adv = c
-    return bytes([code]) + p + bytes([t, 0, pl]) + bytes(64) + s(name, 32) + struct.pack("<IiiI", adv, 35_470_000, -97_520_000, adv)
+    op = PATHS.get(p, b"")
+    return bytes([code]) + p + bytes([t, 0, pl]) + op + bytes(64 - len(op)) + s(name, 32) + struct.pack("<IiiI", adv, 35_470_000, -97_520_000, adv)
+
+def set_path(prefix, path_len, path=b""):
+    for i, c in enumerate(CONTACTS):
+        if c[0].startswith(prefix):
+            CONTACTS[i] = (c[0], c[1], path_len, c[3], int(time.time()))
+            PATHS[c[0]] = path
+            return c[0]
+    return None
 
 def handle(cmd, out, later):
     c = cmd[0]
@@ -62,11 +73,19 @@ def handle(cmd, out, later):
     elif c == 6:  out(bytes([0]))
     elif c == 56: out(bytes([24, 1]) + struct.pack("<hbbII", -112 + random.randint(-2, 2), -87, 26, 12, 340))
     elif c == 20: out(bytes([12]) + struct.pack("<HII", 3980, 120, 1024))
-    elif c == 2:  # SEND_TXT_MSG
+    elif c == 2:  # SEND_TXT_MSG: [2, type, attempt, ts(4), pub prefix(6), text]
         ack = random.getrandbits(32)
-        out(bytes([6, 0]) + struct.pack("<II", ack, 2500))
+        prefix = cmd[7:13]
+        k = next((c for c in CONTACTS if c[0].startswith(prefix)), None)
+        flood = k is not None and k[2] == 0xFF
+        out(bytes([6, 1 if flood else 0]) + struct.pack("<II", ack, 2500))
+        if flood:   # like a real node: the ACK comes back with a path (2 hops: Ridge Repeater, then 0x20…)
+            p = set_path(prefix, 2, bytes([0x30, 0x20]))
+            later(1.1, bytes([0x81]) + p)
         later(1.2, bytes([0x82]) + struct.pack("<II", ack, 1180))
-    elif c in (3, 7, 8, 9, 13, 15): out(bytes([0]))
+    elif c == 13:  # RESET_PATH
+        set_path(bytes(cmd[1:33]), 0xFF); out(bytes([0]))
+    elif c in (3, 7, 8, 9, 15): out(bytes([0]))
     elif c in (26, 27, 36):
         out(bytes([6, 1]) + struct.pack("<II", random.getrandbits(32), 4000))
     else:

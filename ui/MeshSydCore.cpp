@@ -68,7 +68,7 @@ void route_text(const ContactInfo& ci, char* buf, size_t n) {
     if (r && r->name[0]) snprintf(hop, sizeof(hop), "%s", r->name);
     else if (hsz == 1) snprintf(hop, sizeof(hop), "%02X", h[0]);
     else snprintf(hop, sizeof(hop), "%02X%02X", h[0], h[1]);
-    len += snprintf(buf + len, n - len, "%s%s", i ? " \xE2\x80\xBA " : "", hop);
+    len += snprintf(buf + len, n - len, "%s%s", i ? " > " : "", hop);
   }
 }
 
@@ -110,10 +110,16 @@ void UITask::loadHistory() {
   if (!f) return;
   HistHdr h;
   bool ok = f.read((uint8_t*)&h, sizeof(h)) == sizeof(h) && h.magic == HIST_MAGIC &&
-            h.msg_size == sizeof(CydMsg) && h.conv_size == sizeof(CydConv) &&
+            (h.msg_size == sizeof(CydMsg) || h.msg_size == CYD_MSG_V1_SIZE) && h.conv_size == sizeof(CydConv) &&
             h.max_msgs == CYD_MAX_MSGS && h.max_convs == CYD_MAX_CONVS &&
-            f.read((uint8_t*)_convs, sizeof(_convs)) == sizeof(_convs) &&
-            f.read((uint8_t*)_msgs, sizeof(CydMsg) * CYD_MAX_MSGS) == sizeof(CydMsg) * CYD_MAX_MSGS;
+            f.read((uint8_t*)_convs, sizeof(_convs)) == sizeof(_convs);
+  if (ok) {
+    memset(_msgs, 0, sizeof(CydMsg) * CYD_MAX_MSGS);
+    if (h.msg_size == sizeof(CydMsg))
+      ok = f.read((uint8_t*)_msgs, sizeof(CydMsg) * CYD_MAX_MSGS) == sizeof(CydMsg) * CYD_MAX_MSGS;
+    else   // older file: records without 'hops'
+      for (int i = 0; i < CYD_MAX_MSGS && ok; i++) ok = f.read((uint8_t*)&_msgs[i], CYD_MSG_V1_SIZE) == CYD_MSG_V1_SIZE;
+  }
   f.close();
   if (!ok) { memset(_convs, 0, sizeof(_convs)); memset(_msgs, 0, sizeof(CydMsg) * CYD_MAX_MSGS); return; }
   _msg_head = h.head % CYD_MAX_MSGS;
@@ -392,6 +398,13 @@ void UITask::onDiscoveredContact(ContactInfo& contact, bool is_new, uint8_t path
       }
     }
   }
+  if (is_new && contact.name[0]) {
+    char t[64];
+    const char* kind = contact.type == ADV_TYPE_REPEATER ? "repeater" : contact.type == ADV_TYPE_ROOM ? "room" :
+                       contact.type == ADV_TYPE_SENSOR ? "sensor" : "contact";
+    snprintf(t, sizeof(t), "New %s: %s", kind, contact.name);
+    logEvent(EV_CONTACT, t);
+  }
   _dirty = true;
 }
 
@@ -444,8 +457,63 @@ void UITask::onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& cd, const c
 }
 
 void UITask::onEchoHeard(uint32_t ui_tag, uint8_t count) {
+  for (int i = 0; i < _ev_count; i++)
+    if (_events[i].kind == EV_ADVERT && _events[i].tag == ui_tag) { _events[i].count = count; _dirty = true; return; }
   for (int i = 0; i < _msg_count; i++)
     if (_msgs[i].out && _msgs[i].tag == ui_tag) { _msgs[i].echoes = count; _dirty = true; historyChanged(); break; }
+}
+
+// A contact's route changed (learned from a returned path, e.g. the ACK of a flooded message).
+// Toast it when it differs from the last one we told the user about.
+void UITask::onPathUpdated(const ContactInfo& c) {
+  struct Seen { uint8_t pub[4]; uint8_t len; uint8_t path[8]; };
+  static Seen seen[8]; static uint8_t next = 0;
+  uint8_t plen = c.out_path_len == OUT_PATH_UNKNOWN ? 0 : (c.out_path_len & 63) * ((c.out_path_len >> 6) + 1);
+  if (plen > 8) plen = 8;
+  for (auto& s : seen)
+    if (memcmp(s.pub, c.id.pub_key, 4) == 0) {
+      if (s.len == c.out_path_len && memcmp(s.path, c.out_path, plen) == 0) return;
+      s.len = c.out_path_len; memcpy(s.path, c.out_path, plen);
+      goto changed;
+    }
+  { Seen& s = seen[next]; next = (next + 1) % 8;
+    memcpy(s.pub, c.id.pub_key, 4); s.len = c.out_path_len; memcpy(s.path, c.out_path, plen); }
+changed:
+  if (c.out_path_len == OUT_PATH_UNKNOWN) return;   // a reset, not something learned
+  char route[64], t[80];
+  route_text(c, route, sizeof(route));
+  snprintf(t, sizeof(t), "Path to %s: %s", c.name, route);
+  toast(t);
+  snprintf(t, sizeof(t), "%s: %s", c.name, route);
+  logEvent(EV_PATH, t);
+}
+
+void UITask::logEvent(uint8_t kind, const char* text, uint32_t tag, uint8_t flood) {
+  CydEvent& e = _events[_ev_head];
+  memset(&e, 0, sizeof(e));
+  e.ts = clock_valid() ? now_epoch() : 0;
+  e.kind = kind; e.tag = tag; e.flood = flood;
+  strncpy(e.text, text, sizeof(e.text) - 1);
+  if (kind == EV_ADVERT) _last_advert = _ev_head;
+  else if (_last_advert == _ev_head) _last_advert = -1;   // overwritten
+  _ev_head = (_ev_head + 1) % CYD_MAX_EVENTS;
+  if (_ev_count < CYD_MAX_EVENTS) _ev_count++;
+  _dirty = true;
+}
+
+void UITask::eventText(const CydEvent& e, char* buf, size_t n) const {
+  if (e.kind == EV_ADVERT && e.count)
+    snprintf(buf, n, "%s \xC2\xB7 heard %u repeat%s", e.text, e.count, e.count == 1 ? "" : "s");
+  else snprintf(buf, n, "%s", e.text);
+}
+
+bool UITask::advertStatus(char* buf, size_t n) const {
+  if (_last_advert < 0) return false;
+  const CydEvent& e = _events[_last_advert];
+  char hm[8]; fmt_hm(e.ts, hm, sizeof(hm));
+  int len = snprintf(buf, n, "Last advert %s \xC2\xB7 %s", e.ts ? hm : "--:--", e.flood ? "flood" : "nearby");
+  if (e.count && len < (int)n) snprintf(buf + len, n - len, " \xC2\xB7 heard %u repeat%s", e.count, e.count == 1 ? "" : "s");
+  return true;
 }
 
 void UITask::onACKRecv(uint32_t ack_crc) {
@@ -454,7 +522,16 @@ void UITask::onACKRecv(uint32_t ack_crc) {
     for (int a = 0; a < r.attempt && a < 4; a++) {
       if (r.acks[a] != ack_crc) continue;
       CydMsg* m = msgByTag(r.tag);
-      if (m && m->status != 2) { m->status = 2; _dirty = true; historyChanged(); }
+      if (m && m->status != 2) {
+        m->status = 2;
+        // The route it took: a one-off Direct went zero hop; otherwise the contact's path, which a flood
+        // delivery has just set (the ACK came back with the path).
+        ContactInfo* ci = the_mesh.lookupContactByPubKey(r.pub, 6);
+        if (r.route == CYD_ROUTE_DIRECT) m->hops = 1;
+        else if (r.route == CYD_ROUTE_AUTO || r.route == CYD_ROUTE_FLOOD)
+          m->hops = ci && ci->out_path_len != OUT_PATH_UNKNOWN ? (ci->out_path_len & 63) + 1 : 0;
+        _dirty = true; historyChanged();
+      }
 #ifdef MESH_DEBUG
       Serial.printf("MeshSyd: DM tag %lu delivered (ACK for attempt %d of %d)\n", (unsigned long)r.tag, a + 1, r.total);
 #endif
@@ -528,9 +605,20 @@ void UITask::retryTick(unsigned long now) {
 }
 
 // ---- actions ----
-void UITask::sendAdvert(bool flood) {
-  toast(the_mesh.uiAdvert(flood) ? (flood ? "Advert sent to the whole mesh" : "Advert sent to nearby nodes") : "Advert failed");
+// Sends our advert and logs it; repeaters re-sending a flood advert are counted (onEchoHeard).
+bool UITask::advertSend(bool flood) {
+  uint32_t tag = ++_tag_ctr;
+  the_mesh.uiTrackNextTx(tag, PAYLOAD_TYPE_ADVERT);
+  if (!the_mesh.uiAdvert(flood)) { the_mesh.uiTrackNextTx(0, 0); return false; }
+  logEvent(EV_ADVERT, flood ? "Advert sent (flood)" : "Advert sent (nearby)", tag, flood);
+  return true;
 }
+
+void UITask::sendAdvert(bool flood) {
+  toast(advertSend(flood) ? (flood ? "Advert sent to the whole mesh" : "Advert sent to nearby nodes") : "Advert failed");
+}
+
+void UITask::showActivity() { show(CydScreen::Activity); }
 
 void UITask::openConversation(int k) {
   if (k < 0) return;
@@ -683,7 +771,7 @@ void UITask::addContactFromLink(const char* name, const char* hex_key, uint8_t t
 
 void UITask::shareMe(bool flood) {
   close_modal_ext();
-  toast(the_mesh.uiAdvert(flood) ? (flood ? "Advert sent to the whole mesh" : "Advert sent to nearby nodes") : "Advert failed");
+  toast(advertSend(flood) ? (flood ? "Advert sent to the whole mesh" : "Advert sent to nearby nodes") : "Advert failed");
 }
 
 // ---- channel invites over (encrypted) DMs ----

@@ -22,7 +22,7 @@ class BaseChatMesh;
 #define CYD_MSG_LEN 160
 #define CYD_CONSOLE_LEN 1536
 
-enum class CydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, Settings, EditName, ContactDetail, Login, Status, Console, CliInput, PathEdit, PathInput, ChannelName, ChannelKey, ChannelInfo, ContactName, ContactKey, ContactType, SharePick };
+enum class CydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, Settings, EditName, ContactDetail, Login, Status, Console, CliInput, PathEdit, PathInput, ChannelName, ChannelKey, ChannelInfo, ContactName, ContactKey, ContactType, SharePick, Activity };
 
 struct CydMsg {
   uint32_t ts;           // epoch (our clock)
@@ -34,6 +34,21 @@ struct CydMsg {
   uint32_t tag;          // echo-tracking id for outgoing messages
   char     sender[24];   // channel messages: who said it
   char     text[CYD_MSG_LEN];
+  uint8_t  hops;         // delivered DMs: route length + 1 (1 = direct); 0 = unknown
+  uint8_t  reserved[3];
+};
+#define CYD_MSG_V1_SIZE offsetof(CydMsg, hops)   // history files written before 'hops' (migrated on load)
+
+// Activity log (RAM only): what the mesh told us back. Newest first in the UI.
+#define CYD_MAX_EVENTS 20
+enum : uint8_t { EV_ADVERT, EV_PATH, EV_CONTACT };
+struct CydEvent {
+  uint32_t ts;           // epoch (0 if the clock wasn't set)
+  uint32_t tag;          // adverts: echo-tracking tag
+  uint8_t  kind;         // EV_*
+  uint8_t  count;        // adverts: repeats heard
+  uint8_t  flood;        // adverts: 1 flood, 0 zero hop
+  char     text[49];
 };
 
 // Device-side DM auto-retry (RAM only; not part of the saved history).
@@ -93,6 +108,11 @@ class UITask : public AbstractUITask {
   uint16_t _msg_head = 0, _msg_count = 0;
   uint32_t _tag_ctr = 0;
   CydConv  _convs[CYD_MAX_CONVS];
+  CydEvent _events[CYD_MAX_EVENTS];
+  uint8_t  _ev_head = 0, _ev_count = 0;
+  int      _last_advert = -1;      // index into _events of our latest advert (-1 none)
+  void logEvent(uint8_t kind, const char* text, uint32_t tag = 0, uint8_t flood = 0);
+  bool advertSend(bool flood);
 
   CydScreen _screen = CydScreen::Home;
   int       _open_conv = -1;
@@ -245,6 +265,7 @@ public:
   void onDiscoveredContact(ContactInfo &contact, bool is_new, uint8_t path_len, const uint8_t* path) override;
   void onACKRecv(uint32_t ack_crc) override;
   void onEchoHeard(uint32_t ui_tag, uint8_t count) override;
+  void onPathUpdated(const ContactInfo& contact) override;
   void onTraceRecv(mesh::Packet *pkt, uint32_t tag, uint32_t auth_code, uint8_t flags,
                    const uint8_t *path_snrs, const uint8_t *path_hashes, uint8_t path_len) override;
 
@@ -306,5 +327,11 @@ public:
   void buildChannelInfo();
   void buildContactType();
   void buildSharePick();
+  void buildActivity();
   const CydConv& conv(int i) const { return _convs[i]; }
+  int eventCount() const { return _ev_count; }
+  const CydEvent& eventAt(int i) const { return _events[(_ev_head + CYD_MAX_EVENTS - 1 - i) % CYD_MAX_EVENTS]; }   // 0 = newest
+  void eventText(const CydEvent& e, char* buf, size_t n) const;   // with the repeats heard, for adverts
+  bool advertStatus(char* buf, size_t n) const;                  // "Last advert 19:42 · flood · heard 3 repeats"
+  void showActivity();
 };

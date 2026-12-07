@@ -9,6 +9,7 @@
 #define MAX_PATH_SIZE       64
 #define OUT_PATH_UNKNOWN    0xFF
 #define PAYLOAD_TYPE_TXT_MSG 0x02
+#define PAYLOAD_TYPE_ADVERT  0x04
 #define PAYLOAD_TYPE_GRP_TXT 0x05
 
 namespace mesh {

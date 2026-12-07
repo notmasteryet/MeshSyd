@@ -208,7 +208,12 @@ bool MyMesh::start(const char* app_name, NodePrefs* prefs, std::string* err) {
       }
     });
   };
-  _c.events.onSendConfirmed = [this](uint32_t ack, uint32_t) { defer([this, ack]() { if (_listener) _listener->onACKRecv(ack); }); };
+  // The node reports a learned path (PATH_UPDATED) just before the ACK it came with: hold the ACK until the
+  // contacts are refreshed, so the UI sees the route the message took.
+  _c.events.onSendConfirmed = [this](uint32_t ack, uint32_t) {
+    auto f = [this, ack]() { if (_listener) _listener->onACKRecv(ack); };
+    if (_refresh_pending) _after_refresh.push_back(f); else defer(f);
+  };
   _c.events.onNewContact = [this](const Contact& c) {
     bool is_new = true;
     upsert(c, &is_new);
@@ -218,7 +223,7 @@ bool MyMesh::start(const char* app_name, NodePrefs* prefs, std::string* err) {
     });
   };
   _c.events.onAdvert = [this](const PubKey&) { refreshContacts(); };
-  _c.events.onPathUpdated = [this](const PubKey&) { refreshContacts(); };
+  _c.events.onPathUpdated = [this](const PubKey& k) { _path_updates.push_back(k); refreshContacts(); };
   _c.events.onLoginResult = [this](const uint8_t* prefix, bool ok2, uint8_t perms) {
     std::array<uint8_t, 6> p; memcpy(p.data(), prefix, 6);
     defer([this, p, ok2, perms]() {
@@ -275,12 +280,11 @@ void MyMesh::loadChannels() {
 }
 
 void MyMesh::refreshContacts() {
-  if (_refresh_pending) return;
+  if (_refresh_pending) { _refresh_again = true; return; }
   _refresh_pending = true;
   _c.getContacts([this](const std::vector<Contact>* l, int) {
     _refresh_pending = false;
-    if (!l) return;
-    for (auto& c : *l) {
+    if (l) for (auto& c : *l) {
       bool is_new = false;
       upsert(c, &is_new);
       PubKey k = c.pub;
@@ -289,6 +293,15 @@ void MyMesh::refreshContacts() {
         if (ci && _listener) _listener->onDiscoveredContact(*ci, is_new, 0, nullptr);
       });
     }
+    if (_refresh_again) { _refresh_again = false; refreshContacts(); return; }   // keep the rest for that one
+    for (auto& k : _path_updates)
+      defer([this, k]() {
+        ContactInfo* ci = lookupContactByPubKey(k.data(), PUB_KEY_SIZE);
+        if (ci && _listener) _listener->onPathUpdated(*ci);
+      });
+    _path_updates.clear();
+    for (auto& f : _after_refresh) defer(std::move(f));
+    _after_refresh.clear();
   }, _contacts_since);
 }
 

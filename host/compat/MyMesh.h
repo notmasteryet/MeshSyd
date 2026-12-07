@@ -64,6 +64,7 @@ public:
     virtual void onLoginResult(const ContactInfo& contact, bool ok, uint8_t permissions) {}
     virtual void onStatusResult(const ContactInfo& contact, const uint8_t* data, uint8_t len) {}
     virtual void onEchoHeard(uint32_t ui_tag, uint8_t count) {}
+    virtual void onPathUpdated(const ContactInfo& contact) {}
     virtual ~Listener() {}
   };
 
@@ -127,6 +128,9 @@ private:
   int _num_contacts = 0;
   uint32_t _contacts_since = 0;
   bool _refresh_pending = false;
+  bool _refresh_again = false;                         // a change came in while a refresh was in flight
+  std::vector<meshsyd::PubKey> _path_updates;                   // contacts whose path the node reported changed
+  std::vector<std::function<void()>> _after_refresh;   // events that need the refreshed contacts (ACKs)
   ChannelDetails _channels[MAX_GROUP_CHANNELS];
   bool _chan_used[MAX_GROUP_CHANNELS] = {};
   std::deque<std::function<void()>> _events;

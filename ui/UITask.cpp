@@ -484,8 +484,25 @@ void UITask::buildHome() {
   // tap: nearby (zero hop); hold: choose zero hop / flood, like the MeshCore app's advert menu
   lv_obj_add_event_cb(adv, [](lv_event_t* e) { g_ui->sendAdvert(); }, LV_EVENT_SHORT_CLICKED, nullptr);
   lv_obj_add_event_cb(adv, [](lv_event_t* e) { advert_modal(); }, LV_EVENT_LONG_PRESSED, nullptr);
-  label(adv, I_TOWER, &icons_14, C_ACC_INK);
-  label(adv, "Send advert", &F12B, C_ACC_INK);
+  char as[80];
+  if (advertStatus(as, sizeof(as))) {
+    // two lines in the button: the action, and what came back from the last advert (details: Settings > Activity)
+    lv_obj_set_flex_flow(adv, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(adv, 0, 0);
+    lv_obj_t* top = row(adv, LV_SIZE_CONTENT, 7);
+    lv_obj_set_width(top, LV_SIZE_CONTENT);
+    lv_obj_clear_flag(top, LV_OBJ_FLAG_CLICKABLE);
+    label(top, I_TOWER, &icons_14, C_ACC_INK);
+    label(top, "Send advert", &F12B, C_ACC_INK);
+    lv_obj_t* al = label(adv, as + strlen("Last advert "), &F10, C_ACC_INK);   // "19:42 · flood · heard 3 repeats"
+    lv_obj_set_style_text_font(al, &inter_10, 0);
+    lv_obj_set_style_text_opa(al, LV_OPA_80, 0);
+    lv_label_set_long_mode(al, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_max_width(al, lv_pct(100), 0);
+  } else {
+    label(adv, I_TOWER, &icons_14, C_ACC_INK);
+    label(adv, "Send advert", &F12B, C_ACC_INK);
+  }
 
   tab_bar(root, CydScreen::Home, unread);
 }
@@ -679,7 +696,11 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
       else if (c.is_channel) {
         if (m.echoes) snprintf(st, sizeof(st), "heard %u repeat%s", m.echoes, m.echoes == 1 ? "" : "s");
         else snprintf(st, sizeof(st), "sent");
-      } else if (m.status == 2) snprintf(st, sizeof(st), "delivered \xE2\x9C\x93");
+      } else if (m.status == 2) {
+        if (m.hops == 1) snprintf(st, sizeof(st), "delivered \xE2\x9C\x93 \xC2\xB7 direct");
+        else if (m.hops > 1 && m.hops <= 65) snprintf(st, sizeof(st), "delivered \xE2\x9C\x93 \xC2\xB7 %u hop%s", m.hops - 1, m.hops == 2 ? "" : "s");
+        else snprintf(st, sizeof(st), "delivered \xE2\x9C\x93");
+      }
       else if (m.status == 0) snprintf(st, sizeof(st), "sent");
       else if (m.status == 4) snprintf(st, sizeof(st), "not confirmed");
       else if (retryAttempt(m.tag) > 1) snprintf(st, sizeof(st), "retry %d/%d\xE2\x80\xA6", retryAttempt(m.tag), retryTotal(m.tag));
@@ -1214,6 +1235,46 @@ static lv_obj_t* sub_header(lv_obj_t* root, const char* title, CydScreen back) {
   lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
   lv_obj_set_flex_grow(t, 1);
   return hd;
+}
+
+// Activity log: adverts sent (and the repeats heard), paths learned, new contacts. Newest first; RAM only.
+void UITask::buildActivity() {
+  lv_obj_t* root = screen_root();
+  sub_header(root, "Activity", CydScreen::Settings);
+  lv_obj_t* body = col(root, lv_pct(100), 1, 4);
+  lv_obj_set_flex_grow(body, 1);
+  lv_obj_set_style_pad_hor(body, DPS(8), 0);
+  lv_obj_set_style_pad_bottom(body, DPS(8), 0);
+  lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scroll_dir(body, LV_DIR_VER);
+  style_scrollbar(body);
+  if (!_ev_count) {
+    lv_obj_t* l = label(body, "Nothing yet. Adverts you send, paths learned and new contacts show up here.", &F12, C_TXT2);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(l, lv_pct(100));
+    lv_obj_set_style_pad_top(l, DPS(20), 0);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+  }
+  for (int i = 0; i < _ev_count; i++) {
+    const CydEvent& e = eventAt(i);
+    lv_obj_t* r = row(body, LV_SIZE_CONTENT, 8);
+    lv_obj_set_style_pad_ver(r, DPS(5), 0);
+    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, 0);
+    lv_obj_set_style_border_width(r, DPS(1), 0);
+    lv_obj_set_style_border_color(r, lv_color_hex(C_DIVIDER), 0);
+    const char* ic = e.kind == EV_ADVERT ? I_TOWER : e.kind == EV_PATH ? I_SIGNAL : I_USER;
+    uint32_t icc = e.kind == EV_ADVERT ? C_ACCENT : e.kind == EV_PATH ? C_GREEN : C_AMBER;
+    label(r, ic, &icons_14, icc);
+    char t[96]; eventText(e, t, sizeof(t));
+    lv_obj_t* tl = label(r, t, &F12, C_TXT);
+    lv_label_set_long_mode(tl, LV_LABEL_LONG_WRAP);
+    lv_obj_set_flex_grow(tl, 1);
+    char hm[8]; fmt_hm(e.ts, hm, sizeof(hm));
+    lv_obj_t* tm = label(r, e.ts ? hm : "--:--", &F10, C_TXT3);
+    lv_obj_set_style_text_font(tm, &inter_10, 0);
+  }
+  tab_bar(root, CydScreen::Settings, totalUnread());
 }
 
 static void fmt_dur(uint32_t s, char* b, size_t n) {
@@ -2024,6 +2085,10 @@ void UITask::buildSettings() {
   }
 #endif
 
+  lv_obj_t* g5 = group_box(body);
+  char nev[12]; snprintf(nev, sizeof(nev), "%d", eventCount());
+  settings_row(g5, I_TOWER, C_ACCENT, "Activity", nev, true, [](lv_event_t* e) { g_ui->showActivity(); });
+
   lv_obj_t* g4 = group_box(body);
   char about[48];
   snprintf(about, sizeof(about), "MeshSyd " MESHSYD_VERSION " \xC2\xB7 %u mV", getBattMilliVolts());
@@ -2060,9 +2125,10 @@ void UITask::show(CydScreen s) {
     case CydScreen::ChannelKey:   buildChannelKey(); break;
     case CydScreen::ChannelInfo:  buildChannelInfo(); break;
     case CydScreen::ContactName:  input_screen("New contact: name", "", 31, false, 8, CydScreen::Contacts, "How this contact will appear on your device."); break;
-    case CydScreen::ContactKey:   input_screen("Public key (64 hex)", "", 80, false, 9, CydScreen::ContactName, "From their app: Settings \xE2\x80\xBA public key. Spaces are fine."); break;
+    case CydScreen::ContactKey:   input_screen("Public key (64 hex)", "", 80, false, 9, CydScreen::ContactName, "From their app: Settings > public key. Spaces are fine."); break;
     case CydScreen::ContactType:  buildContactType(); break;
     case CydScreen::SharePick:    buildSharePick(); break;
+    case CydScreen::Activity:     buildActivity(); break;
   }
   _dirty = false;
 #ifdef MESH_DEBUG
