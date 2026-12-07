@@ -855,7 +855,7 @@ static void submit_text() {
   int mode = (int)(intptr_t)lv_obj_get_user_data(lv_scr_act());
   int n = strlen(buf);
   while (n && buf[n - 1] == ' ') buf[--n] = 0;
-  if (!n && mode != 3 && mode != 5 && mode != 7 && mode != 10) return;   // empty key = generate one   // empty password (guest) / empty route (direct) are allowed
+  if (!n && mode != 3 && mode != 5 && mode != 7 && mode != 10 && mode != 11) return;   // empty key = generate one   // empty password (guest) / empty route (direct) are allowed
   g_ta = nullptr; g_count = nullptr;
   switch (mode) {
     case 1: { uint8_t r = g_route; g_route = CYD_ROUTE_AUTO; g_ui->sendCompose(buf, r); break; }
@@ -868,6 +868,7 @@ static void submit_text() {
     case 8: g_ui->contactNameEntered(buf); break;
     case 9: g_ui->contactKeyEntered(buf); break;
     case 10: g_ui->setRegion(buf); g_ui->show(CydScreen::Settings); break;
+    case 11: g_ui->setContactSearch(buf); break;
   }
 }
 
@@ -1034,6 +1035,10 @@ void UITask::buildPathInput() {
                "Hex IDs in order, separated by spaces: e.g. a3 5f 1c. Empty = direct.");
 }
 
+void UITask::buildContactSearch() {
+  input_screen("Find contact", _ct_search, 20, false, 11, CydScreen::Contacts, "Part of a name, or the start of the key in hex (e.g. 3a7f). Empty = show all.");
+}
+
 void UITask::buildRegionName() {
   input_screen("Region", regionName(), 29, false, 10, CydScreen::Settings, "Floods (adverts, flooded DMs, channels) carry this region. Repeaters set up with regions pass only floods of regions they allow. Empty = none.");
 }
@@ -1060,9 +1065,12 @@ void UITask::buildContacts() {
   lv_obj_t* root = screen_root();
   int total = the_mesh.getNumContacts();
   lv_obj_t* tb = title_bar(root, "Contacts");
-  char kn[24]; snprintf(kn, sizeof(kn), "%d known", total);
-  lv_obj_t* kl = label(tb, kn, &F10, C_TXT2);
-  lv_obj_set_style_text_font(kl, &inter_10, 0);
+  lv_obj_t* fb = box(tb, LV_SIZE_CONTENT, 26, C_CARD2, 8);   // search by name or key
+  lv_obj_set_style_pad_hor(fb, DPS(8), 0);
+  pressable(fb, C_KEY);
+  lv_obj_add_event_cb(fb, nav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)CydScreen::ContactSearch);
+  lv_obj_t* fl = label(fb, "Find", &F12, C_ACCENT);
+  lv_obj_center(fl);
   icon_btn(tb, I_TOWER, 30, 26, C_CARD2, C_ACCENT, [](lv_event_t* e) { share_me_modal(); }, nullptr);
   icon_btn(tb, I_PLUS, 30, 26, C_CARD2, C_ACCENT, nav_cb, (void*)(intptr_t)CydScreen::ContactName);
 
@@ -1075,7 +1083,8 @@ void UITask::buildContacts() {
   lv_obj_set_style_bg_opa(seg, LV_OPA_COVER, 0);
   lv_obj_set_style_radius(seg, DPS(8), 0);
   lv_obj_set_style_pad_all(seg, DPS(2), 0);
-  const char* names[] = { "All", "People", "Repeaters" };
+  char all[16]; snprintf(all, sizeof(all), "All %d", total);
+  const char* names[] = { all, "People", "Repeaters" };
   for (int i = 0; i < 3; i++) {
     bool on = i == _contact_filter;
     lv_obj_t* s = box(seg, 1, 22, on ? C_KEY : 0, 6, on);
@@ -1085,6 +1094,17 @@ void UITask::buildContacts() {
     lv_obj_t* l = label(s, names[i], &F10, on ? C_TXT : C_TXT2);
     lv_obj_set_style_text_font(l, &inter_10, 0);
     lv_obj_center(l);
+  }
+  if (_ct_search[0]) {   // active search: tap to clear
+    lv_obj_t* sr = row(root, 26, 6);
+    lv_obj_set_style_pad_hor(sr, DPS(12), 0);
+    pressable(sr, C_CARD);
+    lv_obj_add_event_cb(sr, [](lv_event_t* e) { g_ui->setContactSearch(""); }, LV_EVENT_CLICKED, nullptr);
+    char q[48]; snprintf(q, sizeof(q), "Matching \xE2\x80\x9C%s\xE2\x80\x9D", _ct_search);
+    lv_obj_t* ql = label(sr, q, &F12, C_ACCENT);
+    lv_label_set_long_mode(ql, LV_LABEL_LONG_DOT);
+    lv_obj_set_flex_grow(ql, 1);
+    label(sr, I_CLOSE, &icons_14, C_TXT2);
   }
 
   lv_obj_t* list = col(root, lv_pct(100), 1, 0);
@@ -1102,9 +1122,7 @@ void UITask::buildContacts() {
   for (int i = MAX_ANON_CONTACTS; i < the_mesh.getTotalContactSlots(); i++) {
     ContactInfo ci;
     if (!the_mesh.getContactByIdx(i, ci) || !ci.name[0]) continue;
-    bool person = ci.type == ADV_TYPE_CHAT;
-    if (_contact_filter == 1 && !person) continue;
-    if (_contact_filter == 2 && person) continue;
+    if (!contactShown(ci)) continue;
     if (n < CAP) { idx[n] = i; mod[n] = ci.lastmod; n++; }
     else {
       int w = 0; for (int k = 1; k < CAP; k++) if (mod[k] < mod[w]) w = k;
@@ -1117,7 +1135,7 @@ void UITask::buildContacts() {
     idx[j + 1] = vi; mod[j + 1] = vm;
   }
   if (n == 0) {
-    lv_obj_t* e = label(list, "Nobody heard yet.\nSend an advert from Home.", &F12, C_TXT3);
+    lv_obj_t* e = label(list, _ct_search[0] ? "No contact matches." : "Nobody heard yet.\nSend an advert from Home.", &F12, C_TXT3);
     lv_obj_set_width(e, lv_pct(100));
     lv_obj_set_style_text_align(e, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_pad_top(e, DPS(20), 0);
@@ -1142,7 +1160,7 @@ void UITask::buildContacts() {
     const char* kind = ci.type == ADV_TYPE_REPEATER ? "Repeater \xC2\xB7 " : ci.type == ADV_TYPE_ROOM ? "Room \xC2\xB7 " : ci.type == ADV_TYPE_SENSOR ? "Sensor \xC2\xB7 " : "";
     char route[40], meta[56];
     route_text(ci, route, sizeof(route));
-    snprintf(meta, sizeof(meta), "%s%s", kind, route);
+    snprintf(meta, sizeof(meta), "%s%s%s", isIgnored(ci.id.pub_key) ? "Ignored \xC2\xB7 " : "", kind, route);
     lv_obj_t* ml = label(tc, meta, &F10, C_TXT2);
     lv_obj_set_style_text_font(ml, &inter_10, 0);
     lv_label_set_long_mode(ml, LV_LABEL_LONG_DOT);
@@ -1258,6 +1276,10 @@ void UITask::buildContactDetail() {
     action_btn(a2, I_CLOSE, "Confirm", 0x5A1F1F, C_RED, [](lv_event_t* e) { g_ui->contactDelete(); });
   else
     action_btn(a2, I_CLOSE, "Delete", C_CARD2, C_RED, [](lv_event_t* e) { g_ui->contactDelete(); });
+  if (isIgnored(ci.id.pub_key))
+    action_btn(a2, I_BELL, "Unignore", 0x3A2E12, C_AMBER_TXT, [](lv_event_t* e) { g_ui->toggleIgnore(); });
+  else
+    action_btn(a2, I_BELL, "Ignore", C_CARD2, C_TXT2, [](lv_event_t* e) { g_ui->toggleIgnore(); });
   if (node && (hasSavedPassword(ci.id.pub_key) || isAdminFor(ci.id.pub_key))) {
     lv_obj_t* fr = row(body, 34, 6);
     lv_obj_set_flex_align(fr, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -1564,11 +1586,11 @@ static lv_obj_t* chip(lv_obj_t* p, const char* text, uint32_t bg, uint32_t fg) {
 }
 
 void UITask::buildPathEdit() {
-  ContactInfo* cp = the_mesh.lookupContactByPubKey(_detail_pub, 32);
-  if (!cp) { show(CydScreen::Contacts); return; }
+  ContactInfo* cp = _pe_trace ? nullptr : the_mesh.lookupContactByPubKey(_detail_pub, 32);
+  if (!cp && !_pe_trace) { show(CydScreen::Contacts); return; }
   lv_obj_t* root = screen_root();
-  char t[48]; snprintf(t, sizeof(t), "Route to %s", cp->name);
-  sub_header(root, t, CydScreen::ContactDetail);
+  char t[48]; snprintf(t, sizeof(t), "Route to %s", cp ? cp->name : "");
+  sub_header(root, _pe_trace ? "Trace route" : t, _pe_trace ? CydScreen::Settings : CydScreen::ContactDetail);
 
   lv_obj_t* body = col(root, lv_pct(100), 1, 6);
   lv_obj_set_flex_grow(body, 1);
@@ -1593,10 +1615,18 @@ void UITask::buildPathEdit() {
     lv_obj_add_event_cb(c, pe_rm_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
   }
   label(rc, I_RIGHT, &icons_14, C_TXT3);
-  chip(rc, cp->name, C_CARD2, C_TXT);
+  chip(rc, cp ? cp->name : "and back", C_CARD2, C_TXT);
 
-  lv_obj_t* hint = label(body, _pe_n ? "Tap a hop to remove it. Add repeaters, or type IDs:" : "No hops = direct. Add repeaters, or type IDs:", &F10, C_TXT2);
+  if (_pe_trace && _trace_result[0]) {
+    lv_obj_t* res = label(body, _trace_result, &F12, _trace_tag ? C_TXT2 : C_ACCENT);
+    lv_label_set_long_mode(res, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(res, lv_pct(100));
+  }
+  lv_obj_t* hint = label(body, _pe_trace ? (_pe_n ? "Tap a hop to remove it. The trace turns around at the last one." : "Add repeaters in order, or type IDs:")
+                         : _pe_n ? "Tap a hop to remove it. Add repeaters, or type IDs:" : "No hops = direct. Add repeaters, or type IDs:", &F10, C_TXT2);
   lv_obj_set_style_text_font(hint, &inter_10, 0);
+  lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
+  lv_obj_set_width(hint, lv_pct(100));
 
   // repeater picker, most recently heard first
   lv_obj_t* list = col(body, lv_pct(100), 1, 0);
@@ -1610,7 +1640,7 @@ void UITask::buildPathEdit() {
     ContactInfo r;
     if (!the_mesh.getContactByIdx(i, r) || !r.name[0]) continue;
     if (r.type != ADV_TYPE_REPEATER && r.type != ADV_TYPE_ROOM) continue;
-    if (memcmp(r.id.pub_key, _detail_pub, 32) == 0) continue;
+    if (!_pe_trace && memcmp(r.id.pub_key, _detail_pub, 32) == 0) continue;
     if (n < CAP) { idx[n] = i; mod[n] = r.lastmod; n++; }
     else { int w = 0; for (int k = 1; k < CAP; k++) if (mod[k] < mod[w]) w = k; if (r.lastmod > mod[w]) { idx[w] = i; mod[w] = r.lastmod; } }
   }
@@ -1639,6 +1669,14 @@ void UITask::buildPathEdit() {
   lv_obj_t* bar = row(root, 46, 8);
   lv_obj_set_style_pad_hor(bar, DPS(8), 0);
   lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  if (_pe_trace) {
+    lv_obj_t* b2 = action_btn(bar, I_HASH, "IDs", C_CARD2, C_TXT, nav_cb);
+    lv_obj_remove_event_cb(b2, nav_cb);
+    lv_obj_add_event_cb(b2, nav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)CydScreen::PathInput);
+    lv_obj_t* b3 = action_btn(bar, I_TOWER, "Send trace", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->traceSend(); });
+    lv_obj_set_width(b2, DPS(70)); lv_obj_set_width(b3, DPS(140));
+    return;
+  }
   lv_obj_t* b1 = action_btn(bar, I_SYNC, "Flood", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->pathEditSave(true); });
   lv_obj_t* b2 = action_btn(bar, I_HASH, "IDs", C_CARD2, C_TXT, nav_cb);
   lv_obj_remove_event_cb(b2, nav_cb);
@@ -2227,7 +2265,8 @@ void UITask::buildSettings() {
 
   lv_obj_t* g5 = group_box(body);
   char nev[12]; snprintf(nev, sizeof(nev), "%d", eventCount());
-  settings_row(g5, I_TOWER, C_ACCENT, "Activity", nev, true, [](lv_event_t* e) { g_ui->showActivity(); });
+  settings_row(g5, I_TOWER, C_ACCENT, "Activity", nev, false, [](lv_event_t* e) { g_ui->showActivity(); });
+  settings_row(g5, I_SIGNAL, C_GREEN, "Trace route", "", true, [](lv_event_t* e) { g_ui->traceOpen(); });
 
   lv_obj_t* g4 = group_box(body);
   char about[48];
@@ -2267,6 +2306,7 @@ void UITask::show(CydScreen s) {
     case CydScreen::Settings:     buildSettings(); break;
     case CydScreen::EditName:     buildEditName(); break;
     case CydScreen::RegionName:   buildRegionName(); break;
+    case CydScreen::ContactSearch: buildContactSearch(); break;
     case CydScreen::ContactDetail: buildContactDetail(); break;
     case CydScreen::Login:        buildLogin(); break;
     case CydScreen::Status:       buildStatus(); break;
@@ -2395,7 +2435,7 @@ void UITask::textKey(int key) {
 // Screens with typed input or an open modal: a rebuild would throw away what's being edited.
 bool UITask::isTypingScreen() const {
   return _screen == CydScreen::Compose || _screen == CydScreen::EditName || _screen == CydScreen::Login ||
-         _screen == CydScreen::RegionName ||
+         _screen == CydScreen::RegionName || _screen == CydScreen::ContactSearch ||
          _screen == CydScreen::CliInput || _screen == CydScreen::PathInput ||
          _screen == CydScreen::ChannelName || _screen == CydScreen::ChannelKey ||
          _screen == CydScreen::ContactName || _screen == CydScreen::ContactKey || g_modal;

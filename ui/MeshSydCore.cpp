@@ -601,6 +601,7 @@ void UITask::onMessageRecv(mesh::Packet* pkt, const ContactInfo& from, uint8_t t
     return;
   }
   if (txt_type != TXT_TYPE_PLAIN && txt_type != TXT_TYPE_SIGNED_PLAIN) return;
+  if (isIgnored(from.id.pub_key)) return;   // ACKed by the core already; just not shown
   // A sender's retry (its ACK from us got lost) arrives as a new packet with the same timestamp and text.
   // The core still ACKs it; we just don't show it twice.
   {
@@ -639,6 +640,7 @@ void UITask::onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& cd, const c
     memcpy(sender, text, sep - text); sender[sep - text] = 0;
     body = sep + 2;
   }
+  if (ignoredSender(sender)) return;
   addMsg(k, false, sender, body, now_epoch(), 0, 0);
   noteArrival(pkt);
   wake();
@@ -852,9 +854,36 @@ void UITask::contactDelete() {
 }
 
 // ---- route editor ----
+void UITask::traceOpen() {
+  if (!_pe_trace) { _pe_n = 0; _pe_hsz = 1; _trace_result[0] = 0; }   // reopening keeps the last route
+  _pe_trace = true;
+  show(CydScreen::PathEdit);
+}
+
+// Out along the hops, turn around at the last one, back the same way: a b c b a.
+void UITask::traceSend() {
+  if (!_pe_n) { toast("Add at least one repeater"); return; }
+  uint8_t path[MAX_PATH_SIZE]; int n = 0;
+  for (int i = 0; i < _pe_n; i++) { memcpy(&path[n], _pe_path[i], _pe_hsz); n += _pe_hsz; }
+  for (int i = _pe_n - 2; i >= 0; i--) { memcpy(&path[n], _pe_path[i], _pe_hsz); n += _pe_hsz; }
+  uint8_t flags = _pe_hsz == 1 ? 0 : _pe_hsz == 2 ? 1 : _pe_hsz == 4 ? 2 : 3;
+  uint32_t timeout = 0;
+  _trace_tag = esp_random() | 1;
+  if (!the_mesh.uiSendTrace(path, n, flags, _trace_tag, timeout)) {
+    _trace_tag = 0;
+    snprintf(_trace_result, sizeof(_trace_result), "Trace failed to send");
+  } else {
+    _trace_sent = millis();
+    _trace_deadline = _trace_sent + (timeout ? timeout : 8000) + 3000;
+    snprintf(_trace_result, sizeof(_trace_result), "Tracing\xE2\x80\xA6");
+  }
+  show(CydScreen::PathEdit);
+}
+
 void UITask::pathEditOpen() {
   ContactInfo* ci = the_mesh.lookupContactByPubKey(_detail_pub, 32);
   if (!ci) return;
+  _pe_trace = false;
   _pe_n = 0; _pe_hsz = 1;
   if (ci->out_path_len != OUT_PATH_UNKNOWN) {
     _pe_hsz = (ci->out_path_len >> 6) + 1;
@@ -1072,6 +1101,55 @@ void UITask::leaveChannel() {
 }
 
 // ---- remote admin ----
+void UITask::loadIgnored() {
+  memset(_ign, 0, sizeof(_ign));
+  File f = SPIFFS.open("/meshsyd_ign", "r");
+  if (f) { f.read((uint8_t*)_ign, sizeof(_ign)); f.close(); }
+  for (auto& e : _ign) e.name[sizeof(e.name) - 1] = 0;
+}
+
+void UITask::saveIgnored() {
+  File f = SPIFFS.open("/meshsyd_ign", "w");
+  if (f) { f.write((const uint8_t*)_ign, sizeof(_ign)); f.close(); }
+}
+
+static bool ign_used(const uint8_t* p) { for (int i = 0; i < 6; i++) if (p[i]) return true; return false; }
+
+bool UITask::isIgnored(const uint8_t* pub) const {
+  for (auto& e : _ign) if (ign_used(e.pub) && memcmp(e.pub, pub, 6) == 0) return true;
+  return false;
+}
+
+// Channel senders are just names (not verified): match the ignored contact's current name, or the
+// name it had when ignored.
+bool UITask::ignoredSender(const char* sender) const {
+  if (!sender || !sender[0]) return false;
+  for (auto& e : _ign) {
+    if (!ign_used(e.pub)) continue;
+    ContactInfo* c = the_mesh.lookupContactByPubKey(e.pub, 6);
+    if ((c && strcmp(c->name, sender) == 0) || strcmp(e.name, sender) == 0) return true;
+  }
+  return false;
+}
+
+void UITask::toggleIgnore() {
+  ContactInfo* c = the_mesh.lookupContactByPubKey(_detail_pub, 32);
+  if (!c) return;
+  if (isIgnored(_detail_pub)) {
+    for (auto& e : _ign) if (memcmp(e.pub, _detail_pub, 6) == 0) memset(&e, 0, sizeof(e));
+    toast("No longer ignored");
+  } else {
+    Ignored* slot = nullptr;
+    for (auto& e : _ign) if (!ign_used(e.pub)) { slot = &e; break; }
+    if (!slot) { toast("Ignore list is full (16)"); return; }
+    memcpy(slot->pub, _detail_pub, 6);
+    strncpy(slot->name, c->name, sizeof(slot->name) - 1);
+    toast("Ignored: their messages won't show");
+  }
+  saveIgnored();
+  show(CydScreen::ContactDetail);
+}
+
 void UITask::loadPasswords() {
   memset(_pws, 0, sizeof(_pws));
   File f = SPIFFS.open("/meshsyd_pw", "r");
@@ -1205,6 +1283,43 @@ void UITask::repeaterAdvert() {
   adminOpen(CydScreen::Console);
 }
 
+void UITask::setContactSearch(const char* q) {
+  while (*q == ' ') q++;
+  strncpy(_ct_search, q, sizeof(_ct_search) - 1);
+  _ct_search[sizeof(_ct_search) - 1] = 0;
+  show(CydScreen::Contacts);
+}
+
+static char lower_c(char c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
+
+bool UITask::contactShown(const ContactInfo& ci) const {
+  bool person = ci.type == ADV_TYPE_CHAT;
+  if (_contact_filter == 1 && !person) return false;
+  if (_contact_filter == 2 && person) return false;
+  if (!_ct_search[0]) return true;
+  // name: case-insensitive substring
+  for (const char* s = ci.name; *s; s++) {
+    const char* a = s; const char* b = _ct_search;
+    while (*a && *b && lower_c(*a) == lower_c(*b)) { a++; b++; }
+    if (!*b) return true;
+  }
+  // key: hex prefix, spaces ignored ("3031", "30 31")
+  char hex[24]; int n = 0;
+  for (const char* b = _ct_search; *b && n < (int)sizeof(hex) - 1; b++) {
+    char c = lower_c(*b);
+    if (c == ' ') continue;
+    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+    hex[n++] = c;
+  }
+  if (n < 2) return false;
+  for (int i = 0; i < n; i++) {
+    uint8_t v = ci.id.pub_key[i / 2];
+    char c = "0123456789abcdef"[i % 2 ? v & 15 : v >> 4];
+    if (c != hex[i]) return false;
+  }
+  return true;
+}
+
 const char* UITask::regionName() const { return the_mesh.uiDefaultScope(); }
 
 void UITask::setRegion(const char* name) {
@@ -1307,6 +1422,22 @@ void UITask::contactPing() {
 
 void UITask::onTraceRecv(mesh::Packet* pkt, uint32_t tag, uint32_t auth_code, uint8_t flags,
                          const uint8_t* path_snrs, const uint8_t* path_hashes, uint8_t path_len) {
+  if (_trace_tag && tag == _trace_tag) {   // built trace: round trip + SNR heard at each hop, then ours
+    _trace_tag = 0;
+    uint8_t hops = path_len >> (flags & 0x03), hsz = 1 << (flags & 0x03);
+    unsigned long rtt = millis() - _trace_sent;
+    int len = snprintf(_trace_result, sizeof(_trace_result), "%lu.%lu s \xC2\xB7 SNR", rtt / 1000, (rtt % 1000) / 100);
+    for (int i = 0; i < hops && len < (int)sizeof(_trace_result) - 24; i++) {
+      char nm[12];
+      ContactInfo* r = the_mesh.lookupContactByPubKey(&path_hashes[i * hsz], hsz);
+      if (r && r->name[0]) snprintf(nm, sizeof(nm), "%.8s", r->name); else snprintf(nm, sizeof(nm), "%02X", path_hashes[i * hsz]);
+      len += snprintf(_trace_result + len, sizeof(_trace_result) - len, "%s %s %d", i ? "," : "", nm, (int8_t)path_snrs[i] / 4);
+    }
+    if (len < (int)sizeof(_trace_result) - 12)
+      snprintf(_trace_result + len, sizeof(_trace_result) - len, ", you %d dB", (int)pkt->getSNR());
+    _dirty = true;
+    return;
+  }
   if (!_ping_tag || tag != _ping_tag) return;
   _ping_tag = 0;
   uint8_t hops = path_len >> (flags & 0x03);
@@ -1410,6 +1541,7 @@ void UITask::coreBegin(DisplayDriver* disp, SensorManager* sensors, NodePrefs* n
   loadPrefs();
   if (rtc_hw_trusted) the_mesh.clock_trusted = true;   // a running DS3231 beats drifting repeater clocks
   loadPasswords();
+  loadIgnored();
 
   F10 = inter_10;   F10.fallback = &icons_14;
   F12 = inter_12;   F12.fallback = &icons_14;
@@ -1432,6 +1564,11 @@ void UITask::coreTick(unsigned long now) {
   if (_status_pending && now > _status_deadline) { _status_pending = false; toast("No status reply"); _dirty = true; }
   if (_nb_pending && now > _nb_deadline) { _nb_pending = false; toast("No neighbors reply"); _dirty = true; }
   if (_cli_pending && now > _cli_deadline) { _cli_pending = false; consoleAppend("", "(no reply)"); }
+  if (_trace_tag && now > _trace_deadline) {
+    _trace_tag = 0;
+    snprintf(_trace_result, sizeof(_trace_result), "No reply (a hop didn't answer, or the trace got lost)");
+    if (_screen == CydScreen::PathEdit) _dirty = true;
+  }
   if (_ping_tag && now > _ping_deadline) {
     _ping_tag = 0;
     snprintf(_ping_result, sizeof(_ping_result), "No reply");

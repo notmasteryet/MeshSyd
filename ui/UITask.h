@@ -22,7 +22,7 @@ class BaseChatMesh;
 #define CYD_MSG_LEN 160
 #define CYD_CONSOLE_LEN 1536
 
-enum class CydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, Settings, EditName, ContactDetail, Login, Status, Console, CliInput, PathEdit, PathInput, ChannelName, ChannelKey, ChannelInfo, ContactName, ContactKey, ContactType, SharePick, Activity, MsgInfo, Neighbors, RegionName };
+enum class CydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, Settings, EditName, ContactDetail, Login, Status, Console, CliInput, PathEdit, PathInput, ChannelName, ChannelKey, ChannelInfo, ContactName, ContactKey, ContactType, SharePick, Activity, MsgInfo, Neighbors, RegionName, ContactSearch };
 
 struct CydMsg {
   uint32_t ts;           // epoch (our clock)
@@ -151,6 +151,7 @@ class UITask : public AbstractUITask {
   CydScreen _screen = CydScreen::Home;
   int       _open_conv = -1;
   int       _contact_filter = 0;   // 0 all, 1 people, 2 repeaters/rooms
+  char      _ct_search[24] = "";   // Contacts: name substring (any case) or key hex prefix
   bool      _dirty = true;
   bool      _screen_on = true;
   bool      _swallow_touch = false;
@@ -168,6 +169,10 @@ class UITask : public AbstractUITask {
   // route editor
   uint8_t   _pe_path[8][4];   // hop hashes (up to 4 bytes each)
   uint8_t   _pe_n = 0, _pe_hsz = 1;
+  bool      _pe_trace = false;        // PathEdit builds a trace route (Settings) instead of a contact's route
+  uint32_t  _trace_tag = 0;
+  unsigned long _trace_sent = 0, _trace_deadline = 0;
+  char      _trace_result[120] = "";
   // channels
   char      _new_ch_name[32] = "";
   int       _info_chan = -1;
@@ -206,6 +211,13 @@ class UITask : public AbstractUITask {
   // saved admin passwords (flash, /meshsyd_pw), one per node
   struct SavedPw { uint8_t pub[6]; char pw[24]; };
   SavedPw   _pws[8];
+  // ignored contacts (flash, /meshsyd_ign): their DMs and their-name channel messages aren't shown.
+  // The radio still ACKs their DMs, so they don't keep retrying.
+  struct Ignored { uint8_t pub[6]; char name[32]; };
+  Ignored   _ign[16];
+  void      loadIgnored();
+  void      saveIgnored();
+  bool      ignoredSender(const char* channel_sender) const;
   void      loadPasswords();
   void      savePasswords();
   const char* savedPassword(const uint8_t* pub) const;
@@ -274,6 +286,11 @@ public:
   void sendAdvert(bool flood = false);   // zero hop (nearby) or flood (whole mesh)
   bool openConvIsDm() const { return _open_conv >= 0 && !_convs[_open_conv].is_channel; }
   void setContactFilter(int f) { _contact_filter = f; show(CydScreen::Contacts); }
+  void setContactSearch(const char* q);
+  const char* contactSearch() const { return _ct_search; }
+  bool contactShown(const ContactInfo& ci) const;   // type filter + search
+  bool isIgnored(const uint8_t* pub) const;
+  void toggleIgnore();                              // the contact on ContactDetail
   void toast(const char* text);
   void onTouchActivity();
   bool consumeWakeTouch();
@@ -320,6 +337,9 @@ public:
   void contactResetPath();
   void contactDelete();
   void pathEditOpen();
+  void traceOpen();                      // Settings: build a route and trace it out and back
+  void traceSend();
+  bool traceMode() const { return _pe_trace; }
   void pathEditAdd(int contact_idx);
   void pathEditRemove(int hop);
   void pathEditSave(bool flood);
@@ -391,6 +411,7 @@ public:
   void buildMsgInfo();
   void buildNeighbors();
   void buildRegionName();
+  void buildContactSearch();
   const CydConv& conv(int i) const { return _convs[i]; }
   int eventCount() const { return _ev_count; }
   const CydEvent& eventAt(int i) const { return _events[(_ev_head + CYD_MAX_EVENTS - 1 - i) % CYD_MAX_EVENTS]; }   // 0 = newest

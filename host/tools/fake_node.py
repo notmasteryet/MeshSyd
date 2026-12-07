@@ -104,7 +104,13 @@ def handle(cmd, out, later):
         SCOPE[0] = bytes(cmd[1:32]) if len(cmd) >= 48 else b""; out(bytes([0]))
     elif c == 64:  # GET_DEFAULT_FLOOD_SCOPE
         out(bytes([28]) + SCOPE[0])
-    elif c in (27, 36):
+    elif c == 36:  # SEND_TRACE_PATH [tag4, auth4, flags, path] -> RESP_SENT, then PUSH_TRACE_DATA
+        out(bytes([6, 1]) + struct.pack("<II", random.getrandbits(32), 4000))
+        tag, auth, flags, path = cmd[1:5], cmd[5:9], cmd[9], bytes(cmd[10:])
+        hops = len(path) >> (flags & 3)
+        snrs = bytes((40 - 6 * i) & 0xFF for i in range(hops))
+        later(1.5, bytes([0x89, 0, len(path), flags]) + tag + auth + path + snrs + bytes([36]))
+    elif c in (27,):
         out(bytes([6, 1]) + struct.pack("<II", random.getrandbits(32), 4000))
     else:
         out(bytes([1, 1]))   # ERR_UNSUPPORTED_CMD
