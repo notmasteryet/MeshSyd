@@ -64,6 +64,7 @@ static void pickDensity(int total) {
 static bool g_fb_dirty = true;
 static int g_scale = 2;
 static bool g_mouse_down = false;
+static bool g_press_seen = false;   // a press LVGL hasn't read yet (down+up within one event batch)
 static int g_mx = 0, g_my = 0;
 
 void HostGfx::pushImage(int32_t x, int32_t y, int32_t w, int32_t h, const lgfx::swap565_t* px) {
@@ -79,7 +80,10 @@ void HostGfx::pushImage(int32_t x, int32_t y, int32_t w, int32_t h, const lgfx::
 }
 
 uint8_t HostGfx::getTouch(uint16_t* x, uint16_t* y) {
-  if (!g_mouse_down) return 0;
+  // a quick tap (adb input, a light finger) can go down and up between two reads: report it once anyway
+  bool pressed = g_mouse_down || g_press_seen;
+  g_press_seen = false;
+  if (!pressed) return 0;
   *x = uint16_t(g_mx); *y = uint16_t(g_my);
   return 1;
 }
@@ -375,7 +379,7 @@ static int run(int argc, char** argv) {
           int ly = e.type == SDL_MOUSEMOTION ? e.motion.y : e.button.y;
           windowToPanel(lx, ly);
           if (getenv("MESHSYD_TRACE_TOUCH") && e.type != SDL_MOUSEMOTION) fprintf(stderr, "mouse %s %d,%d\n", e.type == SDL_MOUSEBUTTONDOWN ? "down" : "up", g_mx, g_my);
-          if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) g_mouse_down = true;
+          if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) g_mouse_down = g_press_seen = true;
           if (e.type == SDL_MOUSEBUTTONUP && e.button.button == SDL_BUTTON_LEFT) g_mouse_down = false;
           break;
         }
@@ -403,6 +407,16 @@ static int run(int argc, char** argv) {
         }
       }
     }
+#ifdef __ANDROID__
+    // The pointer is SDL's mouse emulation of the first finger. With overlapping touches (two fingers,
+    // or adb input while a finger is down) its button-up can be lost and LVGL would see one endless press,
+    // so no tap ever clicks again: when no finger is on the screen, the pointer is up.
+    if (g_mouse_down) {
+      int fingers = 0;
+      for (int d = 0; d < SDL_GetNumTouchDevices(); d++) fingers += SDL_GetNumTouchFingers(SDL_GetTouchDevice(d));
+      if (fingers == 0) g_mouse_down = false;
+    }
+#endif
     the_mesh.loop();
     if (!the_mesh.connected()) {
       g_iface.connected = false;
