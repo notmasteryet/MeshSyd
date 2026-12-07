@@ -126,7 +126,11 @@
 #define LV_USE_BAR 1
 #define LV_USE_BTN 1
 #define LV_USE_BTNMATRIX 1
+#ifdef MESHSYD_QR   /* desktop/Android: QR codes (contact / channel links); the QR widget draws on a canvas */
+#define LV_USE_CANVAS 1
+#else
 #define LV_USE_CANVAS 0
+#endif
 #define LV_USE_CHECKBOX 0
 #define LV_USE_DROPDOWN 0
 #define LV_USE_IMG 1
@@ -176,7 +180,11 @@
 #define LV_USE_BMP 0
 #define LV_USE_SJPG 0
 #define LV_USE_GIF 0
+#ifdef MESHSYD_QR
+#define LV_USE_QRCODE 1
+#else
 #define LV_USE_QRCODE 0
+#endif
 #define LV_USE_FREETYPE 0
 #define LV_USE_TINY_TTF 0
 #define LV_USE_RLOTTIE 0

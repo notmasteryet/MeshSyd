@@ -29,10 +29,75 @@ static inline lv_coord_t kb_height() { return landscape() ? LV_MIN(176, SH() / 2
 static void share_me_modal();
 static void delete_msg_modal(int slot);
 static void clear_chat_modal();
-static lv_obj_t* confirm_modal(const char* title, const char* note, const char* action, lv_event_cb_t cb, void* ud);
+static lv_obj_t* confirm_modal(const char* title, const char* note, const char* action, lv_event_cb_t cb, void* ud,
+                               bool danger = true);
 static bool g_shift = false, g_nums = false, g_syms = false;
 
 void close_modal_ext();
+
+// ---- MeshCore links, the format of the MeshCore app's QR codes:
+//   meshcore://contact/add?name=<name>&public_key=<64 hex>&type=<1 person, 2 repeater, 3 room, 4 sensor>
+//   meshcore://channel/add?name=<name>&secret=<32 hex>
+static int url_enc(char* out, int cap, const char* s) {
+  static const char* hexd = "0123456789ABCDEF";   // (HEX is an Arduino macro)
+  int n = 0;
+  for (; *s && n < cap - 4; s++) {
+    unsigned char c = (unsigned char)*s;
+    if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') out[n++] = c;
+    else { out[n++] = '%'; out[n++] = hexd[c >> 4]; out[n++] = hexd[c & 15]; }
+  }
+  out[n] = 0;
+  return n;
+}
+static void hex_append(char* out, int cap, int& n, const uint8_t* b, int len) {
+  for (int i = 0; i < len && n < cap - 3; i++) n += snprintf(out + n, cap - n, "%02x", b[i]);
+}
+static void contact_link(char* out, int cap, const char* name, const uint8_t* pub, uint8_t type) {
+  int n = snprintf(out, cap, "meshcore://contact/add?name=");
+  n += url_enc(out + n, cap - n, name);
+  n += snprintf(out + n, cap - n, "&public_key=");
+  hex_append(out, cap, n, pub, 32);
+  snprintf(out + n, cap - n, "&type=%u", type);
+}
+static void channel_link(char* out, int cap, const char* name, const uint8_t* secret) {
+  int n = snprintf(out, cap, "meshcore://channel/add?name=");
+  n += url_enc(out + n, cap - n, name);
+  n += snprintf(out + n, cap - n, "&secret=");
+  hex_append(out, cap, n, secret, 16);
+}
+// value of ?k=v&... in a URL, %xx and '+' decoded; false if absent
+static bool url_param(const char* url, const char* key, char* out, int cap) {
+  const char* p = strchr(url, '?');
+  size_t kl = strlen(key);
+  while (p) {
+    p++;
+    if (!strncmp(p, key, kl) && p[kl] == '=') {
+      p += kl + 1;
+      int n = 0;
+      while (*p && *p != '&' && n < cap - 1) {
+        if (*p == '%' && isxdigit((unsigned char)p[1]) && isxdigit((unsigned char)p[2])) {
+          char h[3] = { p[1], p[2], 0 }; out[n++] = (char)strtol(h, nullptr, 16); p += 3;
+        } else { out[n++] = *p == '+' ? ' ' : *p; p++; }
+      }
+      out[n] = 0;
+      return true;
+    }
+    p = strchr(p, '&');
+  }
+  return false;
+}
+
+#ifdef MESHSYD_QR
+// QR code on a white card (the quiet zone scanners need)
+static lv_obj_t* qr_code(lv_obj_t* p, const char* text, lv_coord_t size) {
+  lv_obj_t* frame = box(p, size + 20, size + 20, 0xFFFFFF, 12);
+  lv_obj_t* q = lv_qrcode_create(frame, DP(size), lv_color_hex(0x000000), lv_color_hex(0xFFFFFF));
+  lv_qrcode_update(q, text, strlen(text));
+  lv_obj_center(q);
+  return frame;
+}
+#endif
+
 static void input_screen(const char* title, const char* initial, int max_len, bool password, int mode,
                          CydScreen back, const char* hint);
 
@@ -1423,6 +1488,15 @@ void UITask::buildChannelInfo() {
     hx[n] = 0;
     label(card, hx, &F16B, C_TXT);
   }
+#ifdef MESHSYD_QR
+  {   // big screens: the channel as a QR code (MeshCore app, or the camera app on another MeshSyd)
+    lv_obj_t* qr = row(body, LV_SIZE_CONTENT, 0);
+    lv_obj_set_flex_align(qr, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    char link[160];
+    channel_link(link, sizeof(link), cd.name, cd.channel.secret);
+    qr_code(qr, link, LV_MIN(200, SW() - 60));
+  }
+#endif
 
   lv_obj_t* r0 = row(body, 40, 0);
   lv_obj_set_flex_align(r0, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -1501,6 +1575,39 @@ void UITask::buildSharePick() {
   lv_obj_set_style_pad_all(h, DPS(6), 0);
 }
 
+// A scanned MeshCore link (Android: the camera app opens it with MeshSyd): confirm, then add / join.
+static char g_link_name[32], g_link_key[72];
+static uint8_t g_link_type;
+void UITask::openLink(const char* url) {
+  bool contact = !strncmp(url, "meshcore://contact/add", 22), channel = !strncmp(url, "meshcore://channel/add", 22);
+  char type[8] = "1";
+  if ((!contact && !channel) || !url_param(url, "name", g_link_name, sizeof(g_link_name)) ||
+      !url_param(url, contact ? "public_key" : "secret", g_link_key, sizeof(g_link_key))) {
+    toast("Not a MeshCore contact or channel link");
+    return;
+  }
+  char note[120];
+  if (contact) {
+    url_param(url, "type", type, sizeof(type));
+    g_link_type = (uint8_t)atoi(type);
+    if (g_link_type < 1 || g_link_type > 4) g_link_type = 1;
+    static const char* KIND[] = { "", "Person", "Repeater", "Room server", "Sensor" };
+    snprintf(note, sizeof(note), "%s \xC2\xB7 %s\nKey %.8s\xE2\x80\xA6", g_link_name, KIND[g_link_type], g_link_key);
+    confirm_modal("Add contact?", note, "Add", [](lv_event_t* e) {
+      close_modal();
+      g_ui->addContactFromLink(g_link_name, g_link_key, g_link_type);
+    }, nullptr, false);
+  } else {
+    snprintf(note, sizeof(note), "%s\nAnyone with this code can read and post in it.", g_link_name);
+    confirm_modal("Join channel?", note, "Join", [](lv_event_t* e) {
+      close_modal();
+      char text[96];
+      snprintf(text, sizeof(text), INVITE_PREFIX "%s\" key %s", g_link_name, g_link_key);
+      g_ui->joinChannelFromText(text);   // same as accepting an invite
+    }, nullptr, false);
+  }
+}
+
 static void share_me_modal() {
   close_modal();
   g_modal = box(lv_layer_top(), lv_pct(100), lv_pct(100), 0x000000, 0);
@@ -1514,6 +1621,17 @@ static void share_me_modal() {
   lv_obj_set_style_radius(card, DPS(12), 0);
   lv_obj_set_style_pad_all(card, DPS(12), 0);
   label(card, "Share my contact", &F16B, C_TXT);
+#ifdef MESHSYD_QR
+  {   // big screens: a QR code to scan with the MeshCore app (or another MeshSyd: camera app)
+    lv_obj_set_width(card, DPS(LV_MIN(260, SW() - 20)));
+    lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
+    char link[200];
+    contact_link(link, sizeof(link), g_ui->nodeName(), the_mesh.selfPubKey(), ADV_TYPE_CHAT);
+    qr_code(card, link, LV_MIN(200, LV_MIN(SW() - 60, SH() - 200)));
+    lv_obj_t* qh = label(card, "Scan with the MeshCore app, or:", &F10, C_TXT2);
+    lv_obj_set_style_text_font(qh, &inter_10, 0);
+  }
+#endif
   lv_obj_t* h = label(card, "Sends your advert so others can add you.", &F10, C_TXT2);
   lv_obj_set_style_text_font(h, &inter_10, 0);
   lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
@@ -1534,7 +1652,7 @@ void close_modal_ext() { close_modal(); }
 
 // ---- delete messages (local only) ----
 // Dimmed overlay + card with a title, a note, and [Cancel] [<red action>]. Tapping outside cancels.
-static lv_obj_t* confirm_modal(const char* title, const char* note, const char* action, lv_event_cb_t cb, void* ud) {
+static lv_obj_t* confirm_modal(const char* title, const char* note, const char* action, lv_event_cb_t cb, void* ud, bool danger) {
   close_modal();
   g_modal = box(lv_layer_top(), lv_pct(100), lv_pct(100), 0x000000, 0);
   lv_obj_set_style_bg_opa(g_modal, LV_OPA_70, 0);
@@ -1556,14 +1674,15 @@ static lv_obj_t* confirm_modal(const char* title, const char* note, const char* 
   for (int i = 0; i < 2; i++) {
     lv_obj_t* b = row(r, 36, 0);
     lv_obj_set_flex_grow(b, 1);
-    lv_obj_set_style_bg_color(b, lv_color_hex(i ? 0x5A1F1F : C_CARD2), 0);
+    uint32_t bg = !i ? C_CARD2 : danger ? 0x5A1F1F : C_ACCENT;
+    lv_obj_set_style_bg_color(b, lv_color_hex(bg), 0);
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(b, DPS(10), 0);
     lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    pressable(b, i ? 0x7A2A2A : C_KEY);
+    pressable(b, !i ? C_KEY : danger ? 0x7A2A2A : 0x8AD8FF);
     if (i) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
     else lv_obj_add_event_cb(b, [](lv_event_t* e) { close_modal(); }, LV_EVENT_CLICKED, nullptr);
-    label(b, i ? action : "Cancel", &F12B, i ? C_RED : C_TXT);
+    label(b, i ? action : "Cancel", &F12B, !i ? C_TXT : danger ? C_RED : C_ACC_INK);
   }
   return card;
 }

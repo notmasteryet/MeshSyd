@@ -656,6 +656,14 @@ void UITask::contactTypeChosen(uint8_t type) {
   show(CydScreen::Contacts);
 }
 
+void UITask::addContactFromLink(const char* name, const char* hex_key, uint8_t type) {
+  uint8_t key[32];
+  if (!parse_hex(hex_key, key, 32)) { toast("The link's key isn't 64 hex digits"); return; }
+  int r = the_mesh.uiAddContact(name, key, type);
+  toast(r == 1 ? "Contact added" : r == -1 ? "Already in contacts" : "Contacts full");
+  if (r == 1) show(CydScreen::Contacts);
+}
+
 void UITask::shareMe(bool flood) {
   close_modal_ext();
   toast(the_mesh.uiAdvert(flood) ? (flood ? "Advert sent to the whole mesh" : "Advert sent to nearby nodes") : "Advert failed");

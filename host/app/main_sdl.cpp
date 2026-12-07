@@ -194,6 +194,7 @@ struct Script {
       for (int k = 1; k < 8; k++) if (w.size() > 1 && w[1] == names[k]) ui_task.textKey(k);
       pos++; resume_at = now + 100; return true;
     }
+    if (c == "link" && w.size() > 1) { ui_task.openLink(w[1].c_str()); pos++; resume_at = now + 200; return true; }
     if (c == "hwkb") { ui_task.setHardwareKeyboard(num(1) != 0); pos++; resume_at = now + 100; return true; }
     if (c == "tap") {   // press for 80 ms, release, settle 300 ms
       if (phase == 0) { g_mx = num(1); g_my = num(2); g_mouse_down = true; phase = 1; resume_at = now + 80; }
@@ -229,6 +230,7 @@ void androidSetup();
 void androidConnectFailed(const std::string& why);
 void androidConnected(const std::string& node_name);
 void androidRestart(const std::string& why);
+bool androidTakeLink(std::string* url);   // a meshcore:// link the activity was opened with
 // Back to the connection screen: the activity restarts the process (LVGL/UI are singletons), so this
 // thread just waits to be killed.
 [[noreturn]] static void restartToConnect(const std::string& why) {
@@ -450,6 +452,9 @@ static int run(int argc, char** argv) {
       quit = true;
     }
     ui_task.loop();
+#ifdef __ANDROID__
+    { std::string url; if (androidTakeLink(&url)) ui_task.openLink(url.c_str()); }   // camera-scanned QR
+#endif
     syncTextInput(win, ren);
     if (getenv("MESHSYD_TRACE_TOUCH")) {   // which object LVGL thinks is pressed
       static lv_obj_t* last = nullptr; static bool was = false;

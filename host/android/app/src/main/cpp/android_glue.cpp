@@ -131,6 +131,22 @@ void androidConnectFailed(const std::string& why) { g_link.reset(); g_link.callJ
 void androidConnected(const std::string& node_name) { g_link.callJava("onConnected", node_name); }
 void androidRestart(const std::string& why) { g_link.callJava("restart", why); }
 
+// meshcore://... links (a QR code scanned with the camera app opens MeshSyd with one); the UI takes it
+// once connected.
+static std::mutex g_link_m;
+static std::string g_pending_link;
+extern "C" JNIEXPORT void JNICALL Java_com_meshsyd_app_NodeLink_nativeOpenLink(JNIEnv* env, jclass, jstring u) {
+  const char* c = env->GetStringUTFChars(u, nullptr);
+  { std::lock_guard<std::mutex> lk(g_link_m); g_pending_link = c; }
+  env->ReleaseStringUTFChars(u, c);
+}
+bool androidTakeLink(std::string* url) {
+  std::lock_guard<std::mutex> lk(g_link_m);
+  if (g_pending_link.empty()) return false;
+  *url = g_pending_link; g_pending_link.clear();
+  return true;
+}
+
 // Saved state in the app's private storage; stderr (MeshSyd's log) to logcat, tag MeshSyd.
 void androidSetup() {
   const char* dir = SDL_AndroidGetInternalStoragePath();

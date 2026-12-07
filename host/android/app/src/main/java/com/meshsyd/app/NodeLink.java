@@ -12,7 +12,8 @@ public final class NodeLink {
     static native void nativeOnData(byte[] data);
     static native void nativeOnState(int state);
     static native void nativeSetTcpTarget(String target);
-    static native void nativeSetImeInset(int px);   // window pixels covered by the system keyboard
+    static native void nativeSetImeInset(int px);
+    static native void nativeOpenLink(String url);   // meshcore://contact/add?... / channel/add?...   // window pixels covered by the system keyboard
 
     interface Writer { boolean write(byte[] stream); }
     static volatile Writer writer;

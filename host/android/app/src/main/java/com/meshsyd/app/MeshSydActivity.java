@@ -90,6 +90,7 @@ public class MeshSydActivity extends SDLActivity {
         addContentView(overlay, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         Intent in = getIntent();
+        takeLink(in);
         String given = in != null ? in.getStringExtra("target") : null;
         boolean chooser = in != null && in.getBooleanExtra("chooser", false);
         message = in != null && in.getStringExtra("msg") != null ? in.getStringExtra("msg") : "";
@@ -103,6 +104,18 @@ public class MeshSydActivity extends SDLActivity {
         }
         render();
         if (needBtPermissions()) requestBtPermissions(); else startScan();
+    }
+
+    /** A meshcore:// link (QR code scanned with the camera app): the native UI asks to add / join. */
+    private void takeLink(Intent in) {
+        android.net.Uri u = in != null ? in.getData() : null;
+        if (u != null && "meshcore".equalsIgnoreCase(u.getScheme())) NodeLink.nativeOpenLink(u.toString());
+    }
+
+    @Override protected void onNewIntent(Intent in) {   // already running (singleInstance)
+        super.onNewIntent(in);
+        setIntent(in);
+        takeLink(in);
     }
 
     /** The fullscreen window doesn't resize for the system keyboard: report how much of it the keyboard

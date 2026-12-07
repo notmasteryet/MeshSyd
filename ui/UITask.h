@@ -260,6 +260,9 @@ public:
   void shareMe(bool flood);
   void shareChannelTo(int contact_idx);
   void joinChannelFromText(const char* text);
+  void openLink(const char* url);   // meshcore://contact/add?... or channel/add?... (asks first)
+  void addContactFromLink(const char* name, const char* hex_key, uint8_t type);
+  const char* nodeName() const { return _node_prefs ? _node_prefs->node_name : ""; }
   void adminOpen(CydScreen target);
   void submitLogin(const char* password);
   void requestStatus();

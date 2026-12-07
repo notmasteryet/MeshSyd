@@ -38,7 +38,7 @@ if(MESHSYD_DESKTOP AND SDL2_FOUND AND UNIX)
 
   file(GLOB_RECURSE LVGL_SRC ${lvgl_SOURCE_DIR}/src/*.c)
   add_library(lvgl_meshsyd STATIC ${LVGL_SRC})
-  target_compile_definitions(lvgl_meshsyd PUBLIC LV_CONF_INCLUDE_SIMPLE)
+  target_compile_definitions(lvgl_meshsyd PUBLIC LV_CONF_INCLUDE_SIMPLE MESHSYD_QR)   # QR: big screens only
   target_include_directories(lvgl_meshsyd PUBLIC ${MESHSYD_COMPAT} ${MESHSYD_UI} ${lvgl_SOURCE_DIR})
   target_compile_options(lvgl_meshsyd PRIVATE -w)
 
