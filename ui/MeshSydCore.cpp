@@ -1497,7 +1497,61 @@ void UITask::onTraceRecv(mesh::Packet* pkt, uint32_t tag, uint32_t auth_code, ui
   _dirty = true;
 }
 
+// ---- channel replies and mentions ----
+bool UITask::canReply(int slot) const {
+  const CydMsg* m = msgAt(slot);
+  return m && !m->out && m->sender[0] && m->conv < CYD_MAX_CONVS && _convs[m->conv].is_channel;
+}
+void UITask::replyTo(int slot) {
+  if (!canReply(slot)) return;
+  const CydMsg* m = msgAt(slot);
+  _open_conv = m->conv;
+  strncpy(_reply_to, m->sender, sizeof(_reply_to) - 1);
+  _reply_to[sizeof(_reply_to) - 1] = 0;
+  show(CydScreen::Compose);
+}
+int UITask::replyPrefix(char* buf, size_t n) const {
+  if (!n) return 0;
+  buf[0] = 0;
+  if (!_reply_to[0]) return 0;
+  int k = snprintf(buf, n, "@[%s] ", _reply_to);
+  return k < 0 ? 0 : k >= (int)n ? (int)n - 1 : k;
+}
+bool UITask::mentionsMe(const char* text) const {
+  const char* me = the_mesh.getNodeName();
+  if (!text || !me || !me[0]) return false;
+  size_t ml = strlen(me);
+  for (const char* p = strstr(text, "@["); p; p = strstr(p + 2, "@["))
+    if (strncmp(p + 2, me, ml) == 0 && p[2 + ml] == ']') return true;
+  return false;
+}
+bool UITask::fmtMentions(const char* in, char* out, size_t n) const {
+  const char* me = the_mesh.getNodeName();
+  size_t ml = me ? strlen(me) : 0;
+  bool changed = false;
+  size_t o = 0;
+  if (!n) return false;
+  for (const char* p = in; *p && o + 1 < n; ) {
+    const char* end = (p[0] == '@' && p[1] == '[') ? strchr(p + 2, ']') : nullptr;
+    if (end && end - p - 2 > 0 && end - p - 2 <= 31) {
+      size_t nl = end - p - 2;
+      bool mine = ml && nl == ml && strncmp(p + 2, me, ml) == 0;
+      if (o + 10 + nl + 1 >= n) break;
+      o += snprintf(out + o, n - o, "#%06X @", (unsigned)(mine ? C_AMBER_TXT : C_ACCENT));
+      for (size_t k = 0; k < nl; k++) if (p[2 + k] != '#') out[o++] = p[2 + k];   // '#' would end the colour
+      out[o++] = '#';
+      p = end + 1; changed = true;
+      continue;
+    }
+    if (*p == '#') { if (o + 2 >= n) break; out[o++] = '#'; out[o++] = '#'; p++; changed = true; continue; }
+    out[o++] = *p++;
+  }
+  out[o] = 0;
+  return changed;
+}
+
 void UITask::sendCompose(const char* text, uint8_t route) {
+  _reply_to[0] = 0;
   if (_open_conv < 0 || !text || !text[0]) return;
   CydConv& c = _convs[_open_conv];
   uint32_t ts = rtc_clock.getCurrentTimeUnique();

@@ -137,6 +137,7 @@ class UITask : public AbstractUITask {
   uint32_t _tag_ctr = 0;
   CydConv  _convs[CYD_MAX_CONVS];
   CydEvent _events[CYD_MAX_EVENTS];
+  char     _reply_to[24] = "";   // Compose: replying to this channel sender
   CydHeard _heard[CYD_MAX_HEARD];
   uint8_t  _heard_head = 0;
   void noteArrival(const mesh::Packet* pkt);
@@ -283,6 +284,13 @@ public:
   void openConversation(int conv);
   void openContact(int contact_idx);
   void sendCompose(const char* text, uint8_t route = CYD_ROUTE_AUTO);
+  // Channel replies: a mention "@[Name] " (the MeshCore apps' convention; the protocol has no reply id).
+  void replyTo(int slot);                          // opens Compose with the sender's mention
+  bool canReply(int slot) const;                   // a received channel message with a sender
+  int  replyPrefix(char* buf, size_t n) const;     // "@[Name] " while replying, else ""
+  bool mentionsMe(const char* text) const;         // "@[<our name>]" in it
+  // For a recolor label: "@[Name]" -> coloured "@Name" (ours amber), other '#' escaped. False: unchanged.
+  bool fmtMentions(const char* in, char* out, size_t n) const;
   void sendAdvert(bool flood = false);   // zero hop (nearby) or flood (whole mesh)
   bool openConvIsDm() const { return _open_conv >= 0 && !_convs[_open_conv].is_channel; }
   void setContactFilter(int f) { _contact_filter = f; show(CydScreen::Contacts); }

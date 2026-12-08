@@ -714,10 +714,18 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
       lv_obj_t* sn = label(b, m.sender, &F10, C_ACCENT);
       lv_obj_set_style_text_font(sn, &inter_10, 0);
     }
-    lv_obj_t* t = label(b, m.text, &F12, C_TXT);
+    if (c.is_channel && !m.out && mentionsMe(m.text)) {   // mentions us: amber outline
+      lv_obj_set_style_border_width(b, DPS(2), 0);
+      lv_obj_set_style_border_color(b, lv_color_hex(C_AMBER), 0);
+    }
+    char fm[2 * CYD_MSG_LEN];
+    bool rc = c.is_channel && fmtMentions(m.text, fm, sizeof(fm));
+    const char* shown_txt = rc ? fm : m.text;
+    lv_obj_t* t = label(b, shown_txt, &F12, C_TXT);
+    if (rc) lv_label_set_recolor(t, true);
     lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
     lv_point_t sz;   // labels sized to content ignore max_width, so size explicitly
-    lv_txt_get_size(&sz, m.text, &F12, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_txt_get_size(&sz, shown_txt, &F12, 0, 0, LV_COORD_MAX, rc ? LV_TEXT_FLAG_RECOLOR : LV_TEXT_FLAG_NONE);
     lv_obj_set_width(t, LV_MIN(sz.x + 1, DP(bubble_text_w())));   // sz is in real pixels
     char meta[40]; char hm[8]; fmt_hm(m.ts, hm, sizeof(hm));
     if (m.out) {
@@ -960,7 +968,9 @@ void UITask::buildCompose() {
   lv_obj_set_style_pad_left(hd, DPS(2), 0);
   lv_obj_set_style_pad_right(hd, DPS(8), 0);
   icon_btn(hd, I_CLOSE, 28, 24, 0, C_TXT2, nav_cb, (void*)(intptr_t)CydScreen::Conversation);
-  char to[48]; snprintf(to, sizeof(to), "To  %s", c.name);
+  char to[48];
+  if (_reply_to[0]) snprintf(to, sizeof(to), "Reply to  %s", _reply_to);
+  else snprintf(to, sizeof(to), "To  %s", c.name);
   lv_obj_t* tl = label(hd, to, &F12B, C_TXT);
   lv_label_set_long_mode(tl, LV_LABEL_LONG_DOT);
   lv_obj_set_flex_grow(tl, 1);
@@ -974,7 +984,9 @@ void UITask::buildCompose() {
   lv_obj_set_style_pad_hor(in, DPS(6), 0);
   lv_obj_set_style_pad_bottom(in, DPS(6), 0);
   lv_obj_set_flex_align(in, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-  g_ta = make_textarea(in, lv_pct(100), "", 140);
+  char pre[36]; replyPrefix(pre, sizeof(pre));
+  g_ta = make_textarea(in, lv_pct(100), pre, 140);
+  update_count();
   // tap: send (auto route); hold, in a DM: choose the route for this message
   lv_obj_t* send = icon_btn(in, I_SEND, 42, lv_pct(100), C_ACCENT, C_ACC_INK, nullptr, nullptr, 10);
   lv_obj_add_event_cb(send, [](lv_event_t* e) { submit_text(); }, LV_EVENT_SHORT_CLICKED, nullptr);
@@ -1995,10 +2007,14 @@ static void msg_menu(int slot) {
   g_menu_slot = slot; g_del_ts = m->ts;
   char note[64];
   snprintf(note, sizeof(note), "\"%.36s%s\"", m->text, strlen(m->text) > 36 ? "\xE2\x80\xA6" : "");
-  static const char* const names[] = { "Details", "Delete" };
-  choice_modal("Message", note, names, 2, [](lv_event_t* e) {
+  // channel messages from others: Reply first
+  static const char* const names[] = { "Reply", "Details", "Delete" };
+  bool reply = g_ui->canReply(slot);
+  choice_modal("Message", note, names + (reply ? 0 : 1), reply ? 3 : 2, [](lv_event_t* e) {
     close_modal();
-    if ((intptr_t)lv_event_get_user_data(e) == 0) { g_ui->showMsgInfo(g_menu_slot); return; }
+    int k = (int)(intptr_t)lv_event_get_user_data(e) + (g_ui->canReply(g_menu_slot) ? 0 : 1);
+    if (k == 0) { g_ui->replyTo(g_menu_slot); return; }
+    if (k == 1) { g_ui->showMsgInfo(g_menu_slot); return; }
     if (!g_ui->deleteMsg(g_menu_slot, g_del_ts)) g_ui->toast("Message already gone");
     g_ui->show(CydScreen::Conversation);
   });
@@ -2308,6 +2324,7 @@ void UITask::goBack() {
 
 void UITask::show(CydScreen s) {
   if (g_toast && s != _screen) { /* keep toast across screens */ }
+  if (s != CydScreen::Compose) _reply_to[0] = 0;
   _screen = s;
   g_has_back = false;
   g_ta = nullptr; g_count = nullptr;

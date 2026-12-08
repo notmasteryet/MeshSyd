@@ -817,10 +817,18 @@ void UITask::buildConversation() {
                    (void*)(intptr_t)slot, F_RING);   // focus scrolls the history; press: Details / Delete
     on_hold(b, [](lv_event_t* e) { msg_menu((int)(intptr_t)lv_event_get_user_data(e)); }, (void*)(intptr_t)slot);
     if (c.is_channel && !m.out && m.sender[0]) small(b, m.sender, C_ACCENT);
-    lv_obj_t* t = label(b, m.text, &F12, C_TXT);
+    if (c.is_channel && !m.out && mentionsMe(m.text)) {   // mentions us: amber outline (focus ring recolours it)
+      lv_obj_set_style_border_color(b, lv_color_hex(C_AMBER), 0);
+      lv_obj_set_style_border_opa(b, LV_OPA_COVER, 0);
+    }
+    char fm[2 * CYD_MSG_LEN];
+    bool rc = c.is_channel && fmtMentions(m.text, fm, sizeof(fm));
+    const char* shown_txt = rc ? fm : m.text;
+    lv_obj_t* t = label(b, shown_txt, &F12, C_TXT);
+    if (rc) lv_label_set_recolor(t, true);
     lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
     lv_point_t sz;
-    lv_txt_get_size(&sz, m.text, &F12, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_txt_get_size(&sz, shown_txt, &F12, 0, 0, LV_COORD_MAX, rc ? LV_TEXT_FLAG_RECOLOR : LV_TEXT_FLAG_NONE);
     lv_obj_set_width(t, LV_MIN(sz.x + 1, DP(BW)));   // sz is in real pixels
     char meta[40], hm[8]; fmt_hm(m.ts, hm, sizeof(hm));
     if (m.out) {
@@ -869,13 +877,14 @@ static const char* QUICK[] = { "OK", "Yes", "No", "On my way", "Call me", "Where
 void UITask::buildCompose() {
   if (_open_conv < 0) { show(CydScreen::Chats); return; }
   const CydConv& c = _convs[_open_conv];
+  char pre[36]; replyPrefix(pre, sizeof(pre));
   if (g_typing) {
-    char t[48]; snprintf(t, sizeof(t), "To %s", c.name);
-    input_screen(t, "", 140, 1, "");
+    char t[48]; snprintf(t, sizeof(t), "To %s", _reply_to[0] ? _reply_to : c.name);
+    input_screen(t, pre, 140, 1, "");
     return;
   }
   lv_obj_t* root = screen_root();
-  char t[48]; snprintf(t, sizeof(t), "Reply to %s", c.name);
+  char t[48]; snprintf(t, sizeof(t), "Reply to %s", _reply_to[0] ? _reply_to : c.name);
   header(root, t, true);
   lv_obj_t* grid = box(root, lv_pct(100), 1, 0, 0, false);
   lv_obj_set_flex_grow(grid, 1);
@@ -888,8 +897,12 @@ void UITask::buildCompose() {
                         [](lv_event_t* e) { g_typing = true; g_ui->show(CydScreen::Compose); });
   for (auto q : QUICK)
   {
-    lv_obj_t* qb = btn(grid, q, w, 29, C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->sendCompose((const char*)lv_event_get_user_data(e)); },
-                       (void*)q, &F12);
+    lv_obj_t* qb = btn(grid, q, w, 29, C_CARD2, C_TXT, [](lv_event_t* e) {
+                         static char msg[CYD_MSG_LEN];   // with the mention when replying
+                         int k = g_ui->replyPrefix(msg, sizeof(msg));
+                         snprintf(msg + k, sizeof(msg) - k, "%s", (const char*)lv_event_get_user_data(e));
+                         g_ui->sendCompose(msg);
+                       }, (void*)q, &F12);
     if (openConvIsDm()) on_hold(qb, [](lv_event_t* e) { route_modal((const char*)lv_event_get_user_data(e)); }, (void*)q);
   }
   lv_group_focus_obj(first);
@@ -1449,8 +1462,13 @@ static void msg_menu(int slot) {
   lv_label_set_long_mode(ql, LV_LABEL_LONG_DOT);
   lv_obj_set_width(ql, lv_pct(100));
   lv_obj_t* r = row(card, 32, 6);
-  lv_obj_t* det = btn(r, "Details", 100, 30, C_ACCENT, C_ACC_INK, [](lv_event_t* e) { close_modal(); g_ui->showMsgInfo(g_menu_slot); });
-  btn(r, "Delete", 100, 30, 0x5A1F1F, C_RED, [](lv_event_t* e) {
+  bool reply = g_ui->canReply(slot);
+  lv_coord_t bw = reply ? 66 : 100;
+  lv_obj_t* rep = reply ? btn(r, "Reply", bw, 30, C_ACCENT, C_ACC_INK, [](lv_event_t* e) { close_modal(); g_ui->replyTo(g_menu_slot); }) : nullptr;
+  lv_obj_t* det = btn(r, "Details", bw, 30, reply ? C_CARD2 : C_ACCENT, reply ? C_TXT : C_ACC_INK,
+                      [](lv_event_t* e) { close_modal(); g_ui->showMsgInfo(g_menu_slot); });
+  if (rep) det = rep;   // focus Reply first
+  btn(r, "Delete", bw, 30, 0x5A1F1F, C_RED, [](lv_event_t* e) {
     close_modal();
     if (!g_ui->deleteMsg(g_menu_slot, g_del_ts)) g_ui->toast("Message already gone");
     g_ui->show(CydScreen::Conversation);
@@ -1826,6 +1844,7 @@ void UITask::show(CydScreen s) {
   bool same = s == _screen;
   int keep = same ? focus_index() : -1;
   if (!same && s != CydScreen::Compose) g_typing = false;
+  if (s != CydScreen::Compose) _reply_to[0] = 0;
   _screen = s;
   g_ta = nullptr; g_count = nullptr; g_wheel = false;
   g_noise_lbl = nullptr; g_rx_lbl = nullptr; g_rx_shown = 1;
