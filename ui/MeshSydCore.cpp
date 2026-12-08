@@ -986,6 +986,16 @@ static bool parse_hex(const char* text, uint8_t* out, int n) {
 
 // ---- contacts: add by key, share me ----
 void UITask::contactNameEntered(const char* name) {
+  if (_nbk_naming) {   // a repeater's neighbour: now fetch its key and add it under this name
+    _nbk_naming = false;
+    strncpy(_nbk_name, name, sizeof(_nbk_name) - 1);
+    _nbk_name[sizeof(_nbk_name) - 1] = 0;
+    show(CydScreen::Neighbors);
+    for (int i = 0; i < _nb_n; i++)
+      if (memcmp(_nb[i].pub, _nbk_pub, 6) == 0) { neighborAdd(i, _nbk_route); return; }
+    toast("Not in its list any more");
+    return;
+  }
   strncpy(_new_ct_name, name, sizeof(_new_ct_name) - 1);
   _new_ct_name[sizeof(_new_ct_name) - 1] = 0;
   show(CydScreen::ContactKey);
@@ -1297,7 +1307,93 @@ void UITask::requestNeighbors() {
   _dirty = true;
 }
 
+// ---- a neighbour: open / add (full key from the repeater) / route via the repeater ----
+int UITask::neighborContactIdx(int i) const {
+  if (i < 0 || i >= _nb_n) return -1;
+  for (int k = 0; k < the_mesh.getTotalContactSlots(); k++) {
+    ContactInfo ci;
+    if (the_mesh.getContactByIdx(k, ci) && ci.name[0] && memcmp(ci.id.pub_key, _nb[i].pub, 6) == 0) return k;
+  }
+  return -1;
+}
+
+bool UITask::neighborRouteOk() const {
+  ContactInfo* r = the_mesh.lookupContactByPubKey(_detail_pub, 32);
+  return r && r->out_path_len != OUT_PATH_UNKNOWN && (r->out_path_len & 63) < 63;
+}
+
+// pub_key's route := our route to the repeater (_detail_pub), then the repeater itself, which hears it directly.
+bool UITask::routeViaRepeater(const uint8_t* pub_key) {
+  ContactInfo* r = the_mesh.lookupContactByPubKey(_detail_pub, 32);
+  if (!r || r->out_path_len == OUT_PATH_UNKNOWN) return false;
+  uint8_t hops = r->out_path_len & 63;
+  uint8_t hsz = hops ? (r->out_path_len >> 6) + 1 : the_mesh.uiPathHashSize();   // zero hop: our floods' size
+  if (hsz < 1 || hsz > 4 || (hops + 1) * hsz > MAX_PATH_SIZE || hops >= 63) return false;
+  uint8_t path[MAX_PATH_SIZE];
+  memcpy(path, r->out_path, hops * hsz);
+  memcpy(path + hops * hsz, r->id.pub_key, hsz);
+  return the_mesh.uiSetPath(pub_key, path, hops + 1, hsz);
+}
+
+void UITask::neighborRoute(int i) {
+  int k = neighborContactIdx(i);
+  ContactInfo ci;
+  if (k < 0 || !the_mesh.getContactByIdx(k, ci)) return;
+  if (!routeViaRepeater(ci.id.pub_key)) { toast("No route to the repeater yet"); return; }
+  toast("Route set via the repeater");
+  _dirty = true;
+}
+
+void UITask::neighborName(int i, bool route) {
+  if (i < 0 || i >= _nb_n) return;
+  memcpy(_nbk_pub, _nb[i].pub, 6);
+  _nbk_route = route;
+  _nbk_naming = true;
+  snprintf(_nbk_name, sizeof(_nbk_name), "%02X%02X%02X%02X", _nb[i].pub[0], _nb[i].pub[1], _nb[i].pub[2], _nb[i].pub[3]);
+  show(CydScreen::ContactName);
+}
+
+void UITask::neighborAdd(int i, bool route) {
+  if (i < 0 || i >= _nb_n || _nbk_pending) return;
+  // the full key: 37 bytes a neighbour, 3 to a reply (130-byte buffer), same order as the list
+  int off = i > 0 ? i - 1 : 0;
+  uint8_t req[11] = { 0x06, 0, 3, (uint8_t)(off & 0xFF), (uint8_t)(off >> 8), 2 /* strongest first */, 32 };
+  uint32_t rnd = (uint32_t)millis() * 2654435761u ^ ++_tag_ctr;
+  memcpy(&req[7], &rnd, 4);
+  uint32_t tag = 0, timeout = 0;
+  if (the_mesh.uiSendRequest(_detail_pub, req, sizeof(req), tag, timeout) == MSG_SEND_FAILED) { toast("Request failed to send"); return; }
+  memcpy(_nbk_pub, _nb[i].pub, 6);
+  _nbk_route = route;
+  _nbk_tag = tag;
+  _nbk_pending = true;
+  _nbk_deadline = millis() + (timeout ? timeout : 10000) + 3000;
+  toast("Asking the repeater for its key\xE2\x80\xA6");
+  _dirty = true;
+}
+
 bool UITask::onUnhandledResponse(const ContactInfo& from, uint32_t tag, const uint8_t* data, uint8_t len) {
+  if (_nbk_pending && tag == _nbk_tag && memcmp(from.id.pub_key, _detail_pub, 6) == 0 && len >= 4) {
+    _nbk_pending = false;
+    uint16_t count; memcpy(&count, data + 2, 2);
+    for (int i = 0; i < count && 4 + (i + 1) * 37 <= len; i++) {
+      const uint8_t* e = data + 4 + i * 37;
+      if (memcmp(e, _nbk_pub, 6) != 0) continue;
+      char nm[32];   // typed (or the key prefix); its advert renames it
+      if (_nbk_name[0]) snprintf(nm, sizeof(nm), "%s", _nbk_name);
+      else snprintf(nm, sizeof(nm), "%02X%02X%02X%02X", e[0], e[1], e[2], e[3]);
+      _nbk_name[0] = 0;
+      int r = the_mesh.uiAddContact(nm, e, ADV_TYPE_REPEATER);
+      if (r == 0) { toast("Contacts full"); return true; }
+      bool routed = _nbk_route && routeViaRepeater(e);
+      toast(r == -1 ? (routed ? "Already a contact \xC2\xB7 route set" : "Already in contacts")
+                    : routed ? "Added \xC2\xB7 route via the repeater" : "Added as a repeater");
+      _dirty = true;
+      return true;
+    }
+    toast("Its list changed \xE2\x80\x94 refresh and try again");
+    _dirty = true;
+    return true;
+  }
   if (!_nb_pending || tag != _nb_tag || memcmp(from.id.pub_key, _nb_pub, 6) != 0 || len < 4) return false;
   _nb_pending = false;
   uint16_t total, count;
@@ -1689,6 +1785,7 @@ void UITask::coreTick(unsigned long now) {
   }
   if (_status_pending && now > _status_deadline) { _status_pending = false; toast("No status reply"); _dirty = true; }
   if (_nb_pending && now > _nb_deadline) { _nb_pending = false; toast("No neighbors reply"); _dirty = true; }
+  if (_nbk_pending && now > _nbk_deadline) { _nbk_pending = false; toast("No reply from the repeater"); _dirty = true; }
   if (_cli_pending && now > _cli_deadline) { _cli_pending = false; consoleAppend("", "(no reply)"); }
   if (_trace_tag && now > _trace_deadline) {
     _trace_tag = 0;

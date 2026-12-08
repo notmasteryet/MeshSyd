@@ -34,6 +34,7 @@ struct DeviceInfo {
   uint32_t ble_pin = 0;
   std::string build_date, manufacturer, version;
   bool repeat = false;   // client repeat on (firmware v9+)
+  uint8_t path_hash_mode = 0;   // bytes per path hop - 1 (firmware v10+)
 };
 
 struct SelfInfo {

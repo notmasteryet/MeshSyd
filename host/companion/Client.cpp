@@ -166,6 +166,7 @@ void Client::deviceQuery(Cb<DeviceInfo> cb) {
     d.manufacturer = cstr(f + 20, 40);
     d.version = cstr(f + 60, 20);
     d.repeat = n > 80 && f[80] != 0;
+    d.path_hash_mode = n > 81 ? f[81] : 0;
     _dev = d;
     cb(&_dev, 0);
     return true;

@@ -119,6 +119,7 @@ public:
   const char* uiDefaultScope() const { return _scope; }
   bool uiRepeatEnabled() const { return _repeat; }
   bool uiRepeatAllowed() const { return true; }   // the node decides (uiSetRepeat fails)
+  uint8_t uiPathHashSize() const { return uint8_t(_c.device().path_hash_mode + 1); }
   uint32_t ui_fwd_count = 0;                      // not reported over the companion protocol
   int  uiSendCli(const uint8_t* pub_key, const char* text, uint32_t& est_timeout);
   // Echo counting from the node's raw rx log (PUSH_LOG_RX_DATA): our channel text is rebuilt exactly; DMs and

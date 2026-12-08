@@ -94,8 +94,16 @@ def handle(cmd, out, later):
         tag = random.getrandbits(32)
         out(bytes([6, 1]) + struct.pack("<II", tag, 4000))
         if len(cmd) > 33 and cmd[33] == 0x06:
-            nb = [(pub(0x20), 300, 34), (pub(0x50), 45, 10), (pub(0x77), 4000, -38), (pub(0x88), 90000, -60)]
-            body = struct.pack("<HH", 6, len(nb)) + b"".join(k[:6] + struct.pack("<Ib", a, sn) for k, a, sn in nb)
+            nb = [(pub(0x20), 300, 34), (pub(0x50), 45, 10), (pub(0x77), 4000, -38), (pub(0x88), 90000, -60),
+                  (pub(0x91), 600, 12), (pub(0xA3), 7200, -20)]
+            nb.sort(key=lambda x: -x[2])
+            r = cmd[33:]   # [0x06, ver, count, offset16, order, prefix_len, rnd4]; list is already strongest first
+            cnt, off, plen = (r[2], struct.unpack("<H", r[3:5])[0], min(r[6], 32)) if len(r) >= 7 else (len(nb), 0, 6)
+            sel = []
+            for k, a, sn in nb[off:off + cnt]:
+                if (len(sel) + 1) * (plen + 5) > 130: break   # the repeater's 130-byte results buffer
+                sel.append((k, a, sn))
+            body = struct.pack("<HH", len(nb), len(sel)) + b"".join(k[:plen] + struct.pack("<Ib", a, sn) for k, a, sn in sel)
             later(1.0, bytes([0x8C, 0]) + struct.pack("<I", tag) + body)
     elif c == 11:  # SET_RADIO_PARAMS [freq, bw, sf, cr, repeat]: repeat only on the allowed frequencies
         f = struct.unpack("<I", cmd[1:5])[0]

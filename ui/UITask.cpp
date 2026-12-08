@@ -1433,6 +1433,51 @@ void UITask::buildMsgInfo() {
 }
 
 // A repeater's neighbours: name (or key prefix), SNR, last heard. Strongest first.
+static void choice_modal(const char* title, const char* note, const char* const* names, int n, lv_event_cb_t cb);
+// Tap a neighbour: what we know, then Open contact / Route via the repeater, or Add (full key from the repeater).
+static int g_nb_sel = -1;
+static uint8_t g_nb_act[3];   // the menu's buttons: 1 open, 2 route via, 3 add + route, 4 add
+static void neighbor_menu(int i) {
+  if (i < 0 || i >= g_ui->neighborCount()) return;
+  g_nb_sel = i;
+  const CydNeighbor& nb = g_ui->neighborAt(i);
+  int k = g_ui->neighborContactIdx(i);
+  ContactInfo ci; bool known = k >= 0 && the_mesh.getContactByIdx(k, ci);
+  ContactInfo* rep = the_mesh.lookupContactByPubKey(g_ui->detailPub(), 32);
+  const char* rn = rep ? rep->name : "the repeater";
+  char ago[16]; uint32_t a = nb.ago;
+  if (a < 60) snprintf(ago, sizeof(ago), "just now");
+  else if (a < 3600) snprintf(ago, sizeof(ago), "%lu min ago", (unsigned long)(a / 60));
+  else if (a < 86400) snprintf(ago, sizeof(ago), "%lu h ago", (unsigned long)(a / 3600));
+  else snprintf(ago, sizeof(ago), "%lu d ago", (unsigned long)(a / 86400));
+  char note[160];
+  snprintf(note, sizeof(note), "%02X%02X%02X%02X%02X%02X\xE2\x80\xA6 \xC2\xB7 %s hears it at %.1f dB SNR, %s.%s",
+           nb.pub[0], nb.pub[1], nb.pub[2], nb.pub[3], nb.pub[4], nb.pub[5], rn, nb.snr4 / 4.0f, ago,
+           known ? "" : " Not in your contacts: adding asks the repeater for its full key.");
+  static char lbl[3][40];
+  static const char* names[3];
+  int n = 0;
+  bool route = g_ui->neighborRouteOk();
+  if (known) {
+    g_nb_act[n] = 1; snprintf(lbl[n], sizeof(lbl[n]), "Open contact"); n++;
+    if (route) { g_nb_act[n] = 2; snprintf(lbl[n], sizeof(lbl[n]), "Route via %.24s", rn); n++; }
+  } else {
+    if (route) { g_nb_act[n] = 3; snprintf(lbl[n], sizeof(lbl[n]), "Add, route via %.18s", rn); n++; }
+    g_nb_act[n] = 4; snprintf(lbl[n], sizeof(lbl[n]), "Add"); n++;
+  }
+  for (int j = 0; j < n; j++) names[j] = lbl[j];
+  choice_modal(known ? ci.name : "Neighbor", note, names, n, [](lv_event_t* e) {
+    close_modal();
+    int j = (int)(intptr_t)lv_event_get_user_data(e);
+    switch (g_nb_act[j]) {
+      case 1: { int k = g_ui->neighborContactIdx(g_nb_sel); if (k >= 0) g_ui->openContact(k); break; }
+      case 2: g_ui->neighborRoute(g_nb_sel); break;
+      case 3: g_ui->neighborName(g_nb_sel, true); break;
+      case 4: g_ui->neighborName(g_nb_sel, false); break;
+    }
+  });
+}
+
 void UITask::buildNeighbors() {
   ContactInfo* ci = the_mesh.lookupContactByPubKey(_detail_pub, 32);
   lv_obj_t* root = screen_root();
@@ -1461,6 +1506,10 @@ void UITask::buildNeighbors() {
     lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, 0);
     lv_obj_set_style_border_width(r, DPS(1), 0);
     lv_obj_set_style_border_color(r, lv_color_hex(C_DIVIDER), 0);
+    click_target(r);
+    pressable(r, C_KEY);
+    lv_obj_add_event_cb(r, [](lv_event_t* e) { neighbor_menu((int)(intptr_t)lv_event_get_user_data(e)); },
+                        LV_EVENT_CLICKED, (void*)(intptr_t)i);
     ContactInfo* c = the_mesh.lookupContactByPubKey(nb.pub, 6);
     char nm[40];
     if (c && c->name[0]) snprintf(nm, sizeof(nm), "%s", c->name);
@@ -2352,6 +2401,7 @@ void UITask::goBack() {
 
 void UITask::show(CydScreen s) {
   if (g_toast && s != _screen) { /* keep toast across screens */ }
+  if (s != CydScreen::ContactName) _nbk_naming = false;
   if (s != CydScreen::Compose) _reply_to[0] = 0;
   _screen = s;
   g_has_back = false;
@@ -2380,7 +2430,11 @@ void UITask::show(CydScreen s) {
     case CydScreen::ChannelName:  buildChannelName(); break;
     case CydScreen::ChannelKey:   buildChannelKey(); break;
     case CydScreen::ChannelInfo:  buildChannelInfo(); break;
-    case CydScreen::ContactName:  input_screen("New contact: name", "", 31, false, 8, CydScreen::Contacts, "How this contact will appear on your device."); break;
+    case CydScreen::ContactName:
+      if (namingNeighbor()) input_screen("Neighbor: name", neighborNameDraft(), 31, false, 8, CydScreen::Neighbors,
+                                         "Then the repeater is asked for its key. Its own advert renames it later.");
+      else input_screen("New contact: name", "", 31, false, 8, CydScreen::Contacts, "How this contact will appear on your device.");
+      break;
     case CydScreen::ContactKey:   input_screen("Public key (64 hex)", "", 80, false, 9, CydScreen::ContactName, "From their app: Settings > public key. Spaces are fine."); break;
     case CydScreen::ContactType:  buildContactType(); break;
     case CydScreen::SharePick:    buildSharePick(); break;

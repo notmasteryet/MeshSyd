@@ -1693,6 +1693,36 @@ void UITask::buildSettings() {
 }
 
 // A repeater's neighbours, strongest first. Press the first row (the summary) to ask again.
+// Press a neighbour: what we know, then Open / Route via the repeater, or Add (name first, then its full key).
+static int g_nb_sel = -1;
+static void neighbor_menu(int i) {
+  if (i < 0 || i >= g_ui->neighborCount()) return;
+  g_nb_sel = i;
+  const CydNeighbor& nb = g_ui->neighborAt(i);
+  int k = g_ui->neighborContactIdx(i);
+  ContactInfo ci; bool known = k >= 0 && the_mesh.getContactByIdx(k, ci);
+  bool route = g_ui->neighborRouteOk();
+  lv_obj_t* card = modal_card(known ? ci.name : "Neighbor", 230);
+  char q[96];
+  snprintf(q, sizeof(q), "%02X%02X%02X%02X%02X%02X \xC2\xB7 %.1f dB at the repeater%s", nb.pub[0], nb.pub[1], nb.pub[2],
+           nb.pub[3], nb.pub[4], nb.pub[5], nb.snr4 / 4.0f, known ? "" : " \xC2\xB7 not a contact");
+  lv_obj_t* ql = small(card, q, C_TXT2);
+  lv_label_set_long_mode(ql, LV_LABEL_LONG_WRAP);
+  lv_obj_set_width(ql, lv_pct(100));
+  lv_obj_t* r = row(card, 32, 6);
+  lv_obj_t* first;
+  if (known) {
+    first = btn(r, "Open", route ? 100 : 206, 30, C_ACCENT, C_ACC_INK, [](lv_event_t* e) {
+      close_modal(); int k = g_ui->neighborContactIdx(g_nb_sel); if (k >= 0) g_ui->openContact(k); });
+    if (route) btn(r, "Route via", 100, 30, C_CARD2, C_TXT, [](lv_event_t* e) { close_modal(); g_ui->neighborRoute(g_nb_sel); });
+  } else {
+    first = btn(r, route ? "Add + route" : "Add", route ? 100 : 206, 30, C_ACCENT, C_ACC_INK, [](lv_event_t* e) {
+      close_modal(); g_ui->neighborName(g_nb_sel, g_ui->neighborRouteOk()); });
+    if (route) btn(r, "Add only", 100, 30, C_CARD2, C_TXT, [](lv_event_t* e) { close_modal(); g_ui->neighborName(g_nb_sel, false); });
+  }
+  lv_group_focus_obj(first);
+}
+
 void UITask::buildNeighbors() {
   ContactInfo* ci = the_mesh.lookupContactByPubKey(_detail_pub, 32);
   lv_obj_t* root = screen_root();
@@ -1718,7 +1748,7 @@ void UITask::buildNeighbors() {
     lv_obj_t* r = row(list, 26, 6);
     lv_obj_set_style_pad_hor(r, DPS(5), 0);
     lv_obj_set_style_radius(r, DPS(6), 0);
-    focusable(r);
+    focusable(r, [](lv_event_t* e) { neighbor_menu((int)(intptr_t)lv_event_get_user_data(e)); }, (void*)(intptr_t)i);
     ContactInfo* c = the_mesh.lookupContactByPubKey(nb.pub, 6);
     char nm[40];
     if (c && c->name[0]) snprintf(nm, sizeof(nm), "%s", c->name);
@@ -1823,7 +1853,7 @@ static CydScreen back_of(CydScreen s, int open_conv) {
     case CydScreen::ChannelName: return CydScreen::Chats;
     case CydScreen::ChannelKey: return CydScreen::ChannelName;
     case CydScreen::ChannelInfo: return open_conv >= 0 ? CydScreen::Conversation : CydScreen::Chats;
-    case CydScreen::ContactName: return CydScreen::Contacts;
+    case CydScreen::ContactName: return g_ui->namingNeighbor() ? CydScreen::Neighbors : CydScreen::Contacts;
     case CydScreen::ContactKey: return CydScreen::ContactName;
     case CydScreen::ContactType: return CydScreen::ContactKey;
     case CydScreen::SharePick: return CydScreen::ChannelInfo;
@@ -1852,6 +1882,7 @@ void UITask::show(CydScreen s) {
   int keep = same ? focus_index() : -1;
   if (!same && s != CydScreen::Compose) g_typing = false;
   if (s != CydScreen::Compose) _reply_to[0] = 0;
+  if (s != CydScreen::ContactName) _nbk_naming = false;
   _screen = s;
   g_ta = nullptr; g_count = nullptr; g_wheel = false;
   g_noise_lbl = nullptr; g_rx_lbl = nullptr; g_rx_shown = 1; g_spark_nf = nullptr;
@@ -1877,7 +1908,10 @@ void UITask::show(CydScreen s) {
     case CydScreen::ChannelName:  buildChannelName(); break;
     case CydScreen::ChannelKey:   buildChannelKey(); break;
     case CydScreen::ChannelInfo:  buildChannelInfo(); break;
-    case CydScreen::ContactName:  input_screen("New contact: name", "", 31, 8, "How this contact will appear on your device."); break;
+    case CydScreen::ContactName:
+      if (namingNeighbor()) input_screen("Neighbor: name", neighborNameDraft(), 31, 8, "Then the repeater is asked for its key.");
+      else input_screen("New contact: name", "", 31, 8, "How this contact will appear on your device.");
+      break;
     case CydScreen::ContactKey:   input_screen("Public key (64 hex)", "", 80, 9, "From their app: Settings > public key."); break;
     case CydScreen::ContactType:  buildContactType(); break;
     case CydScreen::SharePick:    buildSharePick(); break;

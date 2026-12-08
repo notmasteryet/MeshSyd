@@ -247,6 +247,14 @@ private:
   bool      _nb_pending = false;
   uint32_t  _nb_tag = 0;
   unsigned long _nb_deadline = 0, _nb_at = 0;
+  bool      _nbk_pending = false;   // full key of one neighbour (Add)
+  bool      _nbk_route = false;
+  bool      _nbk_naming = false;   // ContactName screen is naming a neighbour
+  char      _nbk_name[32] = "";
+  uint8_t   _nbk_pub[6] = {};
+  uint32_t  _nbk_tag = 0;
+  unsigned long _nbk_deadline = 0;
+  bool routeViaRepeater(const uint8_t* pub_key);
   void      consoleAppend(const char* prefix, const char* text);
   // saved admin passwords (flash, /meshsyd_pw), one per node
   struct SavedPw { uint8_t pub[6]; char pw[24]; };
@@ -419,6 +427,16 @@ public:
   const CydNeighbor& neighborAt(int i) const { return _nb[i]; }
   uint16_t neighborsTotal() const { return _nb_total; }
   bool neighborsPending() const { return _nb_pending; }
+  // A neighbour of the repeater in _detail_pub (tap one in the list):
+  int  neighborContactIdx(int i) const;  // its contact index, or -1 if not in contacts
+  bool neighborRouteOk() const;          // we know a route to the repeater (so "via it" can be built)
+  void neighborAdd(int i, bool route);   // asks the repeater for its full key, then adds it (route: via the repeater)
+  void neighborRoute(int i);             // a known contact: route = our route to the repeater + the repeater
+  bool neighborKeyPending() const { return _nbk_pending; }
+  void neighborName(int i, bool route);  // Add: type its name first (prefilled with the key prefix), then fetch + add
+  bool namingNeighbor() const { return _nbk_naming; }
+  const char* neighborNameDraft() const { return _nbk_name; }
+  const uint8_t* detailPub() const { return _detail_pub; }
   // client repeat: forward other nodes' packets (Settings; Home shows it)
   bool repeatOn() const;
   uint32_t repeatCount() const;          // forwarded since boot (firmware only; 0 on the host)
