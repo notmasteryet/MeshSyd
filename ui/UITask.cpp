@@ -1065,12 +1065,6 @@ void UITask::buildContacts() {
   lv_obj_t* root = screen_root();
   int total = the_mesh.getNumContacts();
   lv_obj_t* tb = title_bar(root, "Contacts");
-  lv_obj_t* fb = box(tb, LV_SIZE_CONTENT, 26, C_CARD2, 8);   // search by name or key
-  lv_obj_set_style_pad_hor(fb, DPS(8), 0);
-  pressable(fb, C_KEY);
-  lv_obj_add_event_cb(fb, nav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)CydScreen::ContactSearch);
-  lv_obj_t* fl = label(fb, "Find", &F12, C_ACCENT);
-  lv_obj_center(fl);
   icon_btn(tb, I_TOWER, 30, 26, C_CARD2, C_ACCENT, [](lv_event_t* e) { share_me_modal(); }, nullptr);
   icon_btn(tb, I_PLUS, 30, 26, C_CARD2, C_ACCENT, nav_cb, (void*)(intptr_t)CydScreen::ContactName);
 
@@ -1090,7 +1084,11 @@ void UITask::buildContacts() {
     lv_obj_t* s = box(seg, 1, 22, on ? C_KEY : 0, 6, on);
     lv_obj_set_flex_grow(s, 1);
     pressable(s, C_CARD2);
-    lv_obj_add_event_cb(s, filter_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
+    lv_obj_add_event_cb(s, filter_cb, LV_EVENT_SHORT_CLICKED, (void*)(intptr_t)i);
+    if (i == 0) {   // hold All: find by name or key
+      lv_obj_add_event_cb(s, [](lv_event_t* e) { g_ui->setContactFilter(0); g_ui->show(CydScreen::ContactSearch); }, LV_EVENT_LONG_PRESSED, nullptr);
+      hold_mark(s);
+    }
     lv_obj_t* l = label(s, names[i], &F10, on ? C_TXT : C_TXT2);
     lv_obj_set_style_text_font(l, &inter_10, 0);
     lv_obj_center(l);
@@ -1116,21 +1114,22 @@ void UITask::buildContacts() {
 
   // collect + sort by lastmod (newest first), cap for RAM
   const int CAP = 24;   // each row is ~6 LVGL objects; keep the screen well inside the heap
-  static int idx[CAP]; static uint32_t mod[CAP];
+  static int idx[CAP]; static uint64_t mod[CAP];   // sort key: favourite, then last heard
   int n = 0;
   // contacts[] starts with MAX_ANON_CONTACTS reserved slots; getContactByIdx() takes raw slot indexes
   for (int i = MAX_ANON_CONTACTS; i < the_mesh.getTotalContactSlots(); i++) {
     ContactInfo ci;
     if (!the_mesh.getContactByIdx(i, ci) || !ci.name[0]) continue;
     if (!contactShown(ci)) continue;
-    if (n < CAP) { idx[n] = i; mod[n] = ci.lastmod; n++; }
+    uint64_t key = ((uint64_t)(ci.flags & 0x01) << 32) | ci.lastmod;
+    if (n < CAP) { idx[n] = i; mod[n] = key; n++; }
     else {
       int w = 0; for (int k = 1; k < CAP; k++) if (mod[k] < mod[w]) w = k;
-      if (ci.lastmod > mod[w]) { idx[w] = i; mod[w] = ci.lastmod; }
+      if (key > mod[w]) { idx[w] = i; mod[w] = key; }
     }
   }
   for (int i = 1; i < n; i++) {
-    int vi = idx[i]; uint32_t vm = mod[i]; int j = i - 1;
+    int vi = idx[i]; uint64_t vm = mod[i]; int j = i - 1;
     while (j >= 0 && mod[j] < vm) { idx[j + 1] = idx[j]; mod[j + 1] = mod[j]; j--; }
     idx[j + 1] = vi; mod[j + 1] = vm;
   }
@@ -1154,13 +1153,14 @@ void UITask::buildContacts() {
     avatar(r, 26, ci.name, !person, false);
     lv_obj_t* tc = col(r, 1, LV_SIZE_CONTENT);
     lv_obj_set_flex_grow(tc, 1);
-    lv_obj_t* nm = label(tc, ci.name, &F12B, C_TXT);
+    bool fav = ci.flags & 0x01;
+    lv_obj_t* nm = label(tc, ci.name, &F12B, fav ? C_AMBER_TXT : C_TXT);
     lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
     lv_obj_set_width(nm, lv_pct(100));
     const char* kind = ci.type == ADV_TYPE_REPEATER ? "Repeater \xC2\xB7 " : ci.type == ADV_TYPE_ROOM ? "Room \xC2\xB7 " : ci.type == ADV_TYPE_SENSOR ? "Sensor \xC2\xB7 " : "";
     char route[40], meta[56];
     route_text(ci, route, sizeof(route));
-    snprintf(meta, sizeof(meta), "%s%s%s", isIgnored(ci.id.pub_key) ? "Ignored \xC2\xB7 " : "", kind, route);
+    snprintf(meta, sizeof(meta), "%s%s%s%s", fav ? "Favourite \xC2\xB7 " : "", isIgnored(ci.id.pub_key) ? "Ignored \xC2\xB7 " : "", kind, route);
     lv_obj_t* ml = label(tc, meta, &F10, C_TXT2);
     lv_obj_set_style_text_font(ml, &inter_10, 0);
     lv_label_set_long_mode(ml, LV_LABEL_LONG_DOT);
@@ -1280,6 +1280,13 @@ void UITask::buildContactDetail() {
     action_btn(a2, I_BELL, "Unignore", 0x3A2E12, C_AMBER_TXT, [](lv_event_t* e) { g_ui->toggleIgnore(); });
   else
     action_btn(a2, I_BELL, "Ignore", C_CARD2, C_TXT2, [](lv_event_t* e) { g_ui->toggleIgnore(); });
+  {
+    lv_obj_t* a4 = pair();
+    if (ci.flags & 0x01)
+      action_btn(a4, I_CHECK, "Favourite", 0x3A2E12, C_AMBER_TXT, [](lv_event_t* e) { g_ui->toggleFavourite(); });
+    else
+      action_btn(a4, I_PLUS, "Favourite", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->toggleFavourite(); });
+  }
   if (node && (hasSavedPassword(ci.id.pub_key) || isAdminFor(ci.id.pub_key))) {
     lv_obj_t* fr = row(body, 34, 6);
     lv_obj_set_flex_align(fr, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -1635,16 +1642,17 @@ void UITask::buildPathEdit() {
   lv_obj_set_scroll_dir(list, LV_DIR_VER);
   style_scrollbar(list);
   const int CAP = 16;
-  int idx[CAP]; uint32_t mod[CAP]; int n = 0;
+  int idx[CAP]; uint64_t mod[CAP]; int n = 0;   // sort key: favourite, then last heard
   for (int i = MAX_ANON_CONTACTS; i < the_mesh.getTotalContactSlots(); i++) {
     ContactInfo r;
     if (!the_mesh.getContactByIdx(i, r) || !r.name[0]) continue;
     if (r.type != ADV_TYPE_REPEATER && r.type != ADV_TYPE_ROOM) continue;
     if (!_pe_trace && memcmp(r.id.pub_key, _detail_pub, 32) == 0) continue;
-    if (n < CAP) { idx[n] = i; mod[n] = r.lastmod; n++; }
-    else { int w = 0; for (int k = 1; k < CAP; k++) if (mod[k] < mod[w]) w = k; if (r.lastmod > mod[w]) { idx[w] = i; mod[w] = r.lastmod; } }
+    uint64_t key = ((uint64_t)(r.flags & 0x01) << 32) | r.lastmod;
+    if (n < CAP) { idx[n] = i; mod[n] = key; n++; }
+    else { int w = 0; for (int k = 1; k < CAP; k++) if (mod[k] < mod[w]) w = k; if (key > mod[w]) { idx[w] = i; mod[w] = key; } }
   }
-  for (int i = 1; i < n; i++) { int vi = idx[i]; uint32_t vm = mod[i]; int j = i - 1; while (j >= 0 && mod[j] < vm) { idx[j+1] = idx[j]; mod[j+1] = mod[j]; j--; } idx[j+1] = vi; mod[j+1] = vm; }
+  for (int i = 1; i < n; i++) { int vi = idx[i]; uint64_t vm = mod[i]; int j = i - 1; while (j >= 0 && mod[j] < vm) { idx[j+1] = idx[j]; mod[j+1] = mod[j]; j--; } idx[j+1] = vi; mod[j+1] = vm; }
   if (!n) label(list, "No repeaters known yet", &F12, C_TXT3);
   for (int i = 0; i < n; i++) {
     ContactInfo r; the_mesh.getContactByIdx(idx[i], r);
@@ -1656,7 +1664,7 @@ void UITask::buildPathEdit() {
     pressable(row_, C_CARD);
     lv_obj_add_event_cb(row_, pe_add_cb, LV_EVENT_CLICKED, (void*)(intptr_t)idx[i]);
     avatar(row_, 22, r.name, true, false);
-    lv_obj_t* nm = label(row_, r.name, &F12, C_TXT);
+    lv_obj_t* nm = label(row_, r.name, &F12, (r.flags & 0x01) ? C_AMBER_TXT : C_TXT);
     lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
     lv_obj_set_flex_grow(nm, 1);
     char ago[12]; fmt_ago(r.lastmod, ago, sizeof(ago));
@@ -1706,8 +1714,11 @@ void UITask::buildChannelInfo() {
   lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_scroll_dir(body, LV_DIR_VER);
 
-  lv_obj_t* k = label(body, "Channel key (hex). Share it to let others join:", &F10, C_TXT2);
+  bool pub = channelIsPublic(cd);
+  lv_obj_t* k = label(body, pub ? "Public channel: anyone can join by its name. Key (hex):" : "Channel key (hex). Share it to let others join:", &F10, C_TXT2);
   lv_obj_set_style_text_font(k, &inter_10, 0);
+  lv_label_set_long_mode(k, LV_LABEL_LONG_WRAP);
+  lv_obj_set_width(k, lv_pct(100));
   lv_obj_t* card = col(body, lv_pct(100), LV_SIZE_CONTENT, 2);
   lv_obj_set_style_bg_color(card, lv_color_hex(C_CARD), 0);
   lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
@@ -1723,7 +1734,7 @@ void UITask::buildChannelInfo() {
     label(card, hx, &F16B, C_TXT);
   }
 #ifdef MESHSYD_QR
-  {   // big screens: the channel as a QR code (MeshCore app, or the camera app on another MeshSyd)
+  if (!pub) {   // big screens: the channel as a QR code (MeshCore app, or the camera app on another MeshSyd)
     lv_obj_t* qr = row(body, LV_SIZE_CONTENT, 0);
     lv_obj_set_flex_align(qr, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     char link[160];
@@ -1732,12 +1743,14 @@ void UITask::buildChannelInfo() {
   }
 #endif
 
-  lv_obj_t* r0 = row(body, 40, 0);
-  lv_obj_set_flex_align(r0, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  action_btn(r0, I_SEND, "Share via DM", C_ACCENT, C_ACC_INK, nav_cb);
-  lv_obj_remove_event_cb(lv_obj_get_child(r0, 0), nav_cb);
-  lv_obj_add_event_cb(lv_obj_get_child(r0, 0), nav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)CydScreen::SharePick);
-  lv_obj_set_width(lv_obj_get_child(r0, 0), DPS(160));
+  if (!pub) {   // private channel: its key can be sent to a contact
+    lv_obj_t* r0 = row(body, 40, 0);
+    lv_obj_set_flex_align(r0, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    action_btn(r0, I_SEND, "Share via DM", C_ACCENT, C_ACC_INK, nav_cb);
+    lv_obj_remove_event_cb(lv_obj_get_child(r0, 0), nav_cb);
+    lv_obj_add_event_cb(lv_obj_get_child(r0, 0), nav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)CydScreen::SharePick);
+    lv_obj_set_width(lv_obj_get_child(r0, 0), DPS(160));
+  }
   lv_obj_t* r = row(body, 40, 0);
   lv_obj_set_flex_align(r, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   if (_leave_armed) action_btn(r, I_CLOSE, "Confirm leave", 0x5A1F1F, C_RED, [](lv_event_t* e) { g_ui->leaveChannel(); });

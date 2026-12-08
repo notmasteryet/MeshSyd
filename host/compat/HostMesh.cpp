@@ -459,6 +459,22 @@ bool MyMesh::uiSetPath(const uint8_t* pub_key, const uint8_t* path, uint8_t hops
   return true;
 }
 
+bool MyMesh::uiSetFavourite(const uint8_t* pub_key, bool fav) {
+  ContactInfo* ci = lookupContactByPubKey(pub_key, PUB_KEY_SIZE);
+  if (!ci) return false;
+  Contact c;
+  memcpy(c.pub.data(), ci->id.pub_key, PUB_KEY_SIZE);
+  c.name = ci->name; c.type = ci->type;
+  c.flags = fav ? (ci->flags | 0x01) : (ci->flags & ~0x01);
+  c.out_path_len = ci->out_path_len;
+  memcpy(c.out_path.data(), ci->out_path, sizeof(ci->out_path) < c.out_path.size() ? sizeof(ci->out_path) : c.out_path.size());
+  c.last_advert = ci->last_advert_timestamp; c.lastmod = ci->lastmod;
+  c.lat = ci->gps_lat / 1e6; c.lon = ci->gps_lon / 1e6;
+  if (!waitOk([&](Client::DoneCb cb) { _c.addUpdateContact(c, cb); })) return false;
+  upsert(c, nullptr);
+  return true;
+}
+
 bool MyMesh::uiRemoveContact(const uint8_t* pub_key) {
   PubKey k; memcpy(k.data(), pub_key, PUB_KEY_SIZE);
   if (!waitOk([&](Client::DoneCb cb) { _c.removeContact(k, cb); })) return false;

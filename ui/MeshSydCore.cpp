@@ -1132,6 +1132,15 @@ bool UITask::ignoredSender(const char* sender) const {
   return false;
 }
 
+void UITask::toggleFavourite() {
+  ContactInfo* c = the_mesh.lookupContactByPubKey(_detail_pub, 32);
+  if (!c) return;
+  bool fav = !(c->flags & 0x01);
+  if (!the_mesh.uiSetFavourite(_detail_pub, fav)) { toast("Couldn't change it"); return; }
+  toast(fav ? "Favourite: always on top" : "No longer a favourite");
+  show(CydScreen::ContactDetail);
+}
+
 void UITask::toggleIgnore() {
   ContactInfo* c = the_mesh.lookupContactByPubKey(_detail_pub, 32);
   if (!c) return;
@@ -1342,6 +1351,17 @@ int UITask::aboutRows(const char** keys, char (*vals)[48], int max) const {
 #endif
 #undef ABOUT
   return n;
+}
+
+// Public (the well-known key) or a hashtag channel (key = sha256(name)): anyone can join by name,
+// so there's no key worth sharing.
+bool UITask::channelIsPublic(const ChannelDetails& cd) {
+  static const uint8_t PUB[16] = { 0x8b, 0x33, 0x87, 0xe9, 0xc5, 0xcd, 0xea, 0x6a, 0xc9, 0xe5, 0xed, 0xba, 0xa1, 0x15, 0xcd, 0x72 };
+  if (memcmp(cd.channel.secret, PUB, 16) == 0 || cd.name[0] == '#') return true;
+  uint8_t h[16];
+  char tag[34]; snprintf(tag, sizeof(tag), "#%s", cd.name);   // a hashtag channel saved without its '#'
+  mesh::Utils::sha256(h, 16, (const uint8_t*)tag, strlen(tag));
+  return memcmp(cd.channel.secret, h, 16) == 0;
 }
 
 const char* UITask::regionName() const { return the_mesh.uiDefaultScope(); }

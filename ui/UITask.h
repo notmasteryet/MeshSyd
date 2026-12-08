@@ -291,6 +291,8 @@ public:
   bool contactShown(const ContactInfo& ci) const;   // type filter + search
   bool isIgnored(const uint8_t* pub) const;
   void toggleIgnore();                              // the contact on ContactDetail
+  void toggleFavourite();                           // the contact on ContactDetail (flags bit 0, shared with the app)
+  static bool channelIsPublic(const ChannelDetails& cd);   // Public or a #hashtag channel: nothing to share
   void toast(const char* text);
   void onTouchActivity();
   bool consumeWakeTouch();
