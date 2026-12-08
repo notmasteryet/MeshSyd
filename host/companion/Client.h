@@ -94,6 +94,7 @@ public:
     std::function<void(uint32_t tag, uint32_t auth, uint8_t flags, uint8_t path_len, const uint8_t* path_hashes,
                        const int8_t* path_snrs, int8_t final_snr4)> onTrace;
     std::function<void(uint32_t tag, const uint8_t* data, size_t len)> onBinaryResponse;   // answer to sendBinaryReq
+    std::function<void(int8_t snr4, int8_t rssi, const uint8_t* raw, size_t len)> onRawRx;   // every packet the node hears
     std::function<void(const uint8_t* data, size_t len)> onUnhandled;   // any other frame
   } events;
 

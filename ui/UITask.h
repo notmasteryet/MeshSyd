@@ -123,7 +123,7 @@ struct CydPrefs {
   uint8_t  screen_off_idx = 1;   // 15s, 30s, 1m, 5m, never
   int8_t   tz_hours = 0;         // UTC offset
   uint8_t  msg_led = 1;          // blink the RGB LED for unread messages
-  uint8_t  kb_mode = 0;          // desktop/Android: 0 auto (device keyboard once one is seen), 1 on-screen, 2 device
+  uint8_t  kb_mode = 0;          // desktop/Android: 0 auto (Android: device; desktop: device once one is seen), 1 on-screen, 2 device
 };
 
 class UITask : public AbstractUITask {

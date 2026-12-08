@@ -935,6 +935,9 @@ static lv_obj_t* make_textarea(lv_obj_t* p, lv_coord_t h, const char* initial, i
   lv_obj_set_style_text_font(ta, &F12, 0);
   lv_obj_set_style_bg_color(ta, lv_color_hex(C_ACCENT), LV_PART_CURSOR);
   lv_obj_set_style_border_color(ta, lv_color_hex(C_ACCENT), LV_PART_CURSOR);
+  lv_obj_set_style_border_side(ta, LV_BORDER_SIDE_LEFT, LV_PART_CURSOR);   // a bar, wide enough to see when scaled up
+  lv_obj_set_style_border_width(ta, DPS(2) > 2 ? DPS(2) : 2, LV_PART_CURSOR);
+  lv_obj_set_style_bg_opa(ta, LV_OPA_TRANSP, LV_PART_CURSOR);
   lv_obj_set_style_text_color(ta, lv_color_hex(C_TXT3), LV_PART_TEXTAREA_PLACEHOLDER);
   style_scrollbar(ta);
   lv_textarea_set_max_length(ta, max_len);
@@ -2442,7 +2445,11 @@ void UITask::rebuildKeepText() {
 
 // ---- device keyboard (desktop/Android; see UITask.h) ----
 void UITask::applyKeyboardMode() {
+#ifdef __ANDROID__
+  bool dev = _prefs.kb_mode != 1;   // auto = the system keyboard (swipe, languages, suggestions)
+#else
   bool dev = _prefs.kb_mode == 2 || (_prefs.kb_mode == 0 && g_hw_kb);
+#endif
   if (dev == g_dev_kb) return;
   g_dev_kb = dev;
   if (g_ta && !g_modal) rebuildKeepText();   // add/remove the on-screen keyboard

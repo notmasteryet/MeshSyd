@@ -395,14 +395,16 @@ void UITask::heardAdd(uint32_t tag, uint8_t kind, uint8_t path_len, const uint8_
 
 // A repeater re-sent one of our packets: note who (the last hop of its path), how far, how loud.
 void UITask::onEchoPacket(uint32_t ui_tag, const mesh::Packet* pkt) {
-#ifndef MESHSYD_HOST
   uint8_t n = pkt->getPathHashCount(), hsz = pkt->getPathHashSize();
   uint8_t hop[2] = { 0, 0 };
   if (n) memcpy(hop, &pkt->path[(n - 1) * hsz], hsz >= 2 ? 2 : 1);
+#ifdef MESHSYD_HOST
+  float s = pkt->getSNR() * 4, r = pkt->rssi;   // from the node's rx log
+#else
   float s = pkt->getSNR() * 4, r = radio_driver.getLastRSSI();
+#endif
   heardAdd(ui_tag, HE_ECHO, pkt->path_len, hop, (int8_t)(s > 127 ? 127 : s < -128 ? -128 : s),
            (int8_t)(r < -128 ? -128 : r > 0 ? 0 : r));
-#endif
 }
 
 #ifndef MESHSYD_HOST

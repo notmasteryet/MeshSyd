@@ -121,7 +121,9 @@ public:
   bool uiRepeatAllowed() const { return true; }   // the node decides (uiSetRepeat fails)
   uint32_t ui_fwd_count = 0;                      // not reported over the companion protocol
   int  uiSendCli(const uint8_t* pub_key, const char* text, uint32_t& est_timeout);
-  void uiTrackNextTx(uint32_t, uint8_t) {}   // echo counting needs raw packets; not on the host (yet)
+  // Echo counting from the node's raw rx log (PUSH_LOG_RX_DATA): our channel text is rebuilt exactly; DMs and
+  // adverts are matched by their src/dest hashes or our key, then by the exact bytes of the first one heard.
+  void uiTrackNextTx(uint32_t ui_tag, uint8_t payload_type) { _track_tag = ui_tag; _track_type = payload_type; }
   void setClock(uint32_t epoch);
 
 private:
@@ -155,5 +157,14 @@ private:
   int _noise = 0; float _rssi = 0; uint16_t _batt_mv = 0;
   uint32_t _next_stats = 0, _next_batt = 0;
   mesh::Packet _pkt;
+  struct Echo {
+    uint32_t tag = 0; uint8_t type = 0; uint8_t count = 0; uint32_t since = 0;
+    std::vector<uint8_t> payload;   // exact payload once known
+    uint8_t prefix[2] = {};          // DM: dest hash, src hash (until the first one is heard)
+  } _echo[6];
+  uint8_t _echo_next = 0;
+  uint32_t _track_tag = 0; uint8_t _track_type = 0;
+  void echoStart(const uint8_t* payload, size_t len, const uint8_t* prefix2);
+  void onRawRx(int8_t snr4, int8_t rssi, const uint8_t* raw, size_t len);
   uint8_t _self_pub[PUB_KEY_SIZE] = {};
 };

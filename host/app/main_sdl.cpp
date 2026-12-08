@@ -378,7 +378,7 @@ static int run(int argc, char** argv) {
 #ifndef __ANDROID__
   ui_task.setHardwareKeyboard(true);   // desktop: type on the computer's keyboard (Settings > Keyboard)
 #else
-  ui_task.setHardwareKeyboard(false);  // until a physical keyboard is used; the IME if Settings says Device
+  ui_task.setHardwareKeyboard(false);  // Android: the system keyboard unless Settings says On-screen
 #endif
   if (first_run) {   // no saved MeshSyd prefs yet: start in the computer's time zone (whole hours, like the UI)
     time_t now = time(nullptr); struct tm lt; localtime_r(&now, &lt);

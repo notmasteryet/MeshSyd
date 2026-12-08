@@ -28,8 +28,9 @@ public:
 class Packet {   // what the UI reads of a received packet: SNR and how it came (from the message frame)
 public:
   float snr = 0;
+  int8_t rssi = 0;                     // echoes (raw rx log)
   bool direct = false;
-  uint8_t path_len = 0;                // hops (hash size 1)
+  uint8_t path_len = 0;                // encoded: hops & 63, hash size (bits 6-7) + 1; messages: hops only
   uint8_t path[64] = {};
   float getSNR() const { return snr; }
   bool isRouteDirect() const { return direct; }
@@ -44,5 +45,7 @@ public:
 struct Utils {
   static void sha256(uint8_t* hash, size_t hash_len, const uint8_t* msg, int msg_len);
   static void sha256(uint8_t* hash, size_t hash_len, const uint8_t* a, int a_len, const uint8_t* b, int b_len);
+  // MeshCore's encryptThenMAC: 2-byte HMAC-SHA256(secret32) + AES-128-ECB(secret[0..16], zero-padded). Returns length.
+  static int encryptThenMAC(const uint8_t* secret, uint8_t* dest, const uint8_t* src, int src_len);
 };
 }  // namespace mesh
