@@ -110,6 +110,13 @@ public:
   int  uiSendStatusReq(const uint8_t* pub_key, uint32_t& est_timeout);
   int  uiSendRequest(const uint8_t* pub_key, const uint8_t* data, uint8_t len, uint32_t& tag, uint32_t& est_timeout);
   bool uiSetRepeat(bool en);                      // the node refuses outside its client-repeat frequencies
+  bool uiSetRadio(float freq, float bw, uint8_t sf, uint8_t cr);   // keeps repeat if the node allows it there
+  bool uiSetTxPower(int8_t dbm);
+  int8_t uiMaxTxPower() const { return _max_tx; }
+  // Identity key (64 bytes). Export: 1 ok, -1 the node's firmware doesn't allow it, 0 failed.
+  // Import: 1 ok, 0 invalid key, -1 not allowed, -2 failed.
+  int uiExportKey(uint8_t out[64]);
+  int uiImportKey(const uint8_t key[64]);
   bool uiSetDefaultScope(const char* name);       // region; empty = none (node fw with flood scopes)
   bool uiSetFavourite(const uint8_t* pub_key, bool fav);   // contact flags bit 0 (shared with the app)
   // About: the connected node's MeshCore version, build date and board (from DEVICE_INFO)
@@ -147,6 +154,8 @@ private:
   uint32_t _contacts_since = 0;
   bool _refresh_pending = false;
   bool _repeat = false;
+  int8_t _max_tx = 22;
+  std::string _app_name;
   char _scope[31] = "";
   meshsyd::PubKey _req_pub{};                                   // who the last uiSendRequest went to
   bool _refresh_again = false;                         // a change came in while a refresh was in flight

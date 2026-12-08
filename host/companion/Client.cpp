@@ -445,6 +445,34 @@ void Client::setRadioParams(uint32_t freq_khz, uint32_t bw_hz, uint8_t sf, uint8
   enqueue(std::move(p));
 }
 
+void Client::setTxPower(int8_t dbm, DoneCb cb) {
+  Pending p;
+  p.payload = { CMD_SET_RADIO_TX_POWER, uint8_t(dbm) };
+  expectOk(p, cb);
+  enqueue(std::move(p));
+}
+
+void Client::exportPrivateKey(Cb<std::array<uint8_t, 64>> cb) {
+  Pending p;
+  p.payload = { CMD_EXPORT_PRIVATE_KEY };
+  p.onResp = [cb](const uint8_t* f, size_t n) {
+    if (f[0] != RESP_PRIVATE_KEY || n < 65) { cb(nullptr, ERR_ILLEGAL_ARG); return true; }
+    std::array<uint8_t, 64> k; memcpy(k.data(), f + 1, 64);
+    cb(&k, 0);
+    return true;
+  };
+  p.onFail = [cb](int e) { cb(nullptr, e); };
+  enqueue(std::move(p));
+}
+
+void Client::importPrivateKey(const uint8_t key[64], DoneCb cb) {
+  Pending p;
+  p.payload = { CMD_IMPORT_PRIVATE_KEY };
+  p.payload.insert(p.payload.end(), key, key + 64);
+  expectOk(p, cb);
+  enqueue(std::move(p));
+}
+
 void Client::sendCli(const uint8_t pub_prefix6[6], const std::string& cmd, Cb<SentInfo> cb) {
   if (!cb) cb = noop_sent();
   Pending p;

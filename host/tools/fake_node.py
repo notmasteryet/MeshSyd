@@ -48,14 +48,17 @@ def set_path(prefix, path_len, path=b""):
             return c[0]
     return None
 
+RADIO = {"freq": 910525, "bw": 62500, "sf": 7, "cr": 5, "tx": 22}
+SELF = {"key": bytes(range(0x10, 0x30)) + pub(0xA0)}   # 'private' half (fake) + public key
+
 def handle(cmd, out, later):
     c = cmd[0]
     if os.environ.get('FAKE_NODE_LOG'): print(f'cmd {c} len {len(cmd)} path_len {cmd[34] if c == 9 and len(cmd) > 34 else "-"}', file=sys.stderr, flush=True)
     if c == 22:   # DEVICE_QUERY
         out(bytes([13, 8, 100, 8]) + struct.pack("<I", 0) + s("3 Dec 2026", 12) + s("Fake node", 40) + s("v1.18.0", 20) + bytes(2))
     elif c == 1:  # APP_START
-        out(bytes([5, 1, 22, 22]) + pub(0xA0) + struct.pack("<ii", 35_470_000, -97_520_000) + bytes(4)
-            + struct.pack("<II", 910525, 62500) + bytes([7, 5]) + b"Desk Pocket")
+        out(bytes([5, 1, RADIO["tx"] & 255, 22]) + SELF["key"][32:] + struct.pack("<ii", 35_470_000, -97_520_000) + bytes(4)
+            + struct.pack("<II", RADIO["freq"], RADIO["bw"]) + bytes([RADIO["sf"], RADIO["cr"]]) + b"Desk Pocket")
     elif c == 4:  # GET_CONTACTS
         out(bytes([2]) + struct.pack("<I", len(CONTACTS)))
         for k in CONTACTS: out(contact_frame(3, k))
@@ -108,7 +111,19 @@ def handle(cmd, out, later):
             later(1.0, bytes([0x8C, 0]) + struct.pack("<I", tag) + body)
     elif c == 11:  # SET_RADIO_PARAMS [freq, bw, sf, cr, repeat]: repeat only on the allowed frequencies
         f = struct.unpack("<I", cmd[1:5])[0]
-        out(bytes([1, 6]) if len(cmd) > 11 and cmd[11] and f not in (433000, 869495, 918000) and not os.environ.get('FAKE_REPEAT_OK') else bytes([0]))
+        if len(cmd) > 11 and cmd[11] and f not in (433000, 869495, 918000) and not os.environ.get('FAKE_REPEAT_OK'):
+            out(bytes([1, 6]))
+        else:
+            RADIO.update(freq=f, bw=struct.unpack("<I", cmd[5:9])[0], sf=cmd[9], cr=cmd[10]); out(bytes([0]))
+    elif c == 12:  # SET_RADIO_TX_POWER
+        p = struct.unpack("<b", cmd[1:2])[0]
+        if -9 <= p <= 22: RADIO["tx"] = p; out(bytes([0]))
+        else: out(bytes([1, 6]))
+    elif c == 23:  # EXPORT_PRIVATE_KEY (FAKE_KEY_DISABLED=1: firmware without it)
+        out(bytes([15]) if os.environ.get('FAKE_KEY_DISABLED') else bytes([14]) + SELF["key"])
+    elif c == 24:  # IMPORT_PRIVATE_KEY: takes any 64 bytes; the public half becomes ours
+        if len(cmd) >= 65: SELF["key"] = bytes(cmd[1:65]); out(bytes([0]))
+        else: out(bytes([1, 6]))
     elif c == 63:  # SET_DEFAULT_FLOOD_SCOPE [name 31, key 16] or nothing (none)
         SCOPE[0] = bytes(cmd[1:32]) if len(cmd) >= 48 else b""; out(bytes([0]))
     elif c == 64:  # GET_DEFAULT_FLOOD_SCOPE

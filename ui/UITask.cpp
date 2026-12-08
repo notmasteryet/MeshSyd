@@ -961,7 +961,7 @@ static void submit_text() {
   g_ta = nullptr; g_count = nullptr;
   switch (mode) {
     case 1: { uint8_t r = g_route; g_route = CYD_ROUTE_AUTO; g_ui->sendCompose(buf, r); break; }
-    case 2: g_ui->setNodeName(buf); g_ui->show(CydScreen::Settings); break;
+    case 2: g_ui->setNodeName(buf); g_ui->show(CydScreen::NodeInfo); break;
     case 3: g_ui->submitLogin(buf); break;
     case 4: g_ui->sendCli(buf); break;
     case 5: g_ui->pathEditTyped(buf); break;
@@ -971,6 +971,19 @@ static void submit_text() {
     case 9: g_ui->contactKeyEntered(buf); break;
     case 10: g_ui->setRegion(buf); g_ui->show(CydScreen::Settings); break;
     case 11: g_ui->setContactSearch(buf); break;
+    case 13: {   // radio: frequency, MHz
+      float f = strtof(buf, nullptr);
+      if (f < 150.0f || f > 2500.0f) { g_ui->toast("Frequency: 150 to 2500 MHz"); break; }
+      g_ui->_rf_freq = f; g_ui->show(CydScreen::RadioSettings); break;
+    }
+    case 14: {   // radio: TX power, dBm
+      char* end; long p = strtol(buf, &end, 10);
+      if (end == buf || p < -9 || p > g_ui->maxTxPower()) {
+        char t[40]; snprintf(t, sizeof(t), "TX power: -9 to %d dBm", g_ui->maxTxPower()); g_ui->toast(t); break;
+      }
+      g_ui->_rf_tx = (int8_t)p; g_ui->show(CydScreen::RadioSettings); break;
+    }
+    case 15: g_ui->nodeKeyImport(buf); g_ui->show(CydScreen::NodeInfo); break;
 #ifdef MESHSYD_HOST
     case 12: meshsyd_feed_set(g_ui->feedField(), buf); g_ui->show(CydScreen::FeedSettings); break;
 #endif
@@ -1169,7 +1182,7 @@ void UITask::buildFeedInput() {
 }
 
 void UITask::buildEditName() {
-  input_screen("Node name", _node_prefs->node_name, 31, false, 2, CydScreen::Settings, "");
+  input_screen("Node name", _node_prefs->node_name, 31, false, 2, CydScreen::NodeInfo, "");
 }
 
 void UITask::buildLogin() {
@@ -2377,11 +2390,12 @@ void UITask::buildSettings() {
   style_scrollbar(body);
 
   lv_obj_t* g1 = group_box(body);
-  settings_row(g1, I_USER, C_ACCENT, "Node name", _node_prefs->node_name, false,
-               [](lv_event_t* e) { g_ui->show(CydScreen::EditName); });
+  settings_row(g1, I_USER, C_ACCENT, "Node", _node_prefs->node_name, false,
+               [](lv_event_t* e) { g_ui->show(CydScreen::NodeInfo); });
   char radio[40];
   snprintf(radio, sizeof(radio), "%.3f \xC2\xB7 SF%d", _node_prefs->freq, _node_prefs->sf);
-  settings_row(g1, I_SIGNAL, C_GREEN, "Radio", radio, false, nullptr);
+  settings_row(g1, I_SIGNAL, C_GREEN, "Radio", radio, false,
+               [](lv_event_t* e) { g_ui->radioEditStart(); g_ui->show(CydScreen::RadioSettings); });
   char rg[34]; snprintf(rg, sizeof(rg), "%s", regionName()[0] ? regionName() : "None");
   settings_row(g1, I_TOWER, C_ACCENT, "Region", rg, false, [](lv_event_t* e) { g_ui->show(CydScreen::RegionName); });
   char bt[24];
@@ -2512,6 +2526,8 @@ void UITask::show(CydScreen s) {
     case CydScreen::ContactSearch: buildContactSearch(); break;
     case CydScreen::About:        buildAbout(); break;
     case CydScreen::FeedSettings: buildFeedSettings(); break;
+    case CydScreen::RadioSettings: buildRadioSettings(); break;
+    case CydScreen::NodeInfo:     buildNodeInfo(); break;
     case CydScreen::ContactDetail: buildContactDetail(); break;
     case CydScreen::Login:        buildLogin(); break;
     case CydScreen::Status:       buildStatus(); break;
@@ -2676,6 +2692,7 @@ void UITask::textKey(int key) {
 bool UITask::isTypingScreen() const {
   return _screen == CydScreen::Compose || _screen == CydScreen::EditName || _screen == CydScreen::Login ||
          _screen == CydScreen::RegionName || _screen == CydScreen::ContactSearch || _screen == CydScreen::FeedInput ||
+         _screen == CydScreen::RadioSettings ||
          _screen == CydScreen::CliInput || _screen == CydScreen::PathInput ||
          _screen == CydScreen::ChannelName || _screen == CydScreen::ChannelKey ||
          _screen == CydScreen::ContactName || _screen == CydScreen::ContactKey || g_modal;
@@ -2799,4 +2816,185 @@ void UITask::buildFeedSettings() {
   lv_obj_set_width(h, lv_pct(100));
   lv_obj_set_style_text_font(h, &inter_10, 0);
 #endif
+}
+
+// Hex in lines of 32 digits, 16 on narrow screens (the CYD)
+static void hex_lines(const char* hex, char* out, size_t n) {
+  int chunk = SW() >= 320 ? 32 : 16; size_t j = 0;
+  for (int i = 0; hex[i] && j + 2 < n; i++) { if (i && i % chunk == 0) out[j++] = '\n'; out[j++] = hex[i]; }
+  out[j] = 0;
+}
+
+// A full-width button (Apply / Revert ...)
+static lv_obj_t* wide_btn(lv_obj_t* p, const char* text, bool primary, lv_event_cb_t cb, void* ud = nullptr) {
+  lv_obj_t* b = row(p, 38, 6);
+  lv_obj_set_style_bg_color(b, lv_color_hex(primary ? C_ACCENT : C_CARD2), 0);
+  lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(b, DPS(10), 0);
+  lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  pressable(b, primary ? 0x8AD8FF : C_KEY);
+  lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
+  label(b, text, &F12B, primary ? C_ACC_INK : C_TXT);
+  return b;
+}
+
+static lv_obj_t* note_label(lv_obj_t* p, const char* text, uint32_t color) {
+  lv_obj_t* h = label(p, text, &F10, color);
+  lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
+  lv_obj_set_width(h, lv_pct(100));
+  lv_obj_set_style_text_font(h, &inter_10, 0);
+  return h;
+}
+
+static lv_obj_t* scroll_body(lv_obj_t* root) {
+  lv_obj_t* body = col(root, lv_pct(100), 1, 6);
+  lv_obj_set_flex_grow(body, 1);
+  lv_obj_set_style_pad_hor(body, DPS(10), 0);
+  lv_obj_set_style_pad_top(body, DPS(4), 0);
+  lv_obj_set_style_pad_bottom(body, DPS(8), 0);
+  lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scroll_dir(body, LV_DIR_VER);
+  style_scrollbar(body);
+  return body;
+}
+
+// Settings > Radio: preset, or frequency / bandwidth / SF / CR one by one, and TX power. Staged; Apply sends
+// them to the node (after a warning when it changes which mesh we're on).
+void UITask::buildRadioSettings() {
+  if (_rf_sf == 0) radioEditStart();
+  lv_obj_t* root = screen_root();
+  sub_header(root, "Radio", CydScreen::Settings);
+  lv_obj_t* body = scroll_body(root);
+  int pm = radioPresetMatch(), np; const RadioPreset* pre = radioPresets(&np);
+  lv_obj_t* g1 = group_box(body);
+  settings_row(g1, I_TOWER, C_ACCENT, "Preset", pm >= 0 ? pre[pm].name : "Custom", true, [](lv_event_t* e) {
+    static const char* names[8]; int n; const RadioPreset* p = radioPresets(&n);
+    for (int i = 0; i < n && i < 8; i++) names[i] = p[i].name;
+    choice_modal("Preset", "Frequency, bandwidth, SF and CR used by meshes in that region.", names, n, [](lv_event_t* e) {
+      close_modal();
+      int n; const RadioPreset* p = radioPresets(&n);
+      int i = (int)(intptr_t)lv_event_get_user_data(e);
+      g_ui->_rf_freq = p[i].freq; g_ui->_rf_bw = p[i].bw; g_ui->_rf_sf = p[i].sf; g_ui->_rf_cr = p[i].cr;
+      g_ui->show(CydScreen::RadioSettings);
+    });
+  });
+  lv_obj_t* g2 = group_box(body);
+  char v[5][24];
+  snprintf(v[0], sizeof(v[0]), "%.3f MHz", _rf_freq);
+  if (_rf_bw == (int)_rf_bw) snprintf(v[1], sizeof(v[1]), "%d kHz", (int)_rf_bw); else snprintf(v[1], sizeof(v[1]), "%g kHz", _rf_bw);
+  snprintf(v[2], sizeof(v[2]), "%u", _rf_sf);
+  snprintf(v[3], sizeof(v[3]), "4/%u", _rf_cr);
+  snprintf(v[4], sizeof(v[4]), "%d dBm", _rf_tx);
+  settings_row(g2, I_SIGNAL, C_GREEN, "Frequency", v[0], false, [](lv_event_t* e) {
+    char b[16]; snprintf(b, sizeof(b), "%.3f", g_ui->_rf_freq);
+    input_screen("Frequency, MHz", b, 10, false, 13, CydScreen::RadioSettings, "e.g. 910.525");
+  });
+  settings_row(g2, I_SIGNAL, C_GREEN, "Bandwidth", v[1], false, [](lv_event_t* e) { g_ui->radioStep(0); g_ui->show(CydScreen::RadioSettings); }, false);
+  settings_row(g2, I_SIGNAL, C_GREEN, "Spreading factor", v[2], false, [](lv_event_t* e) { g_ui->radioStep(1); g_ui->show(CydScreen::RadioSettings); }, false);
+  settings_row(g2, I_SIGNAL, C_GREEN, "Coding rate", v[3], false, [](lv_event_t* e) { g_ui->radioStep(2); g_ui->show(CydScreen::RadioSettings); }, false);
+  settings_row(g2, I_BOLT, C_AMBER, "TX power", v[4], true, [](lv_event_t* e) {
+    char b[8], h[48]; snprintf(b, sizeof(b), "%d", g_ui->_rf_tx);
+    snprintf(h, sizeof(h), "-9 to %d dBm", g_ui->maxTxPower());
+    input_screen("TX power, dBm", b, 4, false, 14, CydScreen::RadioSettings, h);
+  });
+  note_label(body, "Tap bandwidth, SF or CR for the next value. Every node in a mesh uses the same frequency, "
+                   "bandwidth, SF and CR: change them only to join another mesh.", C_TXT3);
+  if (radioChanged()) {   // a bar under the list: what the node has now, Revert / Apply
+    char cur[96];
+    snprintf(cur, sizeof(cur), "Not applied. Now: %.3f MHz \xC2\xB7 BW%g \xC2\xB7 SF%u \xC2\xB7 CR%u \xC2\xB7 %d dBm",
+             _node_prefs->freq, _node_prefs->bw, _node_prefs->sf, _node_prefs->cr, _node_prefs->tx_power_dbm);
+    lv_obj_t* bar = col(root, lv_pct(100), LV_SIZE_CONTENT, 4);
+    lv_obj_set_style_pad_hor(bar, DPS(10), 0);
+    lv_obj_set_style_pad_ver(bar, DPS(6), 0);
+    lv_obj_set_style_bg_color(bar, lv_color_hex(C_CARD), 0);
+    lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
+    note_label(bar, cur, C_AMBER_TXT);
+    lv_obj_t* br = row(bar, LV_SIZE_CONTENT, 8);
+    lv_obj_t* rv = wide_btn(br, "Revert", false, [](lv_event_t* e) { g_ui->radioEditStart(); g_ui->show(CydScreen::RadioSettings); });
+    lv_obj_t* ap = wide_btn(br, "Apply", true, [](lv_event_t* e) {
+      const NodePrefs* p = g_ui->nodePrefs();
+      bool mesh_change = g_ui->_rf_freq != p->freq || g_ui->_rf_bw != p->bw || g_ui->_rf_sf != p->sf || g_ui->_rf_cr != p->cr;
+      if (!mesh_change) { g_ui->radioApply(); g_ui->show(CydScreen::RadioSettings); return; }
+      confirm_modal("Change radio settings?", "Nodes on other settings can't hear this one: it leaves the current "
+                    "mesh unless the others change too.", "Apply", [](lv_event_t* e) {
+        close_modal(); g_ui->radioApply(); g_ui->show(CydScreen::RadioSettings);
+      }, nullptr);
+    });
+    lv_obj_set_width(rv, 1); lv_obj_set_flex_grow(rv, 1);
+    lv_obj_set_width(ap, 1); lv_obj_set_flex_grow(ap, 1);
+  }
+}
+
+// The private key, after the warning: hex, and on the desktop / Android a Copy button.
+static char g_key_hex[132];
+static void key_modal() {
+  close_modal();
+  g_modal = box(lv_layer_top(), lv_pct(100), lv_pct(100), 0x000000, 0);
+  lv_obj_set_style_bg_opa(g_modal, LV_OPA_70, 0);
+  lv_obj_add_flag(g_modal, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_t* card = col(g_modal, LV_MIN(300, SW() - 20), LV_SIZE_CONTENT, 8);
+  lv_obj_center(card);
+  lv_obj_set_style_bg_color(card, lv_color_hex(C_CARD), 0);
+  lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(card, DPS(12), 0);
+  lv_obj_set_style_pad_all(card, DPS(12), 0);
+  label(card, "Private key", &F16B, C_TXT);
+  note_label(card, "Keep it secret: anyone with it can read this node's messages and pose as it.", C_AMBER_TXT);
+  char shown[132 + 10]; hex_lines(g_key_hex, shown, sizeof(shown));
+  lv_obj_t* k = label(card, shown, &F12, C_TXT);
+  lv_label_set_long_mode(k, LV_LABEL_LONG_WRAP);
+  lv_obj_set_width(k, lv_pct(100));
+#ifdef MESHSYD_HOST
+  wide_btn(card, "Copy", true, [](lv_event_t* e) { meshsyd_copy(g_key_hex); g_ui->toast("Private key copied"); });
+#endif
+  wide_btn(card, "Close", false, [](lv_event_t* e) { memset(g_key_hex, 0, sizeof(g_key_hex)); close_modal(); });
+}
+
+// Settings > Node: name, public key (share / copy), private key (show / import).
+void UITask::buildNodeInfo() {
+  lv_obj_t* root = screen_root();
+  sub_header(root, "Node", CydScreen::Settings);
+  lv_obj_t* body = scroll_body(root);
+  lv_obj_t* g1 = group_box(body);
+  settings_row(g1, I_USER, C_ACCENT, "Name", _node_prefs->node_name, true, [](lv_event_t* e) { g_ui->show(CydScreen::EditName); });
+
+  lv_obj_t* g2 = group_box(body);
+  lv_obj_t* kc = col(g2, lv_pct(100), LV_SIZE_CONTENT, 3);
+  lv_obj_set_style_pad_hor(kc, DPS(10), 0);
+  lv_obj_set_style_pad_ver(kc, DPS(8), 0);
+  lv_obj_set_style_border_side(kc, LV_BORDER_SIDE_BOTTOM, 0);
+  lv_obj_set_style_border_width(kc, DPS(1), 0);
+  lv_obj_set_style_border_color(kc, lv_color_hex(C_DIVIDER), 0);
+  note_label(kc, "Public key (your identity on the mesh)", C_TXT2);
+  static char pub[72];
+  const uint8_t* k = the_mesh.selfPubKey();
+  for (int i = 0; i < 32; i++) snprintf(pub + i * 2, 3, "%02X", k[i]);
+  char shown[80]; hex_lines(pub, shown, sizeof(shown));
+  lv_obj_t* pl = label(kc, shown, &F12, C_TXT);
+  lv_label_set_long_mode(pl, LV_LABEL_LONG_WRAP);
+  lv_obj_set_width(pl, lv_pct(100));
+  settings_row(g2, I_SEND, C_ACCENT, "Share my contact", "", false, [](lv_event_t* e) { share_me_modal(); });
+#ifdef MESHSYD_HOST
+  settings_row(g2, I_CHECK, C_GREEN, "Copy public key", "", true, [](lv_event_t* e) {
+    char h[72]; const uint8_t* k = the_mesh.selfPubKey();
+    for (int i = 0; i < 32; i++) snprintf(h + i * 2, 3, "%02X", k[i]);
+    meshsyd_copy(h); g_ui->toast("Public key copied");
+  }, false);
+#endif
+
+  lv_obj_t* g3 = group_box(body);
+  settings_row(g3, I_LOCK, C_AMBER, "Show private key", "", false, [](lv_event_t* e) {
+    confirm_modal("Show the private key?", "Anyone who sees it can read this node's messages and pose as it. "
+                  "Use it to back up the node or move its identity to another one.", "Show", [](lv_event_t* e) {
+      close_modal();
+      if (g_ui->nodeKeyHex(g_key_hex, sizeof(g_key_hex))) key_modal();
+    }, nullptr);
+  });
+  settings_row(g3, I_LOCK, C_RED, "Import private key", "", true, [](lv_event_t* e) {
+    confirm_modal("Replace this node's identity?", "The node takes the identity of the imported key. Contacts "
+                  "know it by that key; back up the current one first if you may want it back.", "Continue", [](lv_event_t* e) {
+      close_modal();
+      input_screen("Private key", "", 140, false, 15, CydScreen::NodeInfo, "128 hex digits (64 bytes), as Show private key gives it.");
+    }, nullptr);
+  });
 }

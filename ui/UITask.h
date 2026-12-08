@@ -22,10 +22,11 @@ class BaseChatMesh;
 #define CYD_MSG_LEN 160
 #define CYD_CONSOLE_LEN 1536
 
-enum class CydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, Settings, EditName, ContactDetail, Login, Status, Console, CliInput, PathEdit, PathInput, ChannelName, ChannelKey, ChannelInfo, ContactName, ContactKey, ContactType, SharePick, Activity, MsgInfo, Neighbors, RegionName, ContactSearch, About, FeedInput, FeedSettings };
+enum class CydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, Settings, EditName, ContactDetail, Login, Status, Console, CliInput, PathEdit, PathInput, ChannelName, ChannelKey, ChannelInfo, ContactName, ContactKey, ContactType, SharePick, Activity, MsgInfo, Neighbors, RegionName, ContactSearch, About, FeedInput, FeedSettings, RadioSettings, NodeInfo };
 
 #ifdef MESHSYD_HOST
 void meshsyd_notify(const char* conv, const char* text);   // host: system notification (Android), else nothing
+void meshsyd_copy(const char* text);                       // host: to the clipboard
 // MQTT feed settings (host/mqtt/MqttFeed.cpp). Fields: 0 server (host[:port]), 1 user, 2 password, 3 IATA.
 void meshsyd_feed_status(char* buf, size_t n);
 void meshsyd_feed_get(int field, char* buf, size_t n);
@@ -320,6 +321,20 @@ private:
   // MQTT feed (host): a channel message another observer heard. Added dimmed (route 3) unless we have it;
   // a later radio copy turns it into a normal message (feedPromote).
 public:
+  // Settings > Radio: edits are staged, then applied together
+  struct RadioPreset { const char* name; float freq, bw; uint8_t sf, cr; };
+  static const RadioPreset* radioPresets(int* n);
+  const NodePrefs* nodePrefs() const { return _node_prefs; }
+  float _rf_freq = 0, _rf_bw = 0; uint8_t _rf_sf = 0, _rf_cr = 0; int8_t _rf_tx = 0;
+  void radioEditStart();              // staged = the node's current settings
+  bool radioChanged() const;
+  int  radioPresetMatch() const;      // index of the preset the staged settings match, or -1
+  void radioApply();                  // to the node; toast
+  void radioStep(int field);          // tap: 0 bandwidth, 1 SF, 2 CR to the next value
+  int8_t maxTxPower() const;
+  // Settings > Node: identity key
+  bool nodeKeyHex(char* out, size_t n);         // the private key (128 hex); false + toast if not allowed
+  void nodeKeyImport(const char* hex);           // 128 hex chars (spaces ignored); toast
   int  convMissed(int conv) const;        // messages in it that only the feed brought
   uint16_t _feed_n = 0, _feed_caught = 0; // feed channel messages for our channels since start / our radio had too
   void feedSummary(char* buf, size_t n) const;   // "OKC · connected · radio caught 7 of 9 (78%)" or ""
@@ -507,6 +522,8 @@ public:
   void buildRegionName();
   void buildFeedInput();
   void buildFeedSettings();
+  void buildRadioSettings();
+  void buildNodeInfo();
   void buildContactSearch();
   void buildAbout();
   int  aboutRows(const char** keys, char (*vals)[48], int max) const;

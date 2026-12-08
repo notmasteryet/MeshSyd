@@ -517,3 +517,5 @@ static int run(int argc, char** argv) {
   SDL_Quit();
   return 0;
 }
+
+void meshsyd_copy(const char* text) { SDL_SetClipboardText(text ? text : ""); }

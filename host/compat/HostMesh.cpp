@@ -293,6 +293,8 @@ bool MyMesh::start(const char* app_name, NodePrefs* prefs, std::string* err) {
   }
   if (!ok) { if (err) *err = "the node did not answer (is it running MeshCore companion firmware?)"; _connected = false; return false; }
   memcpy(_self_pub, self.pub.data(), PUB_KEY_SIZE);
+  _max_tx = int8_t(self.max_tx_power ? self.max_tx_power : 22);
+  _app_name = app_name;
   _repeat = _c.device().repeat;
   {
     bool done = false;
@@ -741,6 +743,53 @@ bool MyMesh::uiSetRepeat(bool en) {
   });
   if (ok) _repeat = en;
   return ok;
+}
+
+bool MyMesh::uiSetRadio(float freq, float bw, uint8_t sf, uint8_t cr) {
+  if (!_prefs) return false;
+  uint32_t f = uint32_t(freq * 1000 + 0.5f), b = uint32_t(bw * 1000 + 0.5f);
+  bool rep = _repeat;
+  bool ok = waitOk([&](Client::DoneCb cb) { _c.setRadioParams(f, b, sf, cr, rep, cb); });
+  if (!ok && rep) {   // repeat isn't allowed on the new frequency: set it without
+    rep = false;
+    ok = waitOk([&](Client::DoneCb cb) { _c.setRadioParams(f, b, sf, cr, false, cb); });
+  }
+  if (!ok) return false;
+  _repeat = rep;
+  _prefs->freq = freq; _prefs->bw = bw; _prefs->sf = sf; _prefs->cr = cr;
+  return true;
+}
+
+bool MyMesh::uiSetTxPower(int8_t dbm) {
+  if (!_prefs || !waitOk([&](Client::DoneCb cb) { _c.setTxPower(dbm, cb); })) return false;
+  _prefs->tx_power_dbm = dbm;
+  return true;
+}
+
+int MyMesh::uiExportKey(uint8_t out[64]) {
+  bool done = false; int err = -1;
+  _c.exportPrivateKey([&](const std::array<uint8_t, 64>* k, int e) { err = e; if (!e && k) memcpy(out, k->data(), 64); done = true; });
+  uint32_t end = millis() + 7000;
+  while (!done && _connected && millis() < end) pump(20);
+  if (done && err == 0) return 1;
+  return done && err == meshsyd::proto::ERR_UNSUPPORTED_CMD ? -1 : 0;
+}
+
+int MyMesh::uiImportKey(const uint8_t key[64]) {
+  bool done = false; int err = -1;
+  _c.importPrivateKey(key, [&](int e) { err = e; done = true; });
+  uint32_t end = millis() + 7000;
+  while (!done && _connected && millis() < end) pump(20);
+  if (!done) return -2;
+  if (err == meshsyd::proto::ERR_UNSUPPORTED_CMD) return -1;
+  if (err == meshsyd::proto::ERR_ILLEGAL_ARG) return 0;
+  if (err) return -2;
+  // our public key changed: ask the node again
+  done = false;
+  _c.appStart(_app_name, [&](const SelfInfo* s, int e) { if (!e && s) memcpy(_self_pub, s->pub.data(), PUB_KEY_SIZE); done = true; });
+  end = millis() + 7000;
+  while (!done && _connected && millis() < end) pump(20);
+  return 1;
 }
 
 int MyMesh::uiSendCli(const uint8_t* pub_key, const char* text, uint32_t& est_timeout) {

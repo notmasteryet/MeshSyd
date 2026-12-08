@@ -120,6 +120,11 @@ public:
   void getDefaultScope(Cb<std::string> cb);
   void setDefaultScope(const std::string& name, const uint8_t key16[16], DoneCb cb);
   void setRadioParams(uint32_t freq_khz, uint32_t bw_hz, uint8_t sf, uint8_t cr, bool repeat, DoneCb cb);
+  void setTxPower(int8_t dbm, DoneCb cb);
+  // Identity key, 64 bytes. Firmware built without ENABLE_PRIVATE_KEY_EXPORT/IMPORT answers RESP_DISABLED:
+  // err = ERR_UNSUPPORTED_CMD.
+  void exportPrivateKey(Cb<std::array<uint8_t, 64>> cb);
+  void importPrivateKey(const uint8_t key[64], DoneCb cb);
   void sendCli(const uint8_t pub_prefix6[6], const std::string& cmd, Cb<SentInfo> cb);   // reply: InMessage with TXT_CLI_DATA
   void sendTrace(uint32_t tag, uint32_t auth, uint8_t flags, const uint8_t* path, size_t path_len, Cb<SentInfo> cb);
   void getChannel(uint8_t idx, Cb<Channel> cb);   // err ERR_NOT_FOUND for an empty slot
