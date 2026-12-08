@@ -524,6 +524,9 @@ int UITask::msgInfo(char (*lines)[96], uint8_t* kinds, int max) const {
       kinds[n] = 0;
       snprintf(lines[n++], 96, "Freq error %s \xC2\xB7 %s", f, m->route == 1 && m->hops > 1 ? "of the last repeater" : m->route == 1 ? "of the sender" : "of the last hop");
     }
+#ifdef MESHSYD_HOST
+    if (c.is_channel) n = seenLines(m, lines, kinds, n, max);
+#endif
     return n;
   }
   static const char* RT[] = { "", "auto route", "direct (zero hop)", "flood" };
@@ -567,19 +570,7 @@ int UITask::msgInfo(char (*lines)[96], uint8_t* kinds, int max) const {
     }
   }
 #ifdef MESHSYD_HOST
-  if (c.is_channel && m->attempts && n < max) {   // observers that reported it over the MQTT feed
-    kinds[n] = 0;
-    snprintf(lines[n++], 96, "Seen on MQTT by %u observer%s", m->attempts, m->attempts == 1 ? "" : "s");
-    for (int i = 0; i < 16 && n < max; i++) {
-      const FeedSeen& s = _seen[(_seen_head + i) % 16];
-      if (!m->tag || s.tag != m->tag) continue;
-      uint8_t hops = s.path_len & 63, hsz = (s.path_len >> 6) + 1;
-      char via[40] = "";
-      if (hops) { char who[32]; hop_name(s.hop, hsz > 2 ? 2 : hsz, who, sizeof(who)); snprintf(via, sizeof(via), " \xC2\xB7 last %s", who); }
-      kinds[n] = 2;
-      snprintf(lines[n++], 96, "MQTT  %s \xC2\xB7 %u hop%s%s", s.origin[0] ? s.origin : "an observer", hops, hops == 1 ? "" : "s", via);
-    }
-  }
+  if (c.is_channel) n = seenLines(m, lines, kinds, n, max);   // observers that reported it (MQTT)
 #endif
   if (!any && n < max) { kinds[n] = 0; snprintf(lines[n++], 96, "Repeats and attempts are kept until the device restarts."); }
   return n;
@@ -704,45 +695,69 @@ static bool same_msg(const CydMsg& m, int conv, const char* sender, const char* 
   return d < 900;
 }
 
+// MQTT sightings are keyed by the message itself (received messages have no tag), kept in RAM for Details.
+static uint32_t seen_key(const CydMsg& m) { return (m.ts * 2654435761u) ^ (uint32_t(m.conv) << 1) ^ m.out; }
+
+void UITask::noteSeen(CydMsg& m, const mesh::Packet* pkt) {
+  if (m.attempts < 255) m.attempts++;
+  FeedSeen& s = _seen[_seen_head];
+  _seen_head = uint8_t((_seen_head + 1) % 48);
+  memset(&s, 0, sizeof(s));
+  s.key = seen_key(m); s.ms = millis(); s.path_len = pkt->path_len;
+  uint8_t n = pkt->getPathHashCount(), hsz = pkt->getPathHashSize();
+  if (n && n * hsz <= (int)sizeof(pkt->path)) memcpy(s.hop, &pkt->path[(n - 1) * hsz], hsz >= 2 ? 2 : 1);
+  snprintf(s.origin, sizeof(s.origin), "%s", pkt->origin);
+  _dirty = true;
+  historyChanged();
+}
+
+int UITask::seenLines(const CydMsg* m, char (*lines)[96], uint8_t* kinds, int n, int max) const {
+  if (!m->attempts || n >= max) return n;
+  kinds[n] = 0;
+  snprintf(lines[n++], 96, "Seen on MQTT by %u observer%s", m->attempts, m->attempts == 1 ? "" : "s");
+  uint32_t k = seen_key(*m);
+  for (int i = 0; i < 48 && n < max; i++) {
+    const FeedSeen& s = _seen[(_seen_head + i) % 48];
+    if (!s.ms || s.key != k) continue;
+    uint8_t hops = s.path_len & 63, hsz = (s.path_len >> 6) + 1;
+    char via[40] = "";
+    if (hops) { char who[32]; hop_name(s.hop, hsz > 2 ? 2 : hsz, who, sizeof(who)); snprintf(via, sizeof(via), " \xC2\xB7 last %s", who); }
+    kinds[n] = 2;
+    snprintf(lines[n++], 96, "MQTT  %s \xC2\xB7 %u hop%s%s", s.origin[0] ? s.origin : "an observer", hops, hops == 1 ? "" : "s", via);
+  }
+  return n;
+}
+
 void UITask::feedOwnSeen(int conv, const char* body, const mesh::Packet* pkt) {
-#ifdef MESHSYD_HOST
   for (int i = _msg_count - 1; i >= 0; i--) {   // newest first
     CydMsg& m = _msgs[(_msg_head + CYD_MAX_MSGS - _msg_count + i) % CYD_MAX_MSGS];
     if (m.conv != conv || !m.out || strcmp(m.text, body) != 0) continue;
     uint32_t d = m.ts > pkt->sent_ts ? m.ts - pkt->sent_ts : pkt->sent_ts - m.ts;
     if (d >= 900) continue;
-    if (m.attempts < 255) m.attempts++;
-    if (m.tag) {
-      FeedSeen& s = _seen[_seen_head];
-      _seen_head = uint8_t((_seen_head + 1) % 16);
-      memset(&s, 0, sizeof(s));
-      s.tag = m.tag; s.ms = millis(); s.path_len = pkt->path_len;
-      uint8_t n = pkt->getPathHashCount(), hsz = pkt->getPathHashSize();
-      if (n && n * hsz <= (int)sizeof(pkt->path)) memcpy(s.hop, &pkt->path[(n - 1) * hsz], hsz >= 2 ? 2 : 1);
-      snprintf(s.origin, sizeof(s.origin), "%s", pkt->origin);
-    }
-    _dirty = true;
-    historyChanged();
+    noteSeen(m, pkt);
     return;
   }
-#endif
 }
 
+// Someone else's channel message from the feed: each observer's copy is noted on the message; the first copy
+// also decides whether our radio missed it (then it's added dimmed).
 void UITask::feedChannelMsg(int conv, const char* sender, const char* body, const mesh::Packet* pkt) {
   if (strcmp(sender, the_mesh.getNodeName()) == 0) { feedOwnSeen(conv, body, pkt); return; }   // ours
-  if (!pkt->first) return;   // another observer's copy of one we already handled
   uint32_t sent_ts = pkt->sent_ts;
   uint32_t now = now_epoch();
   uint32_t ts = (sent_ts + 7 * 86400UL > now && sent_ts < now + 3600) ? sent_ts : now;
   for (int i = 0; i < _msg_count; i++)
     if (same_msg(_msgs[i], conv, sender, body, ts)) {
-      if (_msgs[i].route == 3) return;   // the feed brought it before (an earlier run)
-      _feed_n++; _feed_caught++; _dirty = true; return;   // our radio had it
+      if (pkt->first && _msgs[i].route != 3) { _feed_n++; _feed_caught++; }   // our radio had it
+      noteSeen(_msgs[i], pkt);
+      return;
     }
+  if (!pkt->first) return;   // (the first copy was dropped: not ours to show)
   _feed_n++;
   addMsg(conv, false, sender, body, ts, 0, 0, true);   // quiet: no unread, no LED, no notification
-  _msgs[(_msg_head + CYD_MAX_MSGS - 1) % CYD_MAX_MSGS].route = 3;
-  historyChanged();
+  CydMsg& m = _msgs[(_msg_head + CYD_MAX_MSGS - 1) % CYD_MAX_MSGS];
+  m.route = 3;
+  noteSeen(m, pkt);
 }
 
 bool UITask::feedPromote(int conv, const char* sender, const char* body, const mesh::Packet* pkt) {

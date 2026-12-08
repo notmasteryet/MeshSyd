@@ -833,7 +833,12 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
       else if (m.echoes) snprintf(st, sizeof(st), "heard %u repeat%s", m.echoes, m.echoes == 1 ? "" : "s");
       else snprintf(st, sizeof(st), "sending\xE2\x80\xA6");
       snprintf(meta, sizeof(meta), "%s \xC2\xB7 %s", hm, st);
-    } else if (missed) snprintf(meta, sizeof(meta), "%s \xC2\xB7 missed \xC2\xB7 via MQTT", hm);
+    } else if (missed && m.attempts > 1) snprintf(meta, sizeof(meta), "%s \xC2\xB7 missed \xC2\xB7 seen by %u on MQTT", hm, m.attempts);
+    else if (missed) snprintf(meta, sizeof(meta), "%s \xC2\xB7 missed \xC2\xB7 via MQTT", hm);
+#ifdef MESHSYD_HOST
+    else if (c.is_channel && m.attempts > 1) snprintf(meta, sizeof(meta), "%s \xC2\xB7 seen by %u on MQTT", hm, m.attempts);
+    else if (c.is_channel && m.attempts) snprintf(meta, sizeof(meta), "%s \xC2\xB7 seen on MQTT", hm);
+#endif
     else snprintf(meta, sizeof(meta), "%s", hm);
     if (!m.out && !c.is_channel && strncmp(m.text, INVITE_PREFIX, strlen(INVITE_PREFIX)) == 0) {
       lv_obj_t* jb = row(b, 28, 6);

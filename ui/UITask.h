@@ -81,8 +81,8 @@ struct CydMsg {
   uint8_t  route;        // sent DM: CYD_ROUTE_* + 1; received: 1 = by flood, 2 = by a direct route, 3 = only via
                          // the MQTT feed (our radio missed it: shown dimmed); 0 = unknown
   int8_t   snr4;         // received: SNR x 4
-  uint8_t  attempts;     // sent DM: attempts made; sent channel message: observers that reported it over the
-                         // MQTT feed (host)
+  uint8_t  attempts;     // sent DM: attempts made; channel message (sent or received): observers that reported
+                         // it over the MQTT feed (host)
 };
 #define CYD_MSG_V1_SIZE offsetof(CydMsg, hops)   // history files written before 'hops' (migrated on load)
 
@@ -329,8 +329,10 @@ private:
   void feedChannelMsg(int conv, const char* sender, const char* body, const mesh::Packet* pkt);
   void feedOwnSeen(int conv, const char* body, const mesh::Packet* pkt);   // an observer heard our message
 #ifdef MESHSYD_HOST
-  struct FeedSeen { uint32_t tag, ms; uint8_t path_len, hop[2]; char origin[24]; };   // for Details (RAM)
-  FeedSeen _seen[16] = {}; uint8_t _seen_head = 0;
+  struct FeedSeen { uint32_t key, ms; uint8_t path_len, hop[2]; char origin[24]; };   // for Details (RAM)
+  FeedSeen _seen[48] = {}; uint8_t _seen_head = 0;
+  void noteSeen(CydMsg& m, const mesh::Packet* pkt);   // an observer reported this message
+  int  seenLines(const CydMsg* m, char (*lines)[96], uint8_t* kinds, int n, int max) const;
 #endif
   bool feedPromote(int conv, const char* sender, const char* body, const mesh::Packet* pkt);
   int  totalUnread() const;
