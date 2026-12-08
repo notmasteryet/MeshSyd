@@ -69,6 +69,7 @@
 #include <helpers/BaseChatMesh.h>
 #include <helpers/TransportKeyStore.h>
 #include <helpers/MeshEventListener.h>
+#include "MeshSydEvents.h"   // MeshSyd UI events (ui/)
 
 /* -------------------------------------------------------------------------------------- */
 
@@ -91,6 +92,7 @@ public:
   void begin();
   void startInterface(BaseSerialInterface &serial);
   void setListener(MeshEventListener* listener) { _listener = listener; }
+  void setUiEvents(MeshSydEvents* ui) { _ui_events = ui; }   // MeshSyd: events beyond MeshEventListener
 
   const char *getNodeName();
   NodePrefs *getNodePrefs();
@@ -127,6 +129,12 @@ protected:
   void sendFloodScoped(const mesh::GroupChannel& channel, mesh::Packet* pkt, uint32_t delay_millis=0) override;
 
   void logRxRaw(float snr, float rssi, const uint8_t raw[], int len) override;
+  void logTx(mesh::Packet* pkt, int len) override;
+  void logRx(mesh::Packet* pkt, int len, float score) override;
+  uint32_t ui_track_tag = 0;
+  uint8_t  ui_track_type = 0;
+  struct UiEcho { uint32_t tag; uint8_t count; uint8_t hash[MAX_HASH_SIZE]; } ui_echo[6] = {};
+  uint8_t  ui_echo_next = 0;
   bool isAutoAddEnabled() const override;
   bool shouldAutoAddContactType(uint8_t type) const override;
   bool shouldOverwriteWhenFull() const override;
@@ -176,6 +184,54 @@ protected:
   }
 
 public:
+  // On-device UI helpers (MeshSyd): same effect as the app's CMD_RESET_PATH / CMD_REMOVE_CONTACT / CMD_SEND_TRACE_PATH
+  bool uiResetPath(const uint8_t* pub_key);
+  int  uiAddChannel(const char* name, const uint8_t* secret16);   // returns slot or -1 (-2 = key already used)
+  bool uiRemoveChannel(int idx);
+  int  uiAddContact(const char* name, const uint8_t* pub_key, uint8_t type);   // 1 ok, 0 table full, -1 exists
+  bool uiAdvert(bool flood);   // flood uses the default scope, like the app
+  int  getRecentlyHeard(AdvertPath dest[], int max_num);   // removed upstream in 1.19 (old UI); MeshSyd Home uses it
+  bool uiSetPath(const uint8_t* pub_key, const uint8_t* path, uint8_t hops, uint8_t hash_size);
+  bool uiSetFavourite(const uint8_t* pub_key, bool fav);   // ContactInfo.flags bit 0, as the app sets it
+  bool uiRemoveContact(const uint8_t* pub_key);
+  bool uiSendTrace(const uint8_t* path, uint8_t path_len, uint8_t flags, uint32_t tag, uint32_t& est_timeout);
+  int  uiSendLogin(const uint8_t* pub_key, const char* password, uint32_t& est_timeout);
+  int  uiSendStatusReq(const uint8_t* pub_key, uint32_t& est_timeout);
+  int  uiSendCli(const uint8_t* pub_key, const char* text, uint32_t& est_timeout);
+  // A request (REQ_TYPE_* + params) to a logged-in server; the reply comes to the listener's
+  // onUnhandledResponse() with tag = the returned tag.
+  int  uiSendRequest(const uint8_t* pub_key, const uint8_t* data, uint8_t len, uint32_t& tag, uint32_t& est_timeout);
+  // Client repeat (forward other nodes' packets), as the app sets it with CMD_SET_RADIO_PARAMS.
+  // Refused (false) on frequencies outside the client-repeat list, like the app's command.
+  bool uiSetRepeat(bool en);
+  // Default flood scope (region): floods carry a transport code from key = sha256("#name")[0..16];
+  // repeaters with a region map forward only floods of regions they allow. Empty name = none.
+  bool uiSetDefaultScope(const char* name);
+  // About: this firmware's MeshCore version, build date and board
+  const char* uiFwVersion() const { return FIRMWARE_VERSION; }
+  const char* uiFwBuildDate() const { return FIRMWARE_BUILD_DATE; }
+  const char* uiDeviceName() const;
+  const char* uiDefaultScope() const { return _prefs.default_scope_name; }
+  bool uiRepeatEnabled() const { return _prefs.isRepeatEn(); }
+  bool uiRepeatAllowed() const { return isValidClientRepeatFreq((uint32_t)(_prefs.freq * 1000 + 0.5f)); }
+  uint32_t ui_fwd_count = 0;   // packets we let through for forwarding since boot (approximate)
+  // "Heard N repeats": the next transmitted packet of this payload type is tagged, and
+  // every later reception of the same packet hash counts as an echo from a repeater.
+  // Boot time (RTC chip or ESP32 backup) may be stale: until something authoritative sets it, let the
+  // phone app move the clock backward too.
+  bool clock_trusted = false;
+  void uiTrackNextTx(uint32_t ui_tag, uint8_t payload_type) { ui_track_tag = ui_tag; ui_track_type = payload_type; }
+  uint8_t uiPathHashSize() const { return _prefs.path_hash_mode + 1; }   // bytes per hop in our floods' paths
+  // Radio settings from the UI (as CMD_SET_RADIO_PARAMS / CMD_SET_RADIO_TX_POWER; repeat unchanged)
+  bool uiSetRadio(float freq, float bw, uint8_t sf, uint8_t cr);
+  bool uiSetTxPower(int8_t dbm);
+  int8_t uiMaxTxPower() const { return MAX_LORA_TX_POWER; }
+  const uint8_t* selfPubKey() const { return self_id.pub_key; }
+  // Identity key (64 bytes: private + public), from the device's own UI. Export: 1 ok. Import: 1 ok,
+  // 0 invalid key, -2 can't save. Contacts are reloaded (their shared secrets depend on our key).
+  int uiExportKey(uint8_t out[64]);
+  int uiImportKey(const uint8_t key[64]);
+
 #if ENV_INCLUDE_GPS == 1
   void applyGpsPrefs() {
     if (_prefs.gps_interval > 0 &&
@@ -223,6 +279,7 @@ private:
   uint32_t pending_req;   // pending _BINARY_REQ
   BaseSerialInterface *_serial;
   MeshEventListener* _listener;
+  MeshSydEvents* _ui_events = nullptr;
 
   ContactsIterator _iter;
   uint32_t _iter_filter_since;

@@ -171,7 +171,12 @@ struct CydPrefs {
   uint8_t  kb_mode = 0;          // desktop/Android: 0 auto (Android: device; desktop: device once one is seen), 1 on-screen, 2 device
 };
 
+#ifndef MESHSYD_HOST
+#include "MeshSydEvents.h"
+class UITask : public AbstractUITask, public MeshSydEvents {   // firmware: companion/MyMesh's extra events
+#else
 class UITask : public AbstractUITask {
+#endif
   DisplayDriver* _display = nullptr;
   SensorManager* _sensors = nullptr;
   NodePrefs* _node_prefs = nullptr;

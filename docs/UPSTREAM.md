@@ -1,12 +1,22 @@
-# MeshCore fork: changes to offer upstream
+# MeshCore changes to offer upstream
 
-MeshSyd builds on a fork of MeshCore: submodule `meshcore/` → `notmasteryet/MeshCore`, branch `meshsyd-core`
-(local clone `~/MC/meshcore-cyd`: `origin` = upstream `meshcore-dev/MeshCore`, `fork` = ours).
-Base: upstream `main` at `a2921870` (2026-12-03).
+MeshSyd's changes to MeshCore live in two places:
+- **Library patches**: the fork. Submodule `meshcore/` → `notmasteryet/MeshCore`, branch `meshsyd-patches`
+  = upstream `main` at `a2921870` (2026-12-03) + a few commits (local clone `~/MC/meshcore-cyd`: `origin` =
+  upstream `meshcore-dev/MeshCore`, `fork` = ours). Only fixes and radio support belong there.
+  List: `git -C ~/MC/meshcore-cyd log --oneline origin/main..meshsyd-patches`
+- **Companion firmware**: `companion/` in this repo, MeshSyd's copy of upstream `examples/companion_radio`.
+  Its first commit (`67ed7a2`) is upstream's code unchanged, so `git diff 67ed7a2 -- companion` (or
+  `git log 67ed7a2.. -- companion`) shows MeshSyd's changes; `companion/UPSTREAM_BASE` is the upstream commit
+  it follows and `tools/sync_companion.py` merges later upstream changes into it.
+  UI-only events (login/status results, echoes, path updates, every received packet) are MeshSyd's own
+  `ui/MeshSydEvents.h`, not MeshCore's `MeshEventListener`.
 
-List the fork's commits: `git -C ~/MC/meshcore-cyd log --oneline origin/main..meshsyd-core`
+The old fork branch `meshsyd-core` (everything in the fork, to `aa66179e`) stays on GitHub for older MeshSyd
+commits; the commit hashes in #3 refer to it.
 
-Keep this file current: every fork commit goes in one of the groups below (or "Keep local").
+Keep this file current: every fork commit and every `companion/` change worth offering goes in one of the
+groups below (or "Keep local").
 
 **TODO: file the upstream pull requests** (none filed yet): RadioLib #4 first (self-contained, with the data),
 then MeshCore #1 (clock), #2 (+ the LR1121 part of #4), #3 (UI API, split).
@@ -14,23 +24,26 @@ then MeshCore #1 (clock), #2 (+ the LR1121 part of #4), #3 (UI API, split).
 ## Proposed pull requests
 
 ### 1. Clock never moves backwards (bug fix; small, independent)
-- `8b1e9968` (part): `BaseChatMesh::bootstrapRTCfromContacts()` never rewinds the clock; companion
-  `clock_trusted`: until something authoritative sets the time, the app may still move a stale boot clock back.
+- Fork `3b996dd4`: `BaseChatMesh::bootstrapRTCfromContacts()` never rewinds the clock. Companion part in
+  `companion/` (`clock_trusted`: until something authoritative sets the time, the app may still move a stale
+  boot clock back).
 - Why upstream: a node whose RTC is ahead (or a bad advert timestamp) could otherwise jump the clock back and
   reorder or reject messages.
-- To do before a PR: split from the UI-hooks commit.
 
-### 2. Radio frequency error + raw-RX listener (diagnostics)
-- `2a245ca8`: `RadioLibWrapper::getLastFreqError()` (NAN by default), SX1262 via RadioLib `getFrequencyError()`;
-  LR11x0 has no reading yet. `MeshEventListener::onRxPacket()` for every received packet, while RSSI/SNR/FEI
-  still describe it.
+### 2. Radio frequency error (diagnostics)
+- Fork `d747677d`: `RadioLibWrapper::getLastFreqError()` (NAN by default), SX1262 via RadioLib
+  `getFrequencyError()`, LR1121 via register `0x00F20484` (#4).
+- A raw-RX event (every received packet while RSSI/SNR/FEI still describe it) is `MeshSydEvents::onRxPacket()`
+  in `companion/`; upstream would want it as `MeshEventListener::onRxPacket()` alongside.
 - Why upstream: shows crystal offset of the sender / last repeater; useful for diagnosing nodes that drift.
 - Open: the SX1262 FEI register is undocumented; check other radios (SX127x, LR11x0).
 
-### 3. On-device UI API for `companion_radio`
+### 3. On-device UI API for `companion_radio` (now in `companion/`)
 For firmware with its own screen (MeshSyd CYD / pocket): the same operations the app does over the companion
 protocol, callable from a UI task, plus listener events. Upstream's `ui-new` could use the same API.
-- `8b1e9968`: `MyMesh::Listener` onLoginResult / onStatusResult / onEchoHeard; `ui*()` helpers mirroring the
+Now MeshSyd's diff of `companion/` from `67ed7a2`; the events are `ui/MeshSydEvents.h`. Originally (fork
+`meshsyd-core`):
+- `8b1e9968`: listener onLoginResult / onStatusResult / onEchoHeard; `ui*()` helpers mirroring the
   app commands (reset/set path, add/remove contact and channel, advert, trace, login, status, CLI);
   `uiTrackNextTx()` echo counting via logTx/logRx.
 - `2d37215b`: `onPathUpdated()` listener event (path learned from a returned path).
@@ -51,14 +64,14 @@ protocol, callable from a UI task, plus listener events. Upstream's `ui-new` cou
 
 ### 4. RadioLib: implement `LR11x0::getFrequencyError()` (RadioLib, not MeshCore)
 - The LR11xx LoRa FEI is at `0x00F20484` (20-bit two's complement, SX126x scaling); how it was found and the
-  data: `docs/LR11XX_FEI.md`. In the fork: `1dc19f63` `CustomLR1121::getFreqErrorHz()` +
+  data: `docs/LR11XX_FEI.md`. In the fork (part of `d747677d`): `CustomLR1121::getFreqErrorHz()` +
   `CustomLR1121Wrapper::readFreqError()`, completing #2 for LR11xx boards (could go to MeshCore with #2).
 - Before a PR: confirm with more senders and other BW/SF, ideally an LR1110/LR1120 too.
-- Debug only, keep local: `aa66179e`, the `MESHSYD_FEI_PROBE` register dump (wrapper, `probeReadRegs`, packet hash print) and
+- Debug only, keep local: fork `4892dde9`, the `MESHSYD_FEI_PROBE` register dump (wrapper, `probeReadRegs`, packet hash print) and
   the `*_feiprobe` envs.
 
 ## Keep local (MeshSyd-specific)
-- `ceaa11d2` (part): `MESHSYD_ANY_REPEAT_FREQ` — client repeat at any frequency (upstream limits it to its
+- `companion/` (from fork `ceaa11d2`): `MESHSYD_ANY_REPEAT_FREQ` — client repeat at any frequency (upstream limits it to its
   client-repeat list on purpose).
 
 ## Not in the fork, but worth reporting upstream

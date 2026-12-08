@@ -1,7 +1,7 @@
 [submodule "meshcore"]
 	path = meshcore
 	url = https://github.com/notmasteryet/MeshCore.git
-	branch = meshsyd-core
+	branch = meshsyd-patches
 [submodule "host/third_party/SDL"]
 	path = host/third_party/SDL
 	url = https://github.com/libsdl-org/SDL.git

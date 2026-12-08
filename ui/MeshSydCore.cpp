@@ -1963,6 +1963,9 @@ bool mesh_time_offset(int32_t* out, int* samples) {
 // =====================================================================
 void UITask::coreBegin(DisplayDriver* disp, SensorManager* sensors, NodePrefs* node_prefs) {
   g_ui = this;
+#ifndef MESHSYD_HOST
+  the_mesh.setUiEvents(this);   // companion/MyMesh: login / status results, echoes, paths, every packet
+#endif
   _display = disp;
   _sensors = sensors;
   _node_prefs = node_prefs;

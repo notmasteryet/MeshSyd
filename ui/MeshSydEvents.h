@@ -1,0 +1,16 @@
+// Events the MeshSyd UI gets from its companion MyMesh (companion/) beyond MeshCore's MeshEventListener.
+// Firmware: companion/MyMesh calls them (setUiEvents); the host app has the same ones in MyMesh::Listener.
+#pragma once
+#include <MeshCore.h>
+#include <helpers/ContactInfo.h>
+
+class MeshSydEvents {
+public:
+  virtual void onLoginResult(const ContactInfo& contact, bool ok, uint8_t permissions) { }   // uiSendLogin()
+  virtual void onStatusResult(const ContactInfo& contact, const uint8_t* data, uint8_t len) { }   // uiSendStatusReq()
+  virtual void onEchoHeard(uint32_t ui_tag, uint8_t count) { }        // our packet re-sent by a repeater
+  virtual void onEchoPacket(uint32_t ui_tag, const mesh::Packet* pkt) { }   // ...and that repeat itself (path, SNR)
+  virtual void onPathUpdated(const ContactInfo& contact) { }          // a returned path set the contact's route
+  virtual void onRxPacket(const mesh::Packet* pkt) { }                // every packet received (radio stats current)
+  virtual ~MeshSydEvents() { }
+};
