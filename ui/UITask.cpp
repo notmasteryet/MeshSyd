@@ -972,7 +972,7 @@ static void submit_text() {
     case 10: g_ui->setRegion(buf); g_ui->show(CydScreen::Settings); break;
     case 11: g_ui->setContactSearch(buf); break;
 #ifdef MESHSYD_HOST
-    case 12: meshsyd_feed_set(g_ui->feedField(), buf); g_ui->show(CydScreen::Settings); break;
+    case 12: meshsyd_feed_set(g_ui->feedField(), buf); g_ui->show(CydScreen::FeedSettings); break;
 #endif
   }
 }
@@ -1164,7 +1164,7 @@ void UITask::buildFeedInput() {
     "", "", "Observers publish under meshcore/<IATA>/..., e.g. OKC." };
   int f = feedField();
   char cur[128]; meshsyd_feed_get(f, cur, sizeof(cur));
-  input_screen(T[f], cur, f == 3 ? 8 : 120, f == 2, 12, CydScreen::Settings, HINT[f]);
+  input_screen(T[f], cur, f == 3 ? 8 : 120, f == 2, 12, CydScreen::FeedSettings, HINT[f]);
 #endif
 }
 
@@ -2460,20 +2460,10 @@ void UITask::buildSettings() {
   settings_row(g5, I_SIGNAL, C_GREEN, "Trace route", "", true, [](lv_event_t* e) { g_ui->traceOpen(); });
 
 #ifdef MESHSYD_HOST
-  {   // MQTT feed: packets other observers heard, to show what our radio missed
+  {   // MQTT feed: its own screen
     lv_obj_t* gm = group_box(body);
-    char st[48], srv[64], ia[12], us[48];
-    meshsyd_feed_status(st, sizeof(st));
-    meshsyd_feed_get(0, srv, sizeof(srv)); meshsyd_feed_get(3, ia, sizeof(ia)); meshsyd_feed_get(1, us, sizeof(us));
-    settings_row(gm, I_SYNC, C_ACCENT, "MQTT feed (missed packets)", st, false, [](lv_event_t* e) {
-      char s[64]; meshsyd_feed_get(0, s, sizeof(s));
-      if (!s[0]) { g_ui->feedEdit(0); return; }
-      meshsyd_feed_enable(!meshsyd_feed_on()); g_ui->show(CydScreen::Settings);
-    }, false);
-    settings_row(gm, I_TOWER, C_GREEN, "Server", srv[0] ? srv : "not set", false, [](lv_event_t* e) { g_ui->feedEdit(0); });
-    settings_row(gm, I_USER, C_GREEN, "User", us[0] ? us : "none", false, [](lv_event_t* e) { g_ui->feedEdit(1); });
-    settings_row(gm, I_LOCK, C_GREEN, "Password", "\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2", false, [](lv_event_t* e) { g_ui->feedEdit(2); });
-    settings_row(gm, I_HASH, C_GREEN, "IATA", ia, true, [](lv_event_t* e) { g_ui->feedEdit(3); });
+    char st[48]; meshsyd_feed_status(st, sizeof(st));
+    settings_row(gm, I_SYNC, C_ACCENT, "MQTT feed", st, true, [](lv_event_t* e) { g_ui->show(CydScreen::FeedSettings); });
   }
 #endif
 
@@ -2521,6 +2511,7 @@ void UITask::show(CydScreen s) {
     case CydScreen::FeedInput:    buildFeedInput(); break;
     case CydScreen::ContactSearch: buildContactSearch(); break;
     case CydScreen::About:        buildAbout(); break;
+    case CydScreen::FeedSettings: buildFeedSettings(); break;
     case CydScreen::ContactDetail: buildContactDetail(); break;
     case CydScreen::Login:        buildLogin(); break;
     case CydScreen::Status:       buildStatus(); break;
@@ -2769,4 +2760,43 @@ void UITask::loop() {
     last_build = now;
     show(_screen);
   }
+}
+
+// Settings > MQTT feed: on/off, broker, login, region; what it does; live status.
+void UITask::buildFeedSettings() {
+#ifdef MESHSYD_HOST
+  lv_obj_t* root = screen_root();
+  sub_header(root, "MQTT feed", CydScreen::Settings);
+  lv_obj_t* body = col(root, lv_pct(100), 1, 6);
+  lv_obj_set_flex_grow(body, 1);
+  lv_obj_set_style_pad_hor(body, DPS(10), 0);
+  lv_obj_set_style_pad_top(body, DPS(4), 0);
+  lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scroll_dir(body, LV_DIR_VER);
+  style_scrollbar(body);
+  char srv[64], ia[12], us[48], pw[8];
+  meshsyd_feed_get(0, srv, sizeof(srv)); meshsyd_feed_get(1, us, sizeof(us));
+  meshsyd_feed_get(2, pw, sizeof(pw)); meshsyd_feed_get(3, ia, sizeof(ia));
+  lv_obj_t* g1 = group_box(body);
+  settings_row(g1, I_SYNC, C_ACCENT, "Feed", !srv[0] ? "Set a server" : meshsyd_feed_on() ? "On" : "Off", true, [](lv_event_t* e) {
+    char s[64]; meshsyd_feed_get(0, s, sizeof(s));
+    if (!s[0]) { g_ui->feedEdit(0); return; }
+    meshsyd_feed_enable(!meshsyd_feed_on()); g_ui->show(CydScreen::FeedSettings);
+  }, false);
+  lv_obj_t* g2 = group_box(body);
+  settings_row(g2, I_TOWER, C_GREEN, "Server", srv[0] ? srv : "not set", false, [](lv_event_t* e) { g_ui->feedEdit(0); });
+  settings_row(g2, I_USER, C_GREEN, "User", us[0] ? us : "none", false, [](lv_event_t* e) { g_ui->feedEdit(1); });
+  settings_row(g2, I_LOCK, C_GREEN, "Password", pw[0] ? "\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2" : "none", false, [](lv_event_t* e) { g_ui->feedEdit(2); });
+  settings_row(g2, I_HASH, C_GREEN, "IATA", ia, true, [](lv_event_t* e) { g_ui->feedEdit(3); });
+  char fs[96]; feedSummary(fs, sizeof(fs));   // live: status and how much our radio caught
+  g_feed_lbl = label(body, fs[0] ? fs : "Off", &F10, C_TXT2);
+  lv_label_set_long_mode(g_feed_lbl, LV_LABEL_LONG_WRAP);
+  lv_obj_set_width(g_feed_lbl, lv_pct(100));
+  lv_obj_t* h = label(body, "Packets other observers heard, from meshcore/<IATA>/+/packets. Channel messages our "
+                            "radio missed show dimmed in their chats; messages that observers heard show it in their "
+                            "details. Nothing from the feed is sent on the mesh.", &F10, C_TXT3);
+  lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
+  lv_obj_set_width(h, lv_pct(100));
+  lv_obj_set_style_text_font(h, &inter_10, 0);
+#endif
 }
