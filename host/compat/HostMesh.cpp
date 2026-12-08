@@ -283,6 +283,7 @@ int MyMesh::waitSent(std::function<void(Client::Cb<SentInfo>)> send, uint32_t* a
 bool MyMesh::start(const char* app_name, NodePrefs* prefs, std::string* err) {
   _prefs = prefs;
   _connected = true;
+  _gps_set = -1; _gps_fix = false; _next_vars = 0;   // a different node may have been connected before
   SelfInfo self; bool ok = false;
   for (int attempt = 0; attempt < 4 && !ok; attempt++) {   // opening the port may reboot the node (~2 s)
     bool done = false;
@@ -449,11 +450,42 @@ void MyMesh::loop() {
     _next_batt = now + 60000;
     _c.getBattery([this](const uint16_t* mv, int e) { if (!e && mv) _batt_mv = *mv; });
   }
+  if (_connected && now >= _next_vars) {   // does it have a GPS, is it on (it can change from another app)
+    _next_vars = now + 60000;
+    _c.getCustomVars([this](const std::string* v, int e) {
+      if (e || !v) return;
+      std::string s = "," + *v + ",";
+      size_t i = s.find(",gps:");
+      int8_t was = _gps_set;
+      _gps_set = i == std::string::npos ? -1 : s[i + 5] == '1' ? 1 : 0;
+      if (_gps_set != 1) _gps_fix = false;
+      if (_gps_set == 1 && was != 1) _next_gps = 0;   // just turned on: ask now
+    });
+  }
+  if (_connected && _gps_set == 1 && now >= _next_gps) {   // local to the node: nothing is transmitted
+    _next_gps = now + 10000;
+    _c.getSelfTelemetry([this](const SelfTelemetry* t, int e) {
+      if (e || !t) return;
+      _gps_fix = t->has_gps && (t->lat != 0 || t->lon != 0);   // before a first fix it reports 0, 0
+      if (_gps_fix) { _gps_lat = t->lat; _gps_lon = t->lon; _gps_alt = t->alt; _gps_ms = millis(); }
+    });
+  }
   while (!_events.empty()) {
     auto f = std::move(_events.front());
     _events.pop_front();
     f();
   }
+}
+
+int MyMesh::uiGps(double* lat, double* lon, double* alt, uint32_t* age_s) const {
+  if (_gps_set < 0) return 0;
+  if (_gps_set == 0) return 1;
+  if (!_gps_fix) return 2;
+  if (lat) *lat = _gps_lat;
+  if (lon) *lon = _gps_lon;
+  if (alt) *alt = _gps_alt;
+  if (age_s) *age_s = (millis() - _gps_ms) / 1000;
+  return 3;
 }
 
 bool MyMesh::getContactByIdx(int idx, ContactInfo& out) {

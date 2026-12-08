@@ -9,6 +9,7 @@
 #pragma once
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -44,6 +45,12 @@ struct SelfInfo {
   double freq_mhz = 0, bw_khz = 0;
   uint8_t sf = 0, cr = 0;
   std::string name;
+};
+
+// The node's own sensors (CMD_SEND_TELEMETRY_REQ for 'self'): what its Cayenne LPP reply carried.
+struct SelfTelemetry {
+  bool has_gps = false; double lat = 0, lon = 0, alt = 0;   // GPS on and has a fix
+  float volts = NAN, temp_c = NAN;
 };
 
 struct Contact {
@@ -136,6 +143,8 @@ public:
   void setTime(uint32_t epoch, DoneCb cb);
   void getRadioStats(Cb<RadioStats> cb);
   void getBattery(Cb<uint16_t> cb);   // millivolts
+  void getSelfTelemetry(Cb<SelfTelemetry> cb);   // the node's own sensors (GPS position if on with a fix)
+  void getCustomVars(Cb<std::string> cb);       // "name:value,..." (e.g. "gps:1,gps_interval:900")
   void syncMessages();                // drain the node's offline queue (also automatic on MSG_WAITING)
 
   // Reads the transport (waiting up to timeout_ms), dispatches frames, times out stuck commands and
@@ -151,6 +160,7 @@ private:
     // Called with each response frame; returns true when the command is complete.
     std::function<bool(const uint8_t* f, size_t n)> onResp;
     std::function<void(int err)> onFail;
+    uint8_t push_reply = 0;   // the reply is this push code (e.g. telemetry), not a response
   };
   void enqueue(Pending p);
   static void expectOk(Pending& p, DoneCb cb);

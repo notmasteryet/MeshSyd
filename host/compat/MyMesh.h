@@ -116,6 +116,9 @@ public:
   // Identity key (64 bytes). Export: 1 ok, -1 the node's firmware doesn't allow it, 0 failed.
   // Import: 1 ok, 0 invalid key, -1 not allowed, -2 failed.
   int uiExportKey(uint8_t out[64]);
+  // The node's GPS: 0 = none (no "gps" setting), 1 = off, 2 = on, no fix yet, 3 = fix (lat/lon deg, alt m,
+  // age_s since the fix was read).
+  int uiGps(double* lat, double* lon, double* alt, uint32_t* age_s) const;
   int uiImportKey(const uint8_t key[64]);
   bool uiSetDefaultScope(const char* name);       // region; empty = none (node fw with flood scopes)
   bool uiSetFavourite(const uint8_t* pub_key, bool fav);   // contact flags bit 0 (shared with the app)
@@ -166,6 +169,9 @@ private:
   std::deque<std::function<void()>> _events;
   int _noise = 0; float _rssi = 0; uint16_t _batt_mv = 0;
   uint32_t _next_stats = 0, _next_batt = 0;
+  uint32_t _next_gps = 0, _next_vars = 0, _gps_ms = 0;   // GPS: poll self telemetry while the node has one
+  int8_t _gps_set = -1;   // the node's "gps" setting: -1 none, 0 off, 1 on
+  bool _gps_fix = false; double _gps_lat = 0, _gps_lon = 0, _gps_alt = 0;
   mesh::Packet _pkt;
   struct Echo {
     uint32_t tag = 0; uint8_t type = 0; uint8_t count = 0; uint32_t since = 0;

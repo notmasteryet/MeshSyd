@@ -78,6 +78,15 @@ def handle(cmd, out, later):
     elif c == 6:  out(bytes([0]))
     elif c == 56: out(bytes([24, 1]) + struct.pack("<hbbII", -112 + random.randint(-2, 2), -87, 26, 12, 340))
     elif c == 20: out(bytes([12]) + struct.pack("<HII", 3980, 120, 1024))
+    elif c == 40:   # custom vars: a node with a GPS (FAKE_GPS=0: off, unset: none)
+        g = os.environ.get("FAKE_GPS")
+        out(bytes([21]) + (f"gps:{g},gps_interval:900".encode() if g is not None else b""))
+    elif c == 39 and len(cmd) == 4:   # self telemetry: voltage, MCU temperature, GPS (LPP, big-endian)
+        lpp = bytes([1, 116]) + struct.pack(">H", 398) + bytes([1, 103]) + struct.pack(">h", 287)
+        if os.environ.get("FAKE_GPS") == "1":
+            b3 = lambda v: (v & 0xFFFFFF).to_bytes(3, "big")
+            lpp += bytes([1, 136]) + b3(round(35.4676 * 1e4)) + b3(round(-97.5164 * 1e4)) + b3(36550)
+        out(bytes([0x8B, 0]) + SELF["key"][32:38] + lpp)
     elif c == 2:  # SEND_TXT_MSG: [2, type, attempt, ts(4), pub prefix(6), text]
         ack = random.getrandbits(32)
         prefix = cmd[7:13]

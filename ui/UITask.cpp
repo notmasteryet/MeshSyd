@@ -302,6 +302,19 @@ static void feed_chip_style(lv_obj_t* chip) {
     lv_obj_set_style_text_color(lv_obj_get_child(chip, i), lv_color_hex(FG[st]), 0);
 }
 #endif
+static lv_obj_t* g_gps_lbl = nullptr;   // Home: the node's GPS position (host; nodes that have a GPS)
+// "GPS 35.4671, -97.5162 · 312 m", "GPS on · no fix yet", "GPS off"; false: the node has no GPS (or firmware)
+static bool gps_text(char* buf, size_t n) {
+#ifdef MESHSYD_HOST
+  double lat, lon, alt; uint32_t age;
+  switch (the_mesh.uiGps(&lat, &lon, &alt, &age)) {
+    case 1: snprintf(buf, n, "GPS off"); return true;
+    case 2: snprintf(buf, n, "GPS on \xC2\xB7 no fix yet"); return true;
+    case 3: snprintf(buf, n, "GPS %.4f, %.4f \xC2\xB7 %.0f m", lat, lon, alt); return true;
+  }
+#endif
+  return false;
+}
 static lv_obj_t* g_spark[2] = { nullptr, nullptr };   // Home: noise, battery
 static SparkCtx g_spark_ctx[2];
 static void radio_refresh_labels(float bw) {
@@ -310,6 +323,11 @@ static void radio_refresh_labels(float bw) {
     next_spark = millis() + 5000;
     for (auto o : g_spark) if (o) lv_obj_invalidate(o);
     if (g_feed_lbl) { char fs[96]; g_ui->feedSummary(fs, sizeof(fs)); lv_label_set_text(g_feed_lbl, fs); }
+    if (g_gps_lbl) {
+      char gt[64];
+      if (gps_text(gt, sizeof(gt))) { lv_label_set_text(g_gps_lbl, gt); lv_obj_clear_flag(g_gps_lbl, LV_OBJ_FLAG_HIDDEN); }
+      else lv_obj_add_flag(g_gps_lbl, LV_OBJ_FLAG_HIDDEN);
+    }
 #ifdef MESHSYD_HOST
     if (g_feed_chip) feed_chip_style(g_feed_chip);
 #endif
@@ -466,6 +484,14 @@ void UITask::buildHome() {
       lv_obj_set_style_text_align(fl, LV_TEXT_ALIGN_CENTER, 0);
       lv_obj_set_style_text_font(fl, &inter_10, 0);
       g_feed_lbl = fl;
+    }
+    {   // the node's GPS: shown once it says it has one (hidden until then; the refresh fills it in)
+      char gt[64];
+      bool has = gps_text(gt, sizeof(gt));
+      lv_obj_t* gl = label(clk, has ? gt : "", &F10, C_TXT2);
+      lv_obj_set_style_text_font(gl, &F10, 0);
+      if (!has) lv_obj_add_flag(gl, LV_OBJ_FLAG_HIDDEN);
+      g_gps_lbl = gl;
     }
   }
   if (isBluetoothEnabled() && !conn) {
@@ -2511,7 +2537,7 @@ void UITask::show(CydScreen s) {
   g_has_back = false;
   g_ta = nullptr; g_count = nullptr;
   g_noise_lbl = nullptr; g_rx_lbl = nullptr; g_rx_shown = 1;
-  g_spark[0] = g_spark[1] = nullptr; g_feed_lbl = nullptr; g_feed_chip = nullptr;
+  g_spark[0] = g_spark[1] = nullptr; g_feed_lbl = nullptr; g_feed_chip = nullptr; g_gps_lbl = nullptr;
   lv_obj_set_user_data(lv_scr_act(), nullptr);
   switch (s) {
     case CydScreen::Home:         buildHome(); break;

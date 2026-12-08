@@ -91,7 +91,7 @@ bool Client::poll(int timeout_ms) {
 
 void Client::onFrame(const uint8_t* f, size_t n) {
   if (n == 0) return;
-  if (isPush(f[0])) { onPush(f, n); return; }
+  if (isPush(f[0]) && !(_inflight && _cur.push_reply == f[0])) { onPush(f, n); return; }
   if (!_inflight) { if (events.onUnhandled) events.onUnhandled(f, n); return; }
   if (f[0] == RESP_ERR || f[0] == RESP_DISABLED) {
     // An error always ends the command in flight.
@@ -321,6 +321,59 @@ void Client::getBattery(Cb<uint16_t> cb) {
     if (f[0] != RESP_BATT_AND_STORAGE || n < 3) { cb(nullptr, ERR_ILLEGAL_ARG); return true; }
     uint16_t mv = u16(f + 1);
     cb(&mv, 0);
+    return true;
+  };
+  p.onFail = [cb](int e) { cb(nullptr, e); };
+  enqueue(std::move(p));
+}
+
+// Cayenne LPP as MeshCore writes it: [channel][type][big-endian data]...; GPS = 3 B lat, 3 B lon (1e-4 deg),
+// 3 B altitude (0.01 m), all signed. Stops at a type it doesn't know the size of.
+static void parse_lpp(const uint8_t* d, size_t n, SelfTelemetry& t) {
+  auto be = [](const uint8_t* p, int k) { int32_t v = 0; for (int i = 0; i < k; i++) v = (v << 8) | p[i];
+                                           if (p[0] & 0x80) v -= (int32_t)1 << (8 * k); return v; };
+  for (size_t i = 0; i + 2 <= n; ) {
+    uint8_t type = d[i + 1]; const uint8_t* v = d + i + 2;
+    int len;
+    switch (type) {
+      case 0: case 1: case 102: case 104: case 120: case 142: len = 1; break;
+      case 2: case 3: case 101: case 103: case 115: case 116: case 117: case 121: case 125: case 128: case 132: len = 2; break;
+      case 135: len = 3; break;
+      case 100: case 118: case 130: case 131: case 133: len = 4; break;
+      case 113: case 134: len = 6; break;
+      case 136: len = 9; break;
+      default: return;
+    }
+    if (i + 2 + len > n) return;
+    if (type == 136) { t.has_gps = true; t.lat = be(v, 3) / 1e4; t.lon = be(v + 3, 3) / 1e4; t.alt = be(v + 6, 3) / 100.0; }
+    else if (type == 116 && std::isnan(t.volts)) t.volts = (uint16_t)be(v, 2) / 100.0f;
+    else if (type == 103 && std::isnan(t.temp_c)) t.temp_c = be(v, 2) / 10.0f;
+    i += 2 + len;
+  }
+}
+
+void Client::getSelfTelemetry(Cb<SelfTelemetry> cb) {
+  Pending p;
+  p.payload = { CMD_SEND_TELEMETRY_REQ, 0, 0, 0 };   // no contact key: the node itself
+  p.push_reply = PUSH_TELEMETRY_RESPONSE;
+  p.onResp = [cb](const uint8_t* f, size_t n) {
+    if (f[0] != PUSH_TELEMETRY_RESPONSE || n < 8) { cb(nullptr, ERR_ILLEGAL_ARG); return true; }
+    SelfTelemetry t;
+    parse_lpp(f + 8, n - 8, t);
+    cb(&t, 0);
+    return true;
+  };
+  p.onFail = [cb](int e) { cb(nullptr, e); };
+  enqueue(std::move(p));
+}
+
+void Client::getCustomVars(Cb<std::string> cb) {
+  Pending p;
+  p.payload = { CMD_GET_CUSTOM_VARS };
+  p.onResp = [cb](const uint8_t* f, size_t n) {
+    if (f[0] != RESP_CUSTOM_VARS) { cb(nullptr, ERR_ILLEGAL_ARG); return true; }
+    std::string s((const char*)f + 1, n - 1);
+    cb(&s, 0);
     return true;
   };
   p.onFail = [cb](int e) { cb(nullptr, e); };
