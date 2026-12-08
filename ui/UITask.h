@@ -22,7 +22,7 @@ class BaseChatMesh;
 #define CYD_MSG_LEN 160
 #define CYD_CONSOLE_LEN 1536
 
-enum class CydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, Settings, EditName, ContactDetail, Login, Status, Console, CliInput, PathEdit, PathInput, ChannelName, ChannelKey, ChannelInfo, ContactName, ContactKey, ContactType, SharePick, Activity, MsgInfo, Neighbors, RegionName, ContactSearch };
+enum class CydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, Settings, EditName, ContactDetail, Login, Status, Console, CliInput, PathEdit, PathInput, ChannelName, ChannelKey, ChannelInfo, ContactName, ContactKey, ContactType, SharePick, Activity, MsgInfo, Neighbors, RegionName, ContactSearch, About };
 
 struct CydMsg {
   uint32_t ts;           // epoch (our clock)
@@ -412,6 +412,8 @@ public:
   void buildNeighbors();
   void buildRegionName();
   void buildContactSearch();
+  void buildAbout();
+  int  aboutRows(const char** keys, char (*vals)[48], int max) const;
   const CydConv& conv(int i) const { return _convs[i]; }
   int eventCount() const { return _ev_count; }
   const CydEvent& eventAt(int i) const { return _events[(_ev_head + CYD_MAX_EVENTS - 1 - i) % CYD_MAX_EVENTS]; }   // 0 = newest

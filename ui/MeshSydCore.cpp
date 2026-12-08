@@ -1320,6 +1320,30 @@ bool UITask::contactShown(const ContactInfo& ci) const {
   return true;
 }
 
+// About: what runs where. Host builds: MeshSyd is the app, MeshCore is the connected node's firmware.
+int UITask::aboutRows(const char** keys, char (*vals)[48], int max) const {
+  int n = 0;
+#define ABOUT(k, ...) do { if (n < max) { keys[n] = k; snprintf(vals[n], 48, __VA_ARGS__); n++; } } while (0)
+  ABOUT("MeshSyd", "%s \xC2\xB7 built %s", MESHSYD_VERSION, __DATE__);
+#ifdef MESHSYD_HOST
+  ABOUT("MeshCore (node)", "%s \xC2\xB7 %s", the_mesh.uiFwVersion(), the_mesh.uiFwBuildDate());
+  ABOUT("Node device", "%s", the_mesh.uiDeviceName());
+  const uint8_t* k = the_mesh.selfPubKey();
+#else
+  ABOUT("MeshCore", "%s \xC2\xB7 %s", the_mesh.uiFwVersion(), the_mesh.uiFwBuildDate());
+  ABOUT("Device", "%s", the_mesh.uiDeviceName());
+  const uint8_t* k = the_mesh.self_id.pub_key;
+#endif
+  ABOUT("LVGL", "%d.%d.%d", LVGL_VERSION_MAJOR, LVGL_VERSION_MINOR, LVGL_VERSION_PATCH);
+  ABOUT("Public key", "%02X%02X%02X%02X%02X%02X\xE2\x80\xA6", k[0], k[1], k[2], k[3], k[4], k[5]);
+  ABOUT("Battery", "%u mV", getBattMilliVolts());
+#ifndef MESHSYD_HOST
+  ABOUT("Free memory", "%u KB (lowest %u KB)", (unsigned)(ESP.getFreeHeap() / 1024), (unsigned)(ESP.getMinFreeHeap() / 1024));
+#endif
+#undef ABOUT
+  return n;
+}
+
 const char* UITask::regionName() const { return the_mesh.uiDefaultScope(); }
 
 void UITask::setRegion(const char* name) {

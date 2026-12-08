@@ -111,6 +111,10 @@ public:
   int  uiSendRequest(const uint8_t* pub_key, const uint8_t* data, uint8_t len, uint32_t& tag, uint32_t& est_timeout);
   bool uiSetRepeat(bool en);                      // the node refuses outside its client-repeat frequencies
   bool uiSetDefaultScope(const char* name);       // region; empty = none (node fw with flood scopes)
+  // About: the connected node's MeshCore version, build date and board (from DEVICE_INFO)
+  const char* uiFwVersion() const { return _c.device().version.c_str(); }
+  const char* uiFwBuildDate() const { return _c.device().build_date.c_str(); }
+  const char* uiDeviceName() const { return _c.device().manufacturer.c_str(); }
   const char* uiDefaultScope() const { return _scope; }
   bool uiRepeatEnabled() const { return _repeat; }
   bool uiRepeatAllowed() const { return true; }   // the node decides (uiSetRepeat fails)

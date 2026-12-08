@@ -2271,7 +2271,7 @@ void UITask::buildSettings() {
   lv_obj_t* g4 = group_box(body);
   char about[48];
   snprintf(about, sizeof(about), "MeshSyd " MESHSYD_VERSION " \xC2\xB7 %u mV", getBattMilliVolts());
-  settings_row(g4, I_INFO, C_TXT2, "About", about, true, nullptr);
+  settings_row(g4, I_INFO, C_TXT2, "About", about, true, [](lv_event_t* e) { g_ui->show(CydScreen::About); });
 
   tab_bar(root, CydScreen::Settings, totalUnread());
 }
@@ -2307,6 +2307,7 @@ void UITask::show(CydScreen s) {
     case CydScreen::EditName:     buildEditName(); break;
     case CydScreen::RegionName:   buildRegionName(); break;
     case CydScreen::ContactSearch: buildContactSearch(); break;
+    case CydScreen::About:        buildAbout(); break;
     case CydScreen::ContactDetail: buildContactDetail(); break;
     case CydScreen::Login:        buildLogin(); break;
     case CydScreen::Status:       buildStatus(); break;
@@ -2332,6 +2333,32 @@ void UITask::show(CydScreen s) {
 #endif
 }
 
+void UITask::buildAbout() {
+  lv_obj_t* root = screen_root();
+  sub_header(root, "About", CydScreen::Settings);
+  lv_obj_t* body = col(root, lv_pct(100), 1, 0);
+  lv_obj_set_flex_grow(body, 1);
+  lv_obj_set_style_pad_hor(body, DPS(10), 0);
+  lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scroll_dir(body, LV_DIR_VER);
+  style_scrollbar(body);
+  const char* keys[10]; char vals[10][48];
+  int n = aboutRows(keys, vals, 10);
+  for (int i = 0; i < n; i++) {
+    lv_obj_t* c = col(body, lv_pct(100), LV_SIZE_CONTENT, 1);
+    lv_obj_set_style_pad_ver(c, DPS(5), 0);
+    lv_obj_set_style_border_side(c, LV_BORDER_SIDE_BOTTOM, 0);
+    lv_obj_set_style_border_width(c, DPS(1), 0);
+    lv_obj_set_style_border_color(c, lv_color_hex(C_DIVIDER), 0);
+    lv_obj_t* k = label(c, keys[i], &F10, C_TXT2);
+    lv_obj_set_style_text_font(k, &inter_10, 0);
+    lv_obj_t* v = label(c, vals[i], &F12, C_TXT);
+    lv_label_set_long_mode(v, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(v, lv_pct(100));
+  }
+  tab_bar(root, CydScreen::Settings, totalUnread());
+}
+
 static void splash() {
   lv_obj_t* root = screen_root();
   lv_obj_set_flex_align(root, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -2339,7 +2366,8 @@ static void splash() {
   lv_obj_t* logo = box(root, 64, 64, C_ACC_SOFT, 18);
   lv_obj_center(label(logo, I_TOWER, &icons_18, C_ACCENT));
   label(root, "MeshSyd", &F16B, C_TXT);
-  lv_obj_t* v = label(root, "MeshCore \xC2\xB7 " MESHSYD_VERSION, &F10, C_TXT3);
+  char ver[64]; snprintf(ver, sizeof(ver), "MeshSyd " MESHSYD_VERSION " \xC2\xB7 MeshCore %s", the_mesh.uiFwVersion());
+  lv_obj_t* v = label(root, ver, &F10, C_TXT3);
   lv_obj_set_style_text_font(v, &inter_10, 0);
   lv_refr_now(NULL);
 }

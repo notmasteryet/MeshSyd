@@ -1654,7 +1654,7 @@ void UITask::buildSettings() {
   settings_row(list, I_SIGNAL, C_GREEN, "Trace route", "", [](lv_event_t* e) { g_ui->traceOpen(); });
   char about[40];
   snprintf(about, sizeof(about), "MeshSyd " MESHSYD_VERSION " \xC2\xB7 %u mV", getBattMilliVolts());
-  settings_row(list, I_INFO, C_TXT2, "About", about, nullptr);
+  settings_row(list, I_INFO, C_TXT2, "About", about, [](lv_event_t* e) { g_ui->show(CydScreen::About); });
   lv_group_focus_obj(first);
 }
 
@@ -1779,6 +1779,7 @@ static CydScreen back_of(CydScreen s, int open_conv) {
     case CydScreen::EditName: return CydScreen::Settings;
     case CydScreen::RegionName: return CydScreen::Settings;
     case CydScreen::ContactSearch: return CydScreen::Contacts;
+    case CydScreen::About: return CydScreen::Settings;
     case CydScreen::ContactDetail: return CydScreen::Contacts;
     case CydScreen::PathEdit: return g_ui->traceMode() ? CydScreen::Settings : CydScreen::ContactDetail;
     case CydScreen::Login: case CydScreen::Status: case CydScreen::Console:
@@ -1830,6 +1831,7 @@ void UITask::show(CydScreen s) {
     case CydScreen::EditName:     buildEditName(); break;
     case CydScreen::RegionName:   buildRegionName(); break;
     case CydScreen::ContactSearch: buildContactSearch(); break;
+    case CydScreen::About:        buildAbout(); break;
     case CydScreen::ContactDetail: buildContactDetail(); break;
     case CydScreen::Login:        buildLogin(); break;
     case CydScreen::Status:       buildStatus(); break;
@@ -1860,6 +1862,31 @@ void UITask::show(CydScreen s) {
 #endif
 }
 
+void UITask::buildAbout() {
+  lv_obj_t* root = screen_root();
+  header(root, "About", true);
+  lv_obj_t* list = col(root, lv_pct(100), 1, 0);
+  lv_obj_set_flex_grow(list, 1);
+  lv_obj_set_style_pad_bottom(list, DPS(4), 0);
+  scroll_list(list);
+  const char* keys[10]; char vals[10][48];
+  int n = aboutRows(keys, vals, 10);
+  lv_obj_t* first = nullptr;
+  for (int i = 0; i < n; i++) {
+    lv_obj_t* r = row(list, 22, 6);
+    lv_obj_set_style_pad_hor(r, DPS(5), 0);
+    lv_obj_set_style_radius(r, DPS(6), 0);
+    focusable(r);   // the knob scrolls through the rows
+    if (!first) first = r;
+    lv_obj_t* k = small(r, keys[i], C_TXT2);
+    lv_obj_set_width(k, DPS(92));
+    lv_obj_t* v = label(r, vals[i], &F12, C_TXT);
+    lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
+    lv_obj_set_flex_grow(v, 1);
+  }
+  if (first) lv_group_focus_obj(first);
+}
+
 static void splash() {
   lv_obj_t* root = screen_root();
   lv_obj_set_flex_align(root, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -1867,7 +1894,8 @@ static void splash() {
   lv_obj_t* logo = box(root, 52, 52, C_ACC_SOFT, 14);
   lv_obj_center(label(logo, I_TOWER, &icons_18, C_ACCENT));
   label(root, "MeshSyd", &F16B, C_TXT);
-  small(root, "MeshCore \xC2\xB7 " MESHSYD_VERSION, C_TXT3);
+  char ver[64]; snprintf(ver, sizeof(ver), "MeshSyd " MESHSYD_VERSION " \xC2\xB7 MeshCore %s", the_mesh.uiFwVersion());
+  small(root, ver, C_TXT3);
   lv_refr_now(NULL);
 }
 
