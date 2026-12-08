@@ -687,8 +687,8 @@ void UITask::onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& cd, const c
 
 #ifdef MESHSYD_HOST
 // ---- MQTT feed (host) ----
-// Same message: same sender and text within 15 min (the radio copy is stamped on arrival, the feed's with
-// the sender's clock).
+// Same message: same sender and text within 15 min. Both copies are stamped on arrival with our clock (the
+// feed is live); the sender's own clock may be far off.
 static bool same_msg(const CydMsg& m, int conv, const char* sender, const char* body, uint32_t ts) {
   if (m.conv != conv || m.out || strcmp(m.sender, sender) != 0 || strcmp(m.text, body) != 0) return false;
   uint32_t d = m.ts > ts ? m.ts - ts : ts - m.ts;
@@ -732,8 +732,10 @@ void UITask::feedOwnSeen(int conv, const char* body, const mesh::Packet* pkt) {
   for (int i = _msg_count - 1; i >= 0; i--) {   // newest first
     CydMsg& m = _msgs[(_msg_head + CYD_MAX_MSGS - _msg_count + i) % CYD_MAX_MSGS];
     if (m.conv != conv || !m.out || strcmp(m.text, body) != 0) continue;
+    uint32_t now = now_epoch();
     uint32_t d = m.ts > pkt->sent_ts ? m.ts - pkt->sent_ts : pkt->sent_ts - m.ts;
-    if (d >= 900) continue;
+    uint32_t da = m.ts > now ? m.ts - now : now - m.ts;   // or by when the feed brought it (live)
+    if (d >= 900 && da >= 900) continue;
     noteSeen(m, pkt);
     return;
   }
@@ -743,15 +745,14 @@ void UITask::feedOwnSeen(int conv, const char* body, const mesh::Packet* pkt) {
 // also decides whether our radio missed it (then it's added dimmed).
 void UITask::feedChannelMsg(int conv, const char* sender, const char* body, const mesh::Packet* pkt) {
   if (strcmp(sender, the_mesh.getNodeName()) == 0) { feedOwnSeen(conv, body, pkt); return; }   // ours
-  uint32_t sent_ts = pkt->sent_ts;
-  uint32_t now = now_epoch();
-  uint32_t ts = (sent_ts + 7 * 86400UL > now && sent_ts < now + 3600) ? sent_ts : now;
-  for (int i = 0; i < _msg_count; i++)
-    if (same_msg(_msgs[i], conv, sender, body, ts)) {
-      if (pkt->first && _msgs[i].route != 3) { _feed_n++; _feed_caught++; }   // our radio had it
-      noteSeen(_msgs[i], pkt);
-      return;
-    }
+  uint32_t ts = now_epoch();   // arrival, like a radio copy (not the sender's clock: it may be wrong)
+  for (int j = 0; j < _msg_count; j++) {   // newest first: the same words may have been said before
+    CydMsg& m = _msgs[(_msg_head + CYD_MAX_MSGS - 1 - j) % CYD_MAX_MSGS];
+    if (!same_msg(m, conv, sender, body, ts)) continue;
+    if (pkt->first && m.route != 3) { _feed_n++; _feed_caught++; }   // our radio had it
+    noteSeen(m, pkt);
+    return;
+  }
   if (!pkt->first) return;   // (the first copy was dropped: not ours to show)
   _feed_n++;
   addMsg(conv, false, sender, body, ts, 0, 0, true);   // quiet: no unread, no LED, no notification
