@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- message notifications while another app is on screen -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
@@ -23,6 +25,7 @@
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:excludeFromRecents="true"
             android:exported="false" />
+        <receiver android:name=".Notifier$Dismiss" android:exported="false" />
         <activity android:name=".MeshSydActivity"
             android:label="@string/app_name"
             android:alwaysRetainTaskState="true"

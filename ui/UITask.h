@@ -24,6 +24,41 @@ class BaseChatMesh;
 
 enum class CydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, Settings, EditName, ContactDetail, Login, Status, Console, CliInput, PathEdit, PathInput, ChannelName, ChannelKey, ChannelInfo, ContactName, ContactKey, ContactType, SharePick, Activity, MsgInfo, Neighbors, RegionName, ContactSearch, About };
 
+#ifdef MESHSYD_HOST
+void meshsyd_notify(const char* conv, const char* text);   // host: system notification (Android), else nothing
+#endif
+
+// A value sampled at a regular interval, kept so a tiny graph can use a logarithmic time axis: tier k
+// holds 1-2 averages of 2^k samples each (an exponential histogram), so ~2 points per doubling of age.
+// 13 tiers x 2 x 8 B; at one sample per 15 s it reaches back ~3 days. RAM only, since boot.
+struct LogSeries {
+  enum { TIERS = 13 };
+  struct E { uint32_t t; int16_t v; uint16_t n; };   // mean time (uptime s), mean value, samples
+  E e[TIERS][2];
+  uint8_t cnt[TIERS] = {};
+  void add(uint32_t t_s, int16_t v) { E x = { t_s, v, 1 }; push(0, x); }
+  bool empty() const { return cnt[0] == 0; }
+  // oldest first
+  template <class F> void each(F f) const {
+    for (int k = TIERS - 1; k >= 0; k--) for (int i = 0; i < cnt[k]; i++) f(e[k][i]);
+  }
+private:
+  void push(int k, const E& x) {
+    if (k >= TIERS) return;   // older than the last tier: dropped
+    if (cnt[k] == 2) {
+      const E& a = e[k][0]; const E& b = e[k][1];
+      uint32_t n = (uint32_t)a.n + b.n;
+      E m;
+      m.n = (uint16_t)(n > 65535 ? 65535 : n);
+      m.v = (int16_t)(((int32_t)a.v * a.n + (int32_t)b.v * b.n) / (int32_t)n);
+      m.t = (uint32_t)(((uint64_t)a.t * a.n + (uint64_t)b.t * b.n) / n);
+      cnt[k] = 0;
+      push(k + 1, m);
+    }
+    e[k][cnt[k]++] = x;
+  }
+};
+
 struct CydMsg {
   uint32_t ts;           // epoch (our clock)
   uint32_t ack;          // expected ACK crc for outgoing DMs; received: frequency error, Hz (int32) if tag == 1
@@ -138,6 +173,10 @@ class UITask : public AbstractUITask {
   CydConv  _convs[CYD_MAX_CONVS];
   CydEvent _events[CYD_MAX_EVENTS];
   char     _reply_to[24] = "";   // Compose: replying to this channel sender
+public:
+  LogSeries _noise_hist, _batt_hist;   // Home sparklines: noise floor (dBm) every 15 s, battery (mV) every 60 s
+  void sampleHistory();
+private:
   CydHeard _heard[CYD_MAX_HEARD];
   uint8_t  _heard_head = 0;
   void noteArrival(const mesh::Packet* pkt);

@@ -79,6 +79,16 @@ public:
     env->CallStaticVoidMethod(_cls, m, s);
     env->DeleteLocalRef(s);
   }
+  void callJava2(const char* method, const std::string& a, const std::string& b) {
+    if (!_cls) return;
+    JNIEnv* env = (JNIEnv*)SDL_AndroidGetJNIEnv();
+    jmethodID m = env->GetStaticMethodID(_cls, method, "(Ljava/lang/String;Ljava/lang/String;)V");
+    if (!m) { env->ExceptionClear(); return; }
+    jstring s1 = env->NewStringUTF(a.c_str()), s2 = env->NewStringUTF(b.c_str());
+    env->CallStaticVoidMethod(_cls, m, s1, s2);
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    env->DeleteLocalRef(s1); env->DeleteLocalRef(s2);
+  }
 private:
   std::mutex _m;
   std::condition_variable _cv;
@@ -130,6 +140,10 @@ meshsyd::Transport* androidLinkTransport(std::string* err, std::string* label) {
 void androidConnectFailed(const std::string& why) { g_link.reset(); g_link.callJava("onConnectFailed", why); }
 void androidConnected(const std::string& node_name) { g_link.callJava("onConnected", node_name); }
 void androidRestart(const std::string& why) { g_link.callJava("restart", why); }
+void meshsyd_notify(const char* conv, const char* text) {
+  fprintf(stderr, "MeshSyd: message in %s\n", conv);
+  g_link.callJava2("notifyMessage", conv, text);
+}
 
 // meshcore://... links (a QR code scanned with the camera app opens MeshSyd with one); the UI takes it
 // once connected.

@@ -545,6 +545,8 @@ static void input_screen(const char* title, const char* initial, int max_len, in
 static lv_obj_t* g_noise_lbl = nullptr;
 static lv_obj_t* g_rx_lbl = nullptr;
 static int g_noise_shown = 1, g_rx_shown = 1;
+static lv_obj_t* g_spark_nf = nullptr;   // Home: noise history
+static SparkCtx g_spark_nf_ctx;
 static void radio_refresh_labels(float bw) {
   if (g_noise_lbl) {
     int nf = noise_floor_dbm();
@@ -685,7 +687,12 @@ void UITask::buildHome() {
   for (int i = 0; i < 3; i++) {
     lv_obj_t* r = row(stats, 15, 4);   // 3 rows: keeps the right column within 172 px
     small(r, sk[i], C_TXT2);
-    spacer(r);
+    if (i == 2) {   // noise history between the caption and the value
+      g_spark_nf_ctx.s = &_noise_hist; g_spark_nf_ctx.kind = SPARK_NOISE; g_spark_nf_ctx.bw = _node_prefs->bw;
+      g_spark_nf = sparkline(r, &g_spark_nf_ctx, 9);
+      lv_obj_set_width(g_spark_nf, 1);
+      lv_obj_set_flex_grow(g_spark_nf, 1);
+    } else spacer(r);
     lv_obj_t* vl = label(r, sv[i], &F12B, i == 2 ? noise_color(nf, _node_prefs->bw) : C_TXT);
     if (i == 1) g_rx_lbl = vl;
     if (i == 2) { g_noise_lbl = vl; g_noise_shown = nf; }
@@ -1847,7 +1854,7 @@ void UITask::show(CydScreen s) {
   if (s != CydScreen::Compose) _reply_to[0] = 0;
   _screen = s;
   g_ta = nullptr; g_count = nullptr; g_wheel = false;
-  g_noise_lbl = nullptr; g_rx_lbl = nullptr; g_rx_shown = 1;
+  g_noise_lbl = nullptr; g_rx_lbl = nullptr; g_rx_shown = 1; g_spark_nf = nullptr;
   lv_obj_set_user_data(lv_scr_act(), nullptr);
   switch (s) {
     case CydScreen::Home:         buildHome(); break;
@@ -2005,7 +2012,12 @@ void UITask::loop() {
   static unsigned long tl = 0;
   if (g_time_lbl && now - tl > 1000) { tl = now; time_refresh_label(); }
   static unsigned long rl = 0;
-  if (_screen_on && now - rl > 1000) { rl = now; radio_refresh_labels(_node_prefs->bw); }
+  sampleHistory();
+  if (_screen_on && now - rl > 1000) {
+    rl = now; radio_refresh_labels(_node_prefs->bw);
+    static unsigned long sp = 0;
+    if (g_spark_nf && now - sp > 5000) { sp = now; lv_obj_invalidate(g_spark_nf); }
+  }
   coreTick(now);
 
   unsigned long off = screenOffMillis();

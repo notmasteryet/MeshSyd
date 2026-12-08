@@ -291,7 +291,14 @@ void UITask::ledSet(uint8_t color) {
 static lv_obj_t* g_noise_lbl = nullptr;
 static lv_obj_t* g_rx_lbl = nullptr;
 static int g_noise_shown = 1, g_rx_shown = 1;
+static lv_obj_t* g_spark[2] = { nullptr, nullptr };   // Home: noise, battery
+static SparkCtx g_spark_ctx[2];
 static void radio_refresh_labels(float bw) {
+  static uint32_t next_spark = 0;
+  if (millis() >= next_spark) {   // new samples come every 15 s / 60 s
+    next_spark = millis() + 5000;
+    for (auto o : g_spark) if (o) lv_obj_invalidate(o);
+  }
   if (g_noise_lbl) {
     int nf = noise_floor_dbm();
     if (nf != g_noise_shown) {
@@ -346,10 +353,12 @@ void UITask::buildHome() {
   if (isBluetoothEnabled()) label(sb, I_BT, &icons_14, conn ? C_ACCENT : C_TXT3);
   uint16_t mv = getBattMilliVolts();
   int pct = batt_percent(mv);
+#ifndef MESHSYD_HOST   // host: the computer / tablet shows its own battery; the node's is a Home card
   char b[16]; snprintf(b, sizeof(b), "%d%%", pct);
   lv_obj_t* bl = label(sb, b, &F10, C_TXT2);
   lv_obj_set_style_text_font(bl, &inter_10, 0);
   label(sb, I_BATT[pct > 87 ? 4 : pct > 62 ? 3 : pct > 37 ? 2 : pct > 12 ? 1 : 0], &icons_14, pct > 20 ? C_GREEN : C_RED);
+#endif
   if (g_disconnect_cb) {   // host app: back to its connection screen
     lv_obj_t* db = box(sb, 66, 18, C_CARD2, 9);
     pressable(db, C_KEY);
@@ -472,19 +481,31 @@ void UITask::buildHome() {
       free(heard);
     }
   }
-  // three cards: nodes heard, RSSI of the last packet, live noise floor (both dBm; unit in the caption)
-  lv_obj_t* stats = row(body, 48, 6);
-  struct S { const char* k; char v[12]; uint32_t col; } st[3] = {
-    { "Heard 24h", "", C_TXT }, { "Last RX dBm", "", C_TXT }, { "Noise dBm", "", C_TXT } };
-  if (two_col && SW() < 480) { st[0].k = "Heard"; st[1].k = "RX dBm"; st[2].k = "Noise"; }   // narrow cards
+  // cards: nodes heard, RSSI of the last packet, live noise floor (both dBm; unit in the caption) with its
+  // history; host: the node's battery too (the computer / tablet shows its own in its status bar)
+#ifdef MESHSYD_HOST
+  const int ncards = 4;
+#else
+  const int ncards = 3;
+#endif
+  const lv_coord_t card_h = 66;   // caption, value, sparkline
+  lv_obj_t* stats = row(body, card_h, 6);
+  struct S { const char* k; char v[12]; uint32_t col; } st[4] = {
+    { "Heard 24h", "", C_TXT }, { "Last RX dBm", "", C_TXT }, { "Noise dBm", "", C_TXT }, { "Node battery", "", C_TXT } };
+  if ((two_col && SW() < 480) || SW() < 300 + 80 * (ncards - 3)) {   // narrow cards
+    st[0].k = "Heard"; st[1].k = "RX dBm"; st[2].k = "Noise"; st[3].k = "Battery";
+  }
+  snprintf(st[3].v, sizeof(st[3].v), "%d%%", pct);
+  st[3].col = pct > 40 ? C_GREEN : pct > 20 ? C_AMBER_TXT : C_RED;
   snprintf(st[0].v, sizeof(st[0].v), "%d", nheard);
   float rssi = radio_driver.getLastRSSI();
   fmt_dbm(st[1].v, sizeof(st[1].v), rssi < -0.5f ? (int)(rssi - 0.5f) : 0, false);
   int nf = noise_floor_dbm();
   fmt_dbm(st[2].v, sizeof(st[2].v), nf, false);
   st[2].col = noise_color(nf, _node_prefs->bw);
-  for (int i = 0; i < 3; i++) {
-    lv_obj_t* c = col(stats, 1, 48, 1);
+  g_spark[0] = g_spark[1] = nullptr;
+  for (int i = 0; i < ncards; i++) {
+    lv_obj_t* c = col(stats, 1, card_h, 1);
     lv_obj_set_flex_grow(c, 1);
     lv_obj_set_style_bg_color(c, lv_color_hex(C_CARD), 0);
     lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
@@ -496,6 +517,13 @@ void UITask::buildHome() {
     lv_obj_t* vl = label(c, st[i].v, &inter_17b, st[i].col);
     if (i == 1) g_rx_lbl = vl;
     if (i == 2) { g_noise_lbl = vl; g_noise_shown = nf; }
+    if (i >= 2) {   // history: now at the right, older to the left on a log scale
+      SparkCtx& sc = g_spark_ctx[i - 2];
+      sc.s = i == 2 ? &_noise_hist : &_batt_hist; sc.kind = i == 2 ? SPARK_NOISE : SPARK_BATT; sc.bw = _node_prefs->bw;
+      lv_obj_t* sp = sparkline(c, &sc, 14);   // the line runs 2 px inside the faint box
+      lv_obj_set_style_pad_all(sp, DPS(2), 0);
+      g_spark[i - 2] = sp;
+    }
   }
 
   spacer(body);
@@ -2329,6 +2357,7 @@ void UITask::show(CydScreen s) {
   g_has_back = false;
   g_ta = nullptr; g_count = nullptr;
   g_noise_lbl = nullptr; g_rx_lbl = nullptr; g_rx_shown = 1;
+  g_spark[0] = g_spark[1] = nullptr;
   lv_obj_set_user_data(lv_scr_act(), nullptr);
   switch (s) {
     case CydScreen::Home:         buildHome(); break;
@@ -2541,6 +2570,7 @@ void UITask::loop() {
   static unsigned long tl = 0;
   if (g_time_lbl && now - tl > 1000) { tl = now; time_refresh_label(); }
   static unsigned long rl = 0;
+  sampleHistory();
   if (_screen_on && now - rl > 1000) { rl = now; radio_refresh_labels(_node_prefs->bw); }
   coreTick(now);
 

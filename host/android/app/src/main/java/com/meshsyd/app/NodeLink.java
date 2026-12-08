@@ -43,5 +43,11 @@ public final class NodeLink {
         if (a != null) a.runOnUiThread(() -> a.restartToConnect(why));
     }
 
+    /** A message arrived (native thread): notify when the app isn't on screen. */
+    public static void notifyMessage(String conv, String text) {
+        MeshSydActivity a = activity;
+        if (a != null) Notifier.message(a.getApplicationContext(), conv, text);
+    }
+
     private NodeLink() { }
 }

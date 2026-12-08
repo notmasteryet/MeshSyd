@@ -245,6 +245,65 @@ static inline uint32_t noise_color(int nf, float bw_khz) {
   float excess = nf - thermal;
   return excess <= 6.0f ? C_GREEN : excess <= 15.0f ? C_AMBER_TXT : C_RED;
 }
+// ---- sparklines: a LogSeries as a tiny line, now at the right, time on a log scale (15 s .. 2 days) ----
+// Each segment takes the colour of its value (noise: quiet / raised / interference; battery: ok / low).
+enum SparkKind : uint8_t { SPARK_NOISE, SPARK_BATT };
+struct SparkCtx { const LogSeries* s; uint8_t kind; float bw; };
+static inline uint32_t spark_color(uint8_t kind, int v, float bw) {
+  if (kind == SPARK_NOISE) return noise_color(v, bw);
+  int p = batt_percent((uint16_t)v);
+  return p > 40 ? C_GREEN : p > 20 ? C_AMBER_TXT : C_RED;
+}
+static void spark_draw_cb(lv_event_t* e) {
+  lv_obj_t* o = lv_event_get_target(e);
+  const SparkCtx* c = (const SparkCtx*)lv_event_get_user_data(e);
+  if (!c || !c->s) return;
+  lv_draw_ctx_t* dc = lv_event_get_draw_ctx(e);
+  lv_area_t a; lv_obj_get_content_coords(o, &a);
+  {   // the graph area, faint: top = full scale (100 % / -85 dBm), bottom = empty
+    lv_draw_rect_dsc_t r; lv_draw_rect_dsc_init(&r);
+    r.bg_color = lv_color_hex(C_CARD2); r.bg_opa = LV_OPA_COVER; r.radius = DPS(2);
+    lv_area_t ba; lv_obj_get_coords(o, &ba);   // the whole object; the line stays inside its padding
+    lv_draw_rect(dc, &r, &ba);
+  }
+  if (c->s->empty()) return;
+  lv_coord_t w = lv_area_get_width(&a), h = lv_area_get_height(&a);
+  if (w < 4 || h < 3) return;
+  // fixed scales: noise -125..-85 dBm (thermal floor at LoRa bandwidths .. heavy interference),
+  // battery 3.3..4.2 V (empty .. full, as batt_percent); values outside sit on the edge
+  int lo = c->kind == SPARK_NOISE ? -125 : 3300, hi = c->kind == SPARK_NOISE ? -85 : 4200, n = 0;
+  c->s->each([&](const LogSeries::E& x) { (void)x; n++; });
+  const float A0 = 15.0f, SPAN = 2 * 86400.0f, LOGS = logf(1.0f + SPAN / A0);
+  uint32_t now = millis() / 1000;
+  lv_draw_line_dsc_t d; lv_draw_line_dsc_init(&d);
+  d.width = DPS(1) > 1 ? DPS(1) + 1 : 1;   // a touch heavier when scaled up
+  d.round_start = d.round_end = 1;
+  lv_point_t prev; bool have = false;
+  c->s->each([&](const LogSeries::E& x) {
+    float age = now > x.t ? (float)(now - x.t) : 0.0f;
+    float f = logf(1.0f + age / A0) / LOGS; if (f > 1) f = 1;
+    lv_point_t p;
+    p.x = a.x2 - (lv_coord_t)(f * (w - 1));
+    int v = x.v < lo ? lo : x.v > hi ? hi : x.v;
+    p.y = a.y2 - (lv_coord_t)((float)(v - lo) * (h - 1) / (float)(hi - lo));
+    if (n == 1) { prev = p; prev.x = a.x2 - DPS(3); have = true; }   // one sample: a short dash
+    if (have) {
+      d.color = lv_color_hex(spark_color(c->kind, x.v, c->bw));
+      lv_draw_line(dc, &d, &prev, &p);
+    }
+    prev = p; have = true;
+  });
+}
+// A sparkline object (height in design px); ctx must outlive it (a static per screen slot).
+static inline lv_obj_t* sparkline(lv_obj_t* parent, SparkCtx* ctx, lv_coord_t h) {
+  lv_obj_t* o = lv_obj_create(parent);
+  lv_obj_remove_style_all(o);
+  lv_obj_clear_flag(o, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_size(o, lv_pct(100), DPS(h));
+  lv_obj_add_event_cb(o, spark_draw_cb, LV_EVENT_DRAW_MAIN, ctx);
+  return o;
+}
+
 // "−112" (true minus sign), or "--" when unknown; unit appended when asked.
 static inline void fmt_dbm(char* b, size_t n, int v, bool unit) {
   if (v >= 0) { snprintf(b, n, "--"); return; }

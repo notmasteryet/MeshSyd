@@ -72,6 +72,22 @@ void route_text(const ContactInfo& ci, char* buf, size_t n) {
   }
 }
 
+// Feeds the Home sparklines; called from loop().
+void UITask::sampleHistory() {
+  static unsigned long next_nf = 5000, next_bat = 5000;
+  unsigned long now = millis();
+  if ((long)(now - next_nf) >= 0) {
+    next_nf = now + 15000;
+    int nf = radio_driver.getNoiseFloor();
+    if (nf < 0) _noise_hist.add(now / 1000, (int16_t)nf);
+  }
+  if ((long)(now - next_bat) >= 0) {
+    next_bat = now + 60000;
+    uint16_t mv = getBattMilliVolts();
+    if (mv > 1000) _batt_hist.add(now / 1000, (int16_t)(mv > 32767 ? 32767 : mv));
+  }
+}
+
 int batt_percent(uint16_t mv) {
   static const uint16_t V[] = { 3300, 3600, 3700, 3750, 3800, 3850, 3950, 4050, 4150 };
   static const uint8_t  P[] = { 0,    5,    15,   25,   40,   55,   70,   85,   100 };
@@ -623,6 +639,9 @@ void UITask::onMessageRecv(mesh::Packet* pkt, const ContactInfo& from, uint8_t t
   }
   int k = findOrAddContactConv(from);
   addMsg(k, false, from.name, text, clock_valid() ? now_epoch() : sender_timestamp, 0, 0);
+#ifdef MESHSYD_HOST
+  meshsyd_notify(from.name, text);
+#endif
   noteArrival(pkt);
   wake();
 }
@@ -644,6 +663,13 @@ void UITask::onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& cd, const c
   }
   if (ignoredSender(sender)) return;
   addMsg(k, false, sender, body, now_epoch(), 0, 0);
+#ifdef MESHSYD_HOST
+  {
+    char title[64]; snprintf(title, sizeof(title), "%s", cd.name);
+    char line[CYD_MSG_LEN + 32]; snprintf(line, sizeof(line), "%s%s%s", sender, sender[0] ? ": " : "", body);
+    meshsyd_notify(title, line);
+  }
+#endif
   noteArrival(pkt);
   wake();
 }

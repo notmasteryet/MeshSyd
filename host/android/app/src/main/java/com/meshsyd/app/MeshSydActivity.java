@@ -211,6 +211,19 @@ public class MeshSydActivity extends SDLActivity {
         stopScan();
         if (!pending.isEmpty()) recent.used(pending, nodeName);
         overlay.setVisibility(View.GONE);
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[] { "android.permission.POST_NOTIFICATIONS" }, REQ_BT + 1);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        Notifier.foreground = true;
+        Notifier.cancelAll(this);
+    }
+
+    @Override protected void onPause() {
+        Notifier.foreground = false;
+        super.onPause();
     }
 
     /** NodeLink.restart (native): Home > Disconnect, or the link dropped. */

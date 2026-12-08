@@ -223,6 +223,9 @@ struct Script {
   }
 };
 
+#ifndef __ANDROID__
+void meshsyd_notify(const char*, const char*) {}   // desktop: no system notifications (yet)
+#endif
 #ifdef __ANDROID__
 // android/app/src/main/cpp/android_glue.cpp
 meshsyd::Transport* androidLinkTransport(std::string* err, std::string* label);
@@ -336,7 +339,8 @@ static int run(int argc, char** argv) {
   SDL_SetHint(SDL_HINT_ORIENTATIONS, "Portrait PortraitUpsideDown LandscapeLeft LandscapeRight");
   SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");   // Back = Home screen, not "close the app"
   SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");     // no keep-screen-on: the system's sleep timeout applies
-  const Uint32 win_flags = SDL_WINDOW_FULLSCREEN;
+  const Uint32 win_flags = SDL_WINDOW_RESIZABLE;   // not fullscreen: status + navigation bars stay; resizable: SDL allows rotation
+  SDL_SetHint(SDL_HINT_ANDROID_BLOCK_ON_PAUSE, "0");   // keep the link and the UI loop running in the background
   {   // logical pixels: ~1 per 2 physical on a 800-px-tall tablet, 3 on a 1080-px phone (until real density scaling)
     SDL_DisplayMode dm;
     if (SDL_Init(SDL_INIT_VIDEO) == 0 && SDL_GetDesktopDisplayMode(0, &dm) == 0) g_scale = std::max(1, (std::min(dm.w, dm.h) + 200) / 400);
@@ -386,6 +390,7 @@ static int run(int argc, char** argv) {
   }
 
   bool quit = false;
+  bool background = false;   // Android: another app on screen; keep the link, skip drawing
   uint32_t last_present = 0;
   while (!quit) {
     if (!script.tick(SDL_GetTicks())) quit = true;
@@ -393,6 +398,8 @@ static int run(int argc, char** argv) {
     while (!headless && SDL_PollEvent(&e)) {
       switch (e.type) {
         case SDL_QUIT: quit = true; break;
+        case SDL_APP_WILLENTERBACKGROUND: background = true; fprintf(stderr, "MeshSyd: background\n"); break;
+        case SDL_APP_DIDENTERFOREGROUND: background = false; g_fb_dirty = true; fprintf(stderr, "MeshSyd: foreground\n"); break;
         case SDL_WINDOWEVENT:
           if (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {   // resize / rotation
             layoutPanel(win, ren);
@@ -474,7 +481,7 @@ static int run(int argc, char** argv) {
     }
 
     uint32_t now = SDL_GetTicks();
-    if (!headless && (g_fb_dirty || now - last_present > 250)) {
+    if (!headless && !background && (g_fb_dirty || now - last_present > 250)) {
       g_fb_dirty = false;
       last_present = now;
       SDL_UpdateTexture(g_tex, nullptr, g_fb.data(), W * 2);
@@ -494,7 +501,11 @@ static int run(int argc, char** argv) {
       }
       SDL_RenderPresent(ren);
     }
-    SDL_Delay(4);
+    if (background) {   // a sign of life in the log while another app is on screen
+      static uint32_t next_beat = 0;
+      if (now >= next_beat) { next_beat = now + 60000; fprintf(stderr, "MeshSyd: running in the background\n"); }
+    }
+    SDL_Delay(background ? 20 : 4);
   }
   if (g_big) SDL_DestroyTexture(g_big);
   if (g_tex) SDL_DestroyTexture(g_tex);
