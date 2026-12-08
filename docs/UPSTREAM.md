@@ -8,6 +8,9 @@ List the fork's commits: `git -C ~/MC/meshcore-cyd log --oneline origin/main..me
 
 Keep this file current: every fork commit goes in one of the groups below (or "Keep local").
 
+**TODO: file the upstream pull requests** (none filed yet): RadioLib #4 first (self-contained, with the data),
+then MeshCore #1 (clock), #2 (+ the LR1121 part of #4), #3 (UI API, split).
+
 ## Proposed pull requests
 
 ### 1. Clock never moves backwards (bug fix; small, independent)
@@ -45,6 +48,14 @@ protocol, callable from a UI task, plus listener events. Upstream's `ui-new` cou
   the device's own screen holds it); upstream may want the same flags, or a separate one, to apply.
 - To do before a PR: probably split into (a) listener events, (b) ui*() command mirrors, (c) settings
   (radio, TX power, key, scope, repeat); a short doc of the API; check against current upstream `main`.
+
+### 4. RadioLib: implement `LR11x0::getFrequencyError()` (RadioLib, not MeshCore)
+- The LR11xx LoRa FEI is at `0x00F20484` (20-bit two's complement, SX126x scaling); how it was found and the
+  data: `docs/LR11XX_FEI.md`. In the fork: `1dc19f63` `CustomLR1121::getFreqErrorHz()` +
+  `CustomLR1121Wrapper::readFreqError()`, completing #2 for LR11xx boards (could go to MeshCore with #2).
+- Before a PR: confirm with more senders and other BW/SF, ideally an LR1110/LR1120 too.
+- Debug only, keep local: `aa66179e`, the `MESHSYD_FEI_PROBE` register dump (wrapper, `probeReadRegs`, packet hash print) and
+  the `*_feiprobe` envs.
 
 ## Keep local (MeshSyd-specific)
 - `ceaa11d2` (part): `MESHSYD_ANY_REPEAT_FREQ` — client repeat at any frequency (upstream limits it to its
