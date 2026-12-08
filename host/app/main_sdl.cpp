@@ -5,6 +5,7 @@
 //   script commands: wait <ms> · tap <x> <y> · hold <x> <y> [ms] · size <W>x<H> (headless) · drag <x1> <y1> <x2> <y2> · key space|h · shot <file.bmp> · quit
 //   (coordinates in panel pixels, 240x320; used for screenshots and UI smoke tests)
 //   mouse = touch · Space = BOOT click (screen off/on) · H = BOOT hold (Home) · Esc / close = quit
+#include "MqttFeed.h"
 #include <SDL.h>
 #include <cstdio>
 #include <algorithm>
@@ -331,6 +332,7 @@ static int run(int argc, char** argv) {
     snprintf(id, sizeof(id), "%02x%02x%02x%02x", k[0], k[1], k[2], k[3]);
     mkdir(base.c_str(), 0700);
     setenv("MESHSYD_HOME", (base + "/" + id).c_str(), 1);
+    setenv("MESHSYD_FEED_CONF", (base + "/mqtt.conf").c_str(), 1);   // the MQTT feed: one for the app
   }
   fprintf(stderr, "MeshSyd: connected to %s, %d contacts\n", g_prefs.node_name, the_mesh.getNumContacts());
 
@@ -372,6 +374,7 @@ static int run(int argc, char** argv) {
   }
 
   the_mesh.setListener(&ui_task);
+  meshsyd::MqttFeed::get().load();   // starts if it was on
   bool first_run = !SPIFFS.exists("/meshsyd");
   meshsyd_set_density(g_density ? g_density : 1);   // before begin(): picks the fonts
   ui_task.begin(&display, &sensors, &g_prefs, &g_iface, nullptr, 0, "host", __DATE__);

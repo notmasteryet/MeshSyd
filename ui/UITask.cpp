@@ -291,6 +291,17 @@ void UITask::ledSet(uint8_t color) {
 static lv_obj_t* g_noise_lbl = nullptr;
 static lv_obj_t* g_rx_lbl = nullptr;
 static int g_noise_shown = 1, g_rx_shown = 1;
+static lv_obj_t* g_feed_lbl = nullptr;   // Home: MQTT feed summary (host)
+static lv_obj_t* g_feed_chip = nullptr;  // Home status bar: MQTT feed state (host)
+#ifdef MESHSYD_HOST
+static void feed_chip_style(lv_obj_t* chip) {
+  int st = meshsyd_feed_state();
+  static const uint32_t FG[] = { C_TXT3, C_AMBER_TXT, C_GREEN, C_RED }, BG[] = { C_CARD2, 0x3A2E10, 0x123A24, 0x3A1414 };
+  lv_obj_set_style_bg_color(chip, lv_color_hex(BG[st]), 0);
+  for (uint32_t i = 0; i < lv_obj_get_child_cnt(chip); i++)
+    lv_obj_set_style_text_color(lv_obj_get_child(chip, i), lv_color_hex(FG[st]), 0);
+}
+#endif
 static lv_obj_t* g_spark[2] = { nullptr, nullptr };   // Home: noise, battery
 static SparkCtx g_spark_ctx[2];
 static void radio_refresh_labels(float bw) {
@@ -298,6 +309,10 @@ static void radio_refresh_labels(float bw) {
   if (millis() >= next_spark) {   // new samples come every 15 s / 60 s
     next_spark = millis() + 5000;
     for (auto o : g_spark) if (o) lv_obj_invalidate(o);
+    if (g_feed_lbl) { char fs[96]; g_ui->feedSummary(fs, sizeof(fs)); lv_label_set_text(g_feed_lbl, fs); }
+#ifdef MESHSYD_HOST
+    if (g_feed_chip) feed_chip_style(g_feed_chip);
+#endif
   }
   if (g_noise_lbl) {
     int nf = noise_floor_dbm();
@@ -349,6 +364,22 @@ void UITask::buildHome() {
     lv_obj_t* rl = label(rc, rt, &F10, C_GREEN);
     lv_obj_set_style_text_font(rl, &inter_10, 0);
   }
+#ifdef MESHSYD_HOST
+  if (meshsyd_feed_on()) {   // MQTT feed chip: green = subscribed, amber = connecting, red = error; tap: settings
+    lv_obj_t* fc = row(sb, 16, 3);
+    lv_obj_set_width(fc, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_hor(fc, DPS(6), 0);
+    lv_obj_set_style_radius(fc, DPS(8), 0);
+    lv_obj_set_style_bg_opa(fc, LV_OPA_COVER, 0);
+    label(fc, I_SYNC, &icons_14, C_TXT3);
+    lv_obj_t* fl = label(fc, "MQTT", &F10, C_TXT3);
+    lv_obj_set_style_text_font(fl, &inter_10, 0);
+    lv_obj_add_flag(fc, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(fc, [](lv_event_t* e) { g_ui->show(CydScreen::Settings); }, LV_EVENT_CLICKED, nullptr);
+    feed_chip_style(fc);
+    g_feed_chip = fc;
+  }
+#endif
   bool conn = hasConnection();
   if (isBluetoothEnabled()) label(sb, I_BT, &icons_14, conn ? C_ACCENT : C_TXT3);
   uint16_t mv = getBattMilliVolts();
@@ -427,6 +458,15 @@ void UITask::buildHome() {
     }
     lv_obj_set_style_text_font(rl, &F10, 0);
     lv_obj_set_style_pad_top(rl, DPS(2), 0);
+    char fs[96]; feedSummary(fs, sizeof(fs));   // host: MQTT feed and how much of it our radio caught
+    if (fs[0]) {
+      lv_obj_t* fl = label(clk, fs, &F10, C_TXT3);
+      lv_label_set_long_mode(fl, LV_LABEL_LONG_WRAP);
+      lv_obj_set_width(fl, lv_pct(100));
+      lv_obj_set_style_text_align(fl, LV_TEXT_ALIGN_CENTER, 0);
+      lv_obj_set_style_text_font(fl, &inter_10, 0);
+      g_feed_lbl = fl;
+    }
   }
   if (isBluetoothEnabled() && !conn) {
     char pin[40]; snprintf(pin, sizeof(pin), I_BT "  Pair with PIN %06lu", (unsigned long)the_mesh.getBLEPin());
@@ -645,6 +685,17 @@ void UITask::chatList(lv_obj_t* parent) {
     lv_obj_set_style_text_font(last, &inter_10, 0);
     lv_label_set_long_mode(last, LV_LABEL_LONG_DOT);
     lv_obj_set_flex_grow(last, 1);
+    int missed = convMissed(order[i]);
+    if (missed) {   // the feed brought messages our radio missed
+      char mt[16]; snprintf(mt, sizeof(mt), "%d missed", missed);
+      lv_obj_t* mc = box(l2, LV_SIZE_CONTENT, 15, C_BG, 8);
+      lv_obj_set_style_border_width(mc, DPS(1), 0);
+      lv_obj_set_style_border_color(mc, lv_color_hex(C_BORDER), 0);
+      lv_obj_set_style_pad_hor(mc, DPS(6), 0);
+      lv_obj_t* ml = label(mc, mt, &F10, C_TXT3);
+      lv_obj_set_style_text_font(ml, &inter_10, 0);
+      lv_obj_center(ml);
+    }
     if (c.unread) badge(l2, c.unread);
   }
 }
@@ -727,8 +778,13 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
     if (m.conv != _open_conv) continue;
     shown++;
     lv_obj_t* b = col(list, LV_SIZE_CONTENT, LV_SIZE_CONTENT, 2);
-    lv_obj_set_style_bg_color(b, lv_color_hex(m.out ? C_OUT : C_CARD2), 0);
+    const bool missed = !m.out && m.route == 3;   // only via the MQTT feed: dimmed, an outline instead of a fill
+    lv_obj_set_style_bg_color(b, lv_color_hex(m.out ? C_OUT : missed ? C_BG : C_CARD2), 0);
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+    if (missed) {
+      lv_obj_set_style_border_width(b, DPS(1), 0);
+      lv_obj_set_style_border_color(b, lv_color_hex(C_BORDER), 0);
+    }
     // hold a bubble to delete it (a drag still scrolls the list)
     lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_style_bg_color(b, lv_color_hex(m.out ? 0x16507A : C_KEY), LV_STATE_PRESSED);
@@ -739,7 +795,7 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
     lv_obj_set_style_pad_hor(b, DPS(9), 0);
     lv_obj_set_style_pad_ver(b, DPS(6), 0);
     if (c.is_channel && !m.out && m.sender[0]) {
-      lv_obj_t* sn = label(b, m.sender, &F10, C_ACCENT);
+      lv_obj_t* sn = label(b, m.sender, &F10, missed ? 0x2F7EA8 : C_ACCENT);
       lv_obj_set_style_text_font(sn, &inter_10, 0);
     }
     if (c.is_channel && !m.out && mentionsMe(m.text)) {   // mentions us: amber outline
@@ -749,19 +805,23 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
     char fm[2 * CYD_MSG_LEN];
     bool rc = c.is_channel && fmtMentions(m.text, fm, sizeof(fm));
     const char* shown_txt = rc ? fm : m.text;
-    lv_obj_t* t = label(b, shown_txt, &F12, C_TXT);
+    lv_obj_t* t = label(b, shown_txt, &F12, missed ? C_TXT3 : C_TXT);
     if (rc) lv_label_set_recolor(t, true);
     lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
     lv_point_t sz;   // labels sized to content ignore max_width, so size explicitly
     lv_txt_get_size(&sz, shown_txt, &F12, 0, 0, LV_COORD_MAX, rc ? LV_TEXT_FLAG_RECOLOR : LV_TEXT_FLAG_NONE);
     lv_obj_set_width(t, LV_MIN(sz.x + 1, DP(bubble_text_w())));   // sz is in real pixels
-    char meta[40]; char hm[8]; fmt_hm(m.ts, hm, sizeof(hm));
+    char meta[72]; char hm[8]; fmt_hm(m.ts, hm, sizeof(hm));
     if (m.out) {
-      char st[32];
+      char st[56];
       if (m.status == 3) snprintf(st, sizeof(st), "failed");
       else if (c.is_channel) {
         if (m.echoes) snprintf(st, sizeof(st), "heard %u repeat%s", m.echoes, m.echoes == 1 ? "" : "s");
         else snprintf(st, sizeof(st), "sent");
+#ifdef MESHSYD_HOST
+        if (m.attempts == 1) strncat(st, " \xC2\xB7 seen on MQTT", sizeof(st) - strlen(st) - 1);   // observers heard it
+        else if (m.attempts > 1) { size_t l = strlen(st); snprintf(st + l, sizeof(st) - l, " \xC2\xB7 seen by %u on MQTT", m.attempts); }
+#endif
       } else if (m.status == 2) {
         if (m.hops == 1) snprintf(st, sizeof(st), "delivered \xE2\x9C\x93 \xC2\xB7 direct");
         else if (m.hops > 1 && m.hops <= 65) snprintf(st, sizeof(st), "delivered \xE2\x9C\x93 \xC2\xB7 %u hop%s", m.hops - 1, m.hops == 2 ? "" : "s");
@@ -773,7 +833,8 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
       else if (m.echoes) snprintf(st, sizeof(st), "heard %u repeat%s", m.echoes, m.echoes == 1 ? "" : "s");
       else snprintf(st, sizeof(st), "sending\xE2\x80\xA6");
       snprintf(meta, sizeof(meta), "%s \xC2\xB7 %s", hm, st);
-    } else snprintf(meta, sizeof(meta), "%s", hm);
+    } else if (missed) snprintf(meta, sizeof(meta), "%s \xC2\xB7 missed \xC2\xB7 via MQTT", hm);
+    else snprintf(meta, sizeof(meta), "%s", hm);
     if (!m.out && !c.is_channel && strncmp(m.text, INVITE_PREFIX, strlen(INVITE_PREFIX)) == 0) {
       lv_obj_t* jb = row(b, 28, 6);
       lv_obj_set_width(jb, LV_SIZE_CONTENT);
@@ -905,6 +966,9 @@ static void submit_text() {
     case 9: g_ui->contactKeyEntered(buf); break;
     case 10: g_ui->setRegion(buf); g_ui->show(CydScreen::Settings); break;
     case 11: g_ui->setContactSearch(buf); break;
+#ifdef MESHSYD_HOST
+    case 12: meshsyd_feed_set(g_ui->feedField(), buf); g_ui->show(CydScreen::Settings); break;
+#endif
   }
 }
 
@@ -1084,6 +1148,19 @@ void UITask::buildContactSearch() {
 
 void UITask::buildRegionName() {
   input_screen("Region", regionName(), 29, false, 10, CydScreen::Settings, "Floods (adverts, flooded DMs, channels) carry this region. Repeaters set up with regions pass only floods of regions they allow. Empty = none.");
+}
+
+void UITask::buildFeedInput() {
+#ifdef MESHSYD_HOST
+  static const char* T[] = { "MQTT server", "MQTT user", "MQTT password", "IATA (region code)" };
+  static const char* HINT[] = {
+    "host or host:port (plain MQTT, port 1883 if omitted). The app subscribes to meshcore/<IATA>/+/packets: what "
+    "other observers heard. Channel messages our radio missed show dimmed in their chats. Nothing is sent on the mesh.",
+    "", "", "Observers publish under meshcore/<IATA>/..., e.g. OKC." };
+  int f = feedField();
+  char cur[128]; meshsyd_feed_get(f, cur, sizeof(cur));
+  input_screen(T[f], cur, f == 3 ? 8 : 120, f == 2, 12, CydScreen::Settings, HINT[f]);
+#endif
 }
 
 void UITask::buildEditName() {
@@ -2377,6 +2454,24 @@ void UITask::buildSettings() {
   settings_row(g5, I_TOWER, C_ACCENT, "Activity", nev, false, [](lv_event_t* e) { g_ui->showActivity(); });
   settings_row(g5, I_SIGNAL, C_GREEN, "Trace route", "", true, [](lv_event_t* e) { g_ui->traceOpen(); });
 
+#ifdef MESHSYD_HOST
+  {   // MQTT feed: packets other observers heard, to show what our radio missed
+    lv_obj_t* gm = group_box(body);
+    char st[48], srv[64], ia[12], us[48];
+    meshsyd_feed_status(st, sizeof(st));
+    meshsyd_feed_get(0, srv, sizeof(srv)); meshsyd_feed_get(3, ia, sizeof(ia)); meshsyd_feed_get(1, us, sizeof(us));
+    settings_row(gm, I_SYNC, C_ACCENT, "MQTT feed (missed packets)", st, false, [](lv_event_t* e) {
+      char s[64]; meshsyd_feed_get(0, s, sizeof(s));
+      if (!s[0]) { g_ui->feedEdit(0); return; }
+      meshsyd_feed_enable(!meshsyd_feed_on()); g_ui->show(CydScreen::Settings);
+    }, false);
+    settings_row(gm, I_TOWER, C_GREEN, "Server", srv[0] ? srv : "not set", false, [](lv_event_t* e) { g_ui->feedEdit(0); });
+    settings_row(gm, I_USER, C_GREEN, "User", us[0] ? us : "none", false, [](lv_event_t* e) { g_ui->feedEdit(1); });
+    settings_row(gm, I_LOCK, C_GREEN, "Password", "\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2", false, [](lv_event_t* e) { g_ui->feedEdit(2); });
+    settings_row(gm, I_HASH, C_GREEN, "IATA", ia, true, [](lv_event_t* e) { g_ui->feedEdit(3); });
+  }
+#endif
+
   lv_obj_t* g4 = group_box(body);
   char about[48];
   snprintf(about, sizeof(about), "MeshSyd " MESHSYD_VERSION " \xC2\xB7 %u mV", getBattMilliVolts());
@@ -2407,7 +2502,7 @@ void UITask::show(CydScreen s) {
   g_has_back = false;
   g_ta = nullptr; g_count = nullptr;
   g_noise_lbl = nullptr; g_rx_lbl = nullptr; g_rx_shown = 1;
-  g_spark[0] = g_spark[1] = nullptr;
+  g_spark[0] = g_spark[1] = nullptr; g_feed_lbl = nullptr; g_feed_chip = nullptr;
   lv_obj_set_user_data(lv_scr_act(), nullptr);
   switch (s) {
     case CydScreen::Home:         buildHome(); break;
@@ -2418,6 +2513,7 @@ void UITask::show(CydScreen s) {
     case CydScreen::Settings:     buildSettings(); break;
     case CydScreen::EditName:     buildEditName(); break;
     case CydScreen::RegionName:   buildRegionName(); break;
+    case CydScreen::FeedInput:    buildFeedInput(); break;
     case CydScreen::ContactSearch: buildContactSearch(); break;
     case CydScreen::About:        buildAbout(); break;
     case CydScreen::ContactDetail: buildContactDetail(); break;
@@ -2583,7 +2679,7 @@ void UITask::textKey(int key) {
 // Screens with typed input or an open modal: a rebuild would throw away what's being edited.
 bool UITask::isTypingScreen() const {
   return _screen == CydScreen::Compose || _screen == CydScreen::EditName || _screen == CydScreen::Login ||
-         _screen == CydScreen::RegionName || _screen == CydScreen::ContactSearch ||
+         _screen == CydScreen::RegionName || _screen == CydScreen::ContactSearch || _screen == CydScreen::FeedInput ||
          _screen == CydScreen::CliInput || _screen == CydScreen::PathInput ||
          _screen == CydScreen::ChannelName || _screen == CydScreen::ChannelKey ||
          _screen == CydScreen::ContactName || _screen == CydScreen::ContactKey || g_modal;

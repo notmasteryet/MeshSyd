@@ -32,6 +32,10 @@ public:
   bool direct = false;
   uint8_t path_len = 0;                // encoded: hops & 63, hash size (bits 6-7) + 1; messages: hops only
   uint8_t path[64] = {};
+  bool remote = false;                 // from the MQTT feed (another observer heard it), not our radio
+  uint32_t sent_ts = 0;                // remote: the sender's timestamp
+  bool first = true;                   // remote: the first copy of it (other observers may send it too)
+  char origin[24] = {};                // remote: the observer that heard it
   float getSNR() const { return snr; }
   bool isRouteDirect() const { return direct; }
   uint8_t getPathHashSize() const { return (path_len >> 6) + 1; }
@@ -47,5 +51,7 @@ struct Utils {
   static void sha256(uint8_t* hash, size_t hash_len, const uint8_t* a, int a_len, const uint8_t* b, int b_len);
   // MeshCore's encryptThenMAC: 2-byte HMAC-SHA256(secret32) + AES-128-ECB(secret[0..16], zero-padded). Returns length.
   static int encryptThenMAC(const uint8_t* secret, uint8_t* dest, const uint8_t* src, int src_len);
+  // The reverse: checks the 2-byte MAC, then decrypts (len - 2 bytes, a multiple of 16). Returns length or 0.
+  static int MACThenDecrypt(const uint8_t* secret, uint8_t* dest, const uint8_t* src, int src_len);
 };
 }  // namespace mesh

@@ -29,6 +29,7 @@ add_library(main SHARED
     ${HOST}/app/main_sdl.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/main/cpp/android_glue.cpp
     ${COMPAT}/HostMesh.cpp
+    ${HOST}/mqtt/MqttFeed.cpp
     ${HOST}/companion/Client.cpp
     ${HOST}/companion/Framer.cpp
     ${HOST}/platform/posix/SerialPort.cpp
@@ -36,7 +37,7 @@ add_library(main SHARED
     ${UI}/MeshSydCore.cpp
     ${UI}/UITask.cpp
     ${FONTS})
-target_include_directories(main BEFORE PRIVATE ${COMPAT} ${UI} ${HOST}/companion ${HOST}/platform/posix)
+target_include_directories(main BEFORE PRIVATE ${COMPAT} ${UI} ${HOST}/companion ${HOST}/platform/posix ${HOST}/mqtt)
 target_compile_definitions(main PRIVATE MESHSYD_HOST CYD_LVGL MESHSYD_DPI MESHSYD_MAX_W=4096 PIN_LED_R=4 PIN_LED_G=17 PIN_LED_B=16)
 target_compile_options(main PRIVATE -Wno-unused-parameter)
 target_link_libraries(main SDL2 lvgl_meshsyd log android)

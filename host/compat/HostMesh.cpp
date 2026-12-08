@@ -13,6 +13,7 @@
 #include "MyMesh.h"
 #include <helpers/CompanionNodePrefs.h>
 #include "target.h"
+#include "MqttFeed.h"
 
 using namespace meshsyd;
 
@@ -143,6 +144,41 @@ void aes128Encrypt(const uint8_t key[16], const uint8_t in[16], uint8_t out[16])
   }
   memcpy(out, s, 16);
 }
+// FIPS-197 inverse cipher (for channel text from the MQTT feed)
+void aes128Decrypt(const uint8_t key[16], const uint8_t in[16], uint8_t out[16]) {
+  static uint8_t inv[256]; static bool init = false;
+  if (!init) { for (int i = 0; i < 256; i++) inv[kSbox[i]] = uint8_t(i); init = true; }
+  uint8_t rk[176];
+  memcpy(rk, key, 16);
+  uint8_t rcon = 1;
+  for (int i = 16; i < 176; i += 4) {
+    uint8_t t[4] = { rk[i-4], rk[i-3], rk[i-2], rk[i-1] };
+    if (i % 16 == 0) {
+      uint8_t a = t[0];
+      t[0] = uint8_t(kSbox[t[1]] ^ rcon); t[1] = kSbox[t[2]]; t[2] = kSbox[t[3]]; t[3] = kSbox[a];
+      rcon = xt(rcon);
+    }
+    for (int j = 0; j < 4; j++) rk[i+j] = rk[i-16+j] ^ t[j];
+  }
+  auto mul = [](uint8_t a, uint8_t b) { uint8_t r = 0; while (b) { if (b & 1) r ^= a; a = xt(a); b >>= 1; } return r; };
+  uint8_t s[16];
+  for (int i = 0; i < 16; i++) s[i] = in[i] ^ rk[160 + i];
+  for (int r = 9; r >= 0; r--) {
+    uint8_t t[16];
+    for (int i = 0; i < 16; i++) t[(i + 4 * (i % 4)) % 16] = inv[s[i]];   // InvShiftRows + InvSubBytes
+    for (int i = 0; i < 16; i++) t[i] ^= rk[16 * r + i];
+    if (r > 0)
+      for (int c = 0; c < 4; c++) {
+        uint8_t* p = t + 4 * c; uint8_t a0 = p[0], a1 = p[1], a2 = p[2], a3 = p[3];
+        p[0] = mul(a0,14) ^ mul(a1,11) ^ mul(a2,13) ^ mul(a3,9);
+        p[1] = mul(a0,9) ^ mul(a1,14) ^ mul(a2,11) ^ mul(a3,13);
+        p[2] = mul(a0,13) ^ mul(a1,9) ^ mul(a2,14) ^ mul(a3,11);
+        p[3] = mul(a0,11) ^ mul(a1,13) ^ mul(a2,9) ^ mul(a3,14);
+      }
+    memcpy(s, t, 16);
+  }
+  memcpy(out, s, 16);
+}
 void hmacSha256(const uint8_t* key, size_t klen, const uint8_t* msg, size_t n, uint8_t out[32]) {
   uint8_t k[64] = {};
   memcpy(k, key, klen > 64 ? 64 : klen);
@@ -165,6 +201,15 @@ int mesh::Utils::encryptThenMAC(const uint8_t* secret, uint8_t* dest, const uint
   hmacSha256(secret, PUB_KEY_SIZE, dest + 2, size_t(n), mac);
   memcpy(dest, mac, 2);
   return n + 2;
+}
+
+int mesh::Utils::MACThenDecrypt(const uint8_t* secret, uint8_t* dest, const uint8_t* src, int src_len) {
+  if (src_len <= 2 || (src_len - 2) % 16) return 0;
+  uint8_t mac[32];
+  hmacSha256(secret, PUB_KEY_SIZE, src + 2, size_t(src_len - 2), mac);
+  if (mac[0] != src[0] || mac[1] != src[1]) return 0;
+  for (int i = 2; i < src_len; i += 16) aes128Decrypt(secret, src + i, dest + i - 2);
+  return src_len - 2;
 }
 
 // =================================================================================================
@@ -392,6 +437,7 @@ void MyMesh::refreshContacts() {
 
 void MyMesh::loop() {
   pump(0);
+  for (meshsyd::FeedPacket fp; meshsyd::MqttFeed::get().take(fp); ) onFeedPacket(fp.raw.data(), fp.raw.size(), fp.origin);
   uint32_t now = millis();
   if (_connected && now >= _next_stats) {
     _next_stats = now + 2000;
@@ -532,6 +578,51 @@ void MyMesh::echoStart(const uint8_t* payload, size_t len, const uint8_t* prefix
   if (payload) e.payload.assign(payload, payload + len);
   if (prefix2) memcpy(e.prefix, prefix2, 2);
   _track_tag = 0; _track_type = 0;
+}
+
+// A packet from the MQTT feed (heard by another observer): channel text on a channel we have goes to the UI
+// marked remote; it shows it dimmed unless our radio got it too. Nothing here is transmitted.
+void MyMesh::onFeedPacket(const uint8_t* raw, size_t len, const std::string& origin) {
+  if (len < 2 || !_listener) return;
+  uint8_t hdr = raw[0], route = hdr & 3, type = (hdr >> 2) & 15;
+  if (type != PAYLOAD_TYPE_GRP_TXT) return;
+  size_t i = 1;
+  if (route == 0 || route == 3) i += 4;
+  if (i >= len) return;
+  uint8_t path_len = raw[i++];
+  const uint8_t* path = raw + i;
+  size_t path_bytes = size_t(path_len & 63) * size_t((path_len >> 6) + 1);
+  i += path_bytes;
+  if (i + 1 + 2 + 16 > len) return;
+  const uint8_t* pl = raw + i; size_t n = len - i;
+  uint8_t h[4]; mesh::Utils::sha256(h, 4, pl, int(n));   // the same packet from several observers / paths
+  uint32_t hv; memcpy(&hv, h, 4);
+  uint32_t ho = hv;   // + the observer
+  for (char ch : origin) ho = ho * 31 + uint8_t(ch);
+  for (uint32_t s : _feed_seen_o) if (s == ho) return;   // this observer, another path: once is enough
+  bool first = true;
+  for (uint32_t s : _feed_seen) if (s == hv) first = false;
+  for (int k = 0; k < MAX_GROUP_CHANNELS; k++) {
+    if (!_chan_used[k] || _channels[k].channel.hash[0] != pl[0]) continue;
+    uint8_t plain[256];
+    int m = mesh::Utils::MACThenDecrypt(_channels[k].channel.secret, plain, pl + 1, int(n - 1));
+    if (m < 6) continue;   // another channel with the same 1-byte hash
+    if (first) { _feed_seen[_feed_next] = hv; _feed_next = uint8_t((_feed_next + 1) % 32); }
+    _feed_seen_o[_feed_next_o] = ho; _feed_next_o = uint8_t((_feed_next_o + 1) % 64);
+    if ((plain[4] >> 2) != 0) return;   // TXT_TYPE_PLAIN only
+    plain[m < 255 ? m : 255] = 0;
+    uint32_t ts; memcpy(&ts, plain, 4);
+    std::string text((const char*)plain + 5);
+    ChannelDetails cd = _channels[k];
+    std::string pth((const char*)path, path_bytes > 64 ? 64 : path_bytes);
+    defer([this, cd, text, ts, first, origin, path_len, pth]() mutable {
+      mesh::Packet p; p.remote = true; p.sent_ts = ts; p.first = first;
+      snprintf(p.origin, sizeof(p.origin), "%s", origin.c_str());
+      p.path_len = path_len; memcpy(p.path, pth.data(), pth.size());
+      if (_listener) _listener->onChannelMessageRecv(&p, cd, text.c_str());
+    });
+    return;
+  }
 }
 
 // A packet the node heard (raw): one of ours coming back from a repeater?

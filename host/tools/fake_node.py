@@ -9,7 +9,7 @@ without hardware (demos, screenshots, UI work). Prints the pty path, then serves
 Serves: device query, app start, contacts, channels, queued messages, time, radio stats, battery,
 DM sends (ACKed after ~1.2 s), channel sends, adverts, reset path. Frame layouts follow
 meshcore/examples/companion_radio/MyMesh.cpp."""
-import os, pty, select, socket, struct, sys, time, tty, random
+import hashlib, os, pty, select, socket, struct, sys, time, tty, random
 
 def s(b, n): b = b.encode()[:n]; return b + bytes(n - len(b))
 NOW = int(time.time())
@@ -24,7 +24,8 @@ CONTACTS = [  # (pub, type, path_len, name, last_advert)
     (pub(0x50), 1, 0,    "Carol", NOW - 60),
 ]
 CHANNELS = {0: ("Public", bytes.fromhex("8b3387e9c5cdea6ac9e5edbaa115cd72")),
-            1: ("#okc", bytes(range(16)))}
+            1: ("#okc", bytes(range(16))),
+            2: ("#mysens", hashlib.sha256(b"#mysens").digest()[:16])}   # real hashtag channel: MQTT feed tests
 QUEUE = [  # pending messages for CMD_SYNC_NEXT_MESSAGE
     bytes([17, 28, 0, 0, 0, 3, 0]) + struct.pack("<I", NOW - 900) + b"Dave: anyone on 910.525 tonight?",
     bytes([16, 36, 0, 0]) + pub(0x10)[:6] + bytes([0xFF, 0]) + struct.pack("<I", NOW - 600) + b"Hi! Got your advert from the ridge",

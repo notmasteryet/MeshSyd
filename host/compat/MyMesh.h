@@ -167,5 +167,8 @@ private:
   uint32_t _track_tag = 0; uint8_t _track_type = 0;
   void echoStart(const uint8_t* payload, size_t len, const uint8_t* prefix2);
   void onRawRx(int8_t snr4, int8_t rssi, const uint8_t* raw, size_t len);
+  void onFeedPacket(const uint8_t* raw, size_t len, const std::string& origin);   // MQTT feed: channel text
+  // payload hashes seen (several observers send the same packet) and payload+observer hashes (each observer once)
+  uint32_t _feed_seen[32] = {}, _feed_seen_o[64] = {}; uint8_t _feed_next = 0, _feed_next_o = 0;
   uint8_t _self_pub[PUB_KEY_SIZE] = {};
 };

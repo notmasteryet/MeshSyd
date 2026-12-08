@@ -47,11 +47,12 @@ if(MESHSYD_DESKTOP AND SDL2_FOUND AND UNIX)
   add_executable(meshsyd-desktop
     app/main_sdl.cpp
     compat/HostMesh.cpp
+    mqtt/MqttFeed.cpp
     ${MESHSYD_UI}/MeshSydCore.cpp
     ${MESHSYD_UI}/UITask.cpp
     ${MESHSYD_FONTS})
   # compat/ first: host versions of Arduino.h, MeshCore.h, MyMesh.h, target.h ...
-  target_include_directories(meshsyd-desktop BEFORE PRIVATE ${MESHSYD_COMPAT} ${MESHSYD_UI} platform/posix)
+  target_include_directories(meshsyd-desktop BEFORE PRIVATE ${MESHSYD_COMPAT} ${MESHSYD_UI} platform/posix mqtt)
   target_compile_definitions(meshsyd-desktop PRIVATE MESHSYD_HOST CYD_LVGL MESHSYD_DPI MESHSYD_MAX_W=4096 PIN_LED_R=4 PIN_LED_G=17 PIN_LED_B=16)
   set_source_files_properties(${MESHSYD_UI}/MeshSydCore.cpp ${MESHSYD_UI}/UITask.cpp PROPERTIES COMPILE_OPTIONS "-Wno-unused-parameter;-Wno-missing-field-initializers;-Wno-sign-compare")
   target_compile_options(meshsyd-desktop PRIVATE -Wno-unused-parameter)

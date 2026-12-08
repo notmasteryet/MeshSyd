@@ -304,7 +304,7 @@ static void conv_set_last(CydConv& c, const CydMsg& m) {
   else snprintf(c.last, sizeof(c.last), "%s", m.text);
 }
 
-void UITask::addMsg(int conv, bool out, const char* sender, const char* text, uint32_t ts, uint32_t ack, uint8_t status) {
+void UITask::addMsg(int conv, bool out, const char* sender, const char* text, uint32_t ts, uint32_t ack, uint8_t status, bool quiet) {
   if (conv < 0) return;
   CydMsg& m = _msgs[_msg_head];
   _msg_head = (_msg_head + 1) % CYD_MAX_MSGS;
@@ -317,7 +317,7 @@ void UITask::addMsg(int conv, bool out, const char* sender, const char* text, ui
   CydConv& c = _convs[conv];
   conv_set_last(c, m);
   bool viewing = _screen_on && (_screen == CydScreen::Conversation || _screen == CydScreen::Compose) && _open_conv == conv;
-  if (!out && !viewing) {
+  if (!out && !viewing && !quiet) {
     c.unread++;
     ledFlash(c.is_channel ? LED_GREEN : LED_AMBER, 3);
     _led_remind = millis();
@@ -516,6 +516,7 @@ int UITask::msgInfo(char (*lines)[96], uint8_t* kinds, int max) const {
     if (m->route == 1 && m->hops) snprintf(lines[n++], 96, "Received %s \xC2\xB7 by flood, %u hop%s", hm, m->hops - 1, m->hops == 2 ? "" : "s");
     else if (m->route == 1) snprintf(lines[n++], 96, "Received %s \xC2\xB7 by flood", hm);
     else if (m->route == 2) snprintf(lines[n++], 96, "Received %s \xC2\xB7 by a direct route", hm);
+    else if (m->route == 3) snprintf(lines[n++], 96, "Sent %s \xC2\xB7 our radio missed it; another observer heard it (MQTT)", hm);
     else snprintf(lines[n++], 96, "Received %s", hm);
     if (m->snr4) { kinds[n] = 0; snprintf(lines[n++], 96, "SNR %.1f dB", m->snr4 / 4.0f); }
     if (m->tag == 1 && n < max) {
@@ -565,6 +566,21 @@ int UITask::msgInfo(char (*lines)[96], uint8_t* kinds, int max) const {
       else snprintf(lines[n++], 96, "%s  ACK \xC2\xB7 %u hop%s", at, h.path_len, h.path_len == 1 ? "" : "s");
     }
   }
+#ifdef MESHSYD_HOST
+  if (c.is_channel && m->attempts && n < max) {   // observers that reported it over the MQTT feed
+    kinds[n] = 0;
+    snprintf(lines[n++], 96, "Seen on MQTT by %u observer%s", m->attempts, m->attempts == 1 ? "" : "s");
+    for (int i = 0; i < 16 && n < max; i++) {
+      const FeedSeen& s = _seen[(_seen_head + i) % 16];
+      if (!m->tag || s.tag != m->tag) continue;
+      uint8_t hops = s.path_len & 63, hsz = (s.path_len >> 6) + 1;
+      char via[40] = "";
+      if (hops) { char who[32]; hop_name(s.hop, hsz > 2 ? 2 : hsz, who, sizeof(who)); snprintf(via, sizeof(via), " \xC2\xB7 last %s", who); }
+      kinds[n] = 2;
+      snprintf(lines[n++], 96, "MQTT  %s \xC2\xB7 %u hop%s%s", s.origin[0] ? s.origin : "an observer", hops, hops == 1 ? "" : "s", via);
+    }
+  }
+#endif
   if (!any && n < max) { kinds[n] = 0; snprintf(lines[n++], 96, "Repeats and attempts are kept until the device restarts."); }
   return n;
 }
@@ -662,6 +678,10 @@ void UITask::onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& cd, const c
     body = sep + 2;
   }
   if (ignoredSender(sender)) return;
+#ifdef MESHSYD_HOST
+  if (pkt && pkt->remote) { feedChannelMsg(k, sender, body, pkt); return; }
+  if (feedPromote(k, sender, body, pkt)) return;   // the feed brought it first; now our radio has it too
+#endif
   addMsg(k, false, sender, body, now_epoch(), 0, 0);
 #ifdef MESHSYD_HOST
   {
@@ -672,6 +692,97 @@ void UITask::onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& cd, const c
 #endif
   noteArrival(pkt);
   wake();
+}
+
+#ifdef MESHSYD_HOST
+// ---- MQTT feed (host) ----
+// Same message: same sender and text within 15 min (the radio copy is stamped on arrival, the feed's with
+// the sender's clock).
+static bool same_msg(const CydMsg& m, int conv, const char* sender, const char* body, uint32_t ts) {
+  if (m.conv != conv || m.out || strcmp(m.sender, sender) != 0 || strcmp(m.text, body) != 0) return false;
+  uint32_t d = m.ts > ts ? m.ts - ts : ts - m.ts;
+  return d < 900;
+}
+
+void UITask::feedOwnSeen(int conv, const char* body, const mesh::Packet* pkt) {
+#ifdef MESHSYD_HOST
+  for (int i = _msg_count - 1; i >= 0; i--) {   // newest first
+    CydMsg& m = _msgs[(_msg_head + CYD_MAX_MSGS - _msg_count + i) % CYD_MAX_MSGS];
+    if (m.conv != conv || !m.out || strcmp(m.text, body) != 0) continue;
+    uint32_t d = m.ts > pkt->sent_ts ? m.ts - pkt->sent_ts : pkt->sent_ts - m.ts;
+    if (d >= 900) continue;
+    if (m.attempts < 255) m.attempts++;
+    if (m.tag) {
+      FeedSeen& s = _seen[_seen_head];
+      _seen_head = uint8_t((_seen_head + 1) % 16);
+      memset(&s, 0, sizeof(s));
+      s.tag = m.tag; s.ms = millis(); s.path_len = pkt->path_len;
+      uint8_t n = pkt->getPathHashCount(), hsz = pkt->getPathHashSize();
+      if (n && n * hsz <= (int)sizeof(pkt->path)) memcpy(s.hop, &pkt->path[(n - 1) * hsz], hsz >= 2 ? 2 : 1);
+      snprintf(s.origin, sizeof(s.origin), "%s", pkt->origin);
+    }
+    _dirty = true;
+    historyChanged();
+    return;
+  }
+#endif
+}
+
+void UITask::feedChannelMsg(int conv, const char* sender, const char* body, const mesh::Packet* pkt) {
+  if (strcmp(sender, the_mesh.getNodeName()) == 0) { feedOwnSeen(conv, body, pkt); return; }   // ours
+  if (!pkt->first) return;   // another observer's copy of one we already handled
+  uint32_t sent_ts = pkt->sent_ts;
+  uint32_t now = now_epoch();
+  uint32_t ts = (sent_ts + 7 * 86400UL > now && sent_ts < now + 3600) ? sent_ts : now;
+  for (int i = 0; i < _msg_count; i++)
+    if (same_msg(_msgs[i], conv, sender, body, ts)) {
+      if (_msgs[i].route == 3) return;   // the feed brought it before (an earlier run)
+      _feed_n++; _feed_caught++; _dirty = true; return;   // our radio had it
+    }
+  _feed_n++;
+  addMsg(conv, false, sender, body, ts, 0, 0, true);   // quiet: no unread, no LED, no notification
+  _msgs[(_msg_head + CYD_MAX_MSGS - 1) % CYD_MAX_MSGS].route = 3;
+  historyChanged();
+}
+
+bool UITask::feedPromote(int conv, const char* sender, const char* body, const mesh::Packet* pkt) {
+  for (int i = 0; i < _msg_count; i++) {
+    CydMsg& m = _msgs[i];
+    if (m.route != 3 || !same_msg(m, conv, sender, body, now_epoch())) continue;
+    _feed_caught++;   // late, but our radio got it
+    m.route = pkt && pkt->isRouteDirect() ? 2 : 1;
+    m.hops = pkt && !pkt->isRouteDirect() ? pkt->getPathHashCount() + 1 : 0;
+    if (pkt) { float s = pkt->getSNR() * 4; m.snr4 = (int8_t)(s > 127 ? 127 : s < -128 ? -128 : s); }
+    CydConv& c = _convs[conv];
+    bool viewing = _screen_on && (_screen == CydScreen::Conversation || _screen == CydScreen::Compose) && _open_conv == conv;
+    if (!viewing) c.unread++;
+    _dirty = true;
+    historyChanged();
+    return true;
+  }
+  return false;
+}
+#endif
+
+int UITask::convMissed(int conv) const {
+  int n = 0;
+  for (int i = 0; i < _msg_count; i++) if (_msgs[i].conv == conv && !_msgs[i].out && _msgs[i].route == 3) n++;
+  return n;
+}
+
+static int g_feed_field = 0;
+int UITask::feedField() const { return g_feed_field; }
+void UITask::feedEdit(int field) { g_feed_field = field; show(CydScreen::FeedInput); }
+
+void UITask::feedSummary(char* buf, size_t n) const {
+  buf[0] = 0;
+#ifdef MESHSYD_HOST
+  if (!meshsyd_feed_on()) return;
+  char st[48]; meshsyd_feed_status(st, sizeof(st));
+  if (_feed_n) snprintf(buf, n, "MQTT %s \xC2\xB7 radio caught %u of %u (%u%%)", st, _feed_caught, _feed_n,
+                        (unsigned)(_feed_caught * 100 / _feed_n));
+  else snprintf(buf, n, "MQTT %s", st);
+#endif
 }
 
 void UITask::onEchoHeard(uint32_t ui_tag, uint8_t count) {

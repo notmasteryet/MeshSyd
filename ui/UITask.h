@@ -22,10 +22,17 @@ class BaseChatMesh;
 #define CYD_MSG_LEN 160
 #define CYD_CONSOLE_LEN 1536
 
-enum class CydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, Settings, EditName, ContactDetail, Login, Status, Console, CliInput, PathEdit, PathInput, ChannelName, ChannelKey, ChannelInfo, ContactName, ContactKey, ContactType, SharePick, Activity, MsgInfo, Neighbors, RegionName, ContactSearch, About };
+enum class CydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, Settings, EditName, ContactDetail, Login, Status, Console, CliInput, PathEdit, PathInput, ChannelName, ChannelKey, ChannelInfo, ContactName, ContactKey, ContactType, SharePick, Activity, MsgInfo, Neighbors, RegionName, ContactSearch, About, FeedInput };
 
 #ifdef MESHSYD_HOST
 void meshsyd_notify(const char* conv, const char* text);   // host: system notification (Android), else nothing
+// MQTT feed settings (host/mqtt/MqttFeed.cpp). Fields: 0 server (host[:port]), 1 user, 2 password, 3 IATA.
+void meshsyd_feed_status(char* buf, size_t n);
+void meshsyd_feed_get(int field, char* buf, size_t n);
+void meshsyd_feed_set(int field, const char* v);
+bool meshsyd_feed_on();
+int  meshsyd_feed_state();   // 0 off, 1 connecting, 2 up, 3 error (retrying)
+void meshsyd_feed_enable(bool on);
 #endif
 
 // A value sampled at a regular interval, kept so a tiny graph can use a logarithmic time axis: tier k
@@ -71,9 +78,11 @@ struct CydMsg {
   char     text[CYD_MSG_LEN];
   uint8_t  hops;         // sent DM, delivered: route length + 1 (1 = zero hop); received: hops + 1 if it
                          // came by flood; 0 = unknown / came by a direct route
-  uint8_t  route;        // sent DM: CYD_ROUTE_* + 1; received: 1 = by flood, 2 = by a direct route; 0 = unknown
+  uint8_t  route;        // sent DM: CYD_ROUTE_* + 1; received: 1 = by flood, 2 = by a direct route, 3 = only via
+                         // the MQTT feed (our radio missed it: shown dimmed); 0 = unknown
   int8_t   snr4;         // received: SNR x 4
-  uint8_t  attempts;     // sent DM: attempts made
+  uint8_t  attempts;     // sent DM: attempts made; sent channel message: observers that reported it over the
+                         // MQTT feed (host)
 };
 #define CYD_MSG_V1_SIZE offsetof(CydMsg, hops)   // history files written before 'hops' (migrated on load)
 
@@ -307,7 +316,23 @@ private:
   int  findOrAddChannelConv(int chan_idx, const char* name);
   int  findOrAddContactConv(const ContactInfo& c);
   void refreshChannels();
-  void addMsg(int conv, bool out, const char* sender, const char* text, uint32_t ts, uint32_t ack, uint8_t status);
+  void addMsg(int conv, bool out, const char* sender, const char* text, uint32_t ts, uint32_t ack, uint8_t status, bool quiet = false);
+  // MQTT feed (host): a channel message another observer heard. Added dimmed (route 3) unless we have it;
+  // a later radio copy turns it into a normal message (feedPromote).
+public:
+  int  convMissed(int conv) const;        // messages in it that only the feed brought
+  uint16_t _feed_n = 0, _feed_caught = 0; // feed channel messages for our channels since start / our radio had too
+  void feedSummary(char* buf, size_t n) const;   // "OKC · connected · radio caught 7 of 9 (78%)" or ""
+  int  feedField() const;
+  void feedEdit(int field);              // Settings > MQTT feed > a field: its input screen
+private:
+  void feedChannelMsg(int conv, const char* sender, const char* body, const mesh::Packet* pkt);
+  void feedOwnSeen(int conv, const char* body, const mesh::Packet* pkt);   // an observer heard our message
+#ifdef MESHSYD_HOST
+  struct FeedSeen { uint32_t tag, ms; uint8_t path_len, hop[2]; char origin[24]; };   // for Details (RAM)
+  FeedSeen _seen[16] = {}; uint8_t _seen_head = 0;
+#endif
+  bool feedPromote(int conv, const char* sender, const char* body, const mesh::Packet* pkt);
   int  totalUnread() const;
   void dropMsg(int slot);              // wipe one ring slot (stops its DM retry)
   void convRefreshLast(int conv);      // preview line + time from the newest message left
@@ -478,6 +503,7 @@ public:
   void buildMsgInfo();
   void buildNeighbors();
   void buildRegionName();
+  void buildFeedInput();
   void buildContactSearch();
   void buildAbout();
   int  aboutRows(const char** keys, char (*vals)[48], int max) const;
