@@ -18,7 +18,8 @@ in its register memory.
 
 ## Method (passive: both receivers only listen)
 1. Two receivers side by side hear the same packets: the CYD (LR1121) and the pocket (SX1262, whose FEI is known).
-2. Debug builds `CYD_LR1121_meshsyd_feiprobe` / `WS_C6_LCD147_meshsyd_feiprobe` (`-D MESHSYD_FEI_PROBE`):
+2. Debug builds with `-D MESHSYD_FEI_PROBE` (the probe code is the fork tag `meshsyd-fei-probe` = `4892dde9`, not
+   on `meshsyd-patches`: check that out in `meshcore/` and add an env extending `*_meshsyd` with the flag):
    - both print `FEI <hash> len rssi snr fei` for every received packet; `<hash>` = FNV-1a of the raw packet, so the
      two logs can be joined;
    - the LR1121 also reads `0x00F20000..0x00F207FF` and `0x00F30000..0x00F301FF` (`ReadRegMem32`) after each packet

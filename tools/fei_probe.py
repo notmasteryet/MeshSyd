@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""LR1121 frequency-error probe (debug builds *_feiprobe).
+"""LR1121 frequency-error probe (firmware: MeshCore fork tag meshsyd-fei-probe, built with -D MESHSYD_FEI_PROBE;
+see docs/LR11XX_FEI.md).
 
 capture: log both receivers' USB serial side by side (no TX; just listening)
   python3 tools/fei_probe.py capture --lr /dev/cu.usbserial-1410 --sx /dev/cu.usbmodem14101 --out DIR

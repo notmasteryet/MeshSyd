@@ -18,7 +18,7 @@ commits; the commit hashes in #3 refer to it.
 Keep this file current: every fork commit and every `companion/` change worth offering goes in one of the
 groups below (or "Keep local").
 
-**TODO: file the upstream pull requests** (none filed yet): RadioLib #4 first (self-contained, with the data),
+**TODO: file the upstream pull requests**: RadioLib #4 filed as issue #1968 (2026-12-08); a PR if asked. Next (self-contained, with the data),
 then MeshCore #1 (clock), #2 (+ the LR1121 part of #4), #3 (UI API, split).
 
 ## Proposed pull requests
@@ -63,12 +63,17 @@ Now MeshSyd's diff of `companion/` from `67ed7a2`; the events are `ui/MeshSydEve
   (radio, TX power, key, scope, repeat); a short doc of the API; check against current upstream `main`.
 
 ### 4. RadioLib: implement `LR11x0::getFrequencyError()` (RadioLib, not MeshCore)
+- **Filed 2026-12-08: https://github.com/jgromes/RadioLib/issues/1968** (feature request with the register,
+  proposed code for master and the validation data). RadioLib master removed the old stub in `05bd99b`
+  (2026-11-01, pushed directly, no PR; in 8.0.0); on 8.x every `getFrequencyError()` returns `int32_t` Hz, not
+  virtual. MeshCore main/dev still pin RadioLib 7.8.1 and read no FEI at all.
 - The LR11xx LoRa FEI is at `0x00F20484` (20-bit two's complement, SX126x scaling); how it was found and the
   data: `docs/LR11XX_FEI.md`. In the fork (part of `d747677d`): `CustomLR1121::getFreqErrorHz()` +
   `CustomLR1121Wrapper::readFreqError()`, completing #2 for LR11xx boards (could go to MeshCore with #2).
 - Before a PR: confirm with more senders and other BW/SF, ideally an LR1110/LR1120 too.
-- Debug only, keep local: fork `4892dde9`, the `MESHSYD_FEI_PROBE` register dump (wrapper, `probeReadRegs`, packet hash print) and
-  the `*_feiprobe` envs.
+- Debug only, not on the branch: fork tag `meshsyd-fei-probe` (`4892dde9`, on top of `d747677d`), the
+  `MESHSYD_FEI_PROBE` register dump (wrapper, `probeReadRegs`, packet hash print). Removed from
+  `meshsyd-patches` 2026-12-08 (MeshSyd `53abaed`/`2803960` point to it; the tag keeps them buildable).
 
 ## Keep local (MeshSyd-specific)
 - `companion/` (from fork `ceaa11d2`): `MESHSYD_ANY_REPEAT_FREQ` — client repeat at any frequency (upstream limits it to its
