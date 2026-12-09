@@ -1806,14 +1806,8 @@ void UITask::onTraceRecv(mesh::Packet* pkt, uint32_t tag, uint32_t auth_code, ui
   if (len < (int)sizeof(_ping_result) - 8)
     len += snprintf(_ping_result + len, sizeof(_ping_result) - len, "%s%d dB", hops ? " / " : " \xC2\xB7 SNR ", (int)pkt->getSNR());
 #ifndef MESHSYD_HOST
-  float fe = radio_driver.getLastFreqError();   // of the node that sent the last leg (the reply just arrived)
-  if (!isnan(fe) && len > 0 && len < (int)sizeof(_ping_result) - 24) {
-    char f[16]; fmt_fei((int32_t)lroundf(fe), f, sizeof(f));
-    ContactInfo* by = _ping_from_ok && hops ? the_mesh.lookupContactByPubKey(_ping_from, 6) : nullptr;
-    if (by && by->name[0]) snprintf(_ping_result + len, sizeof(_ping_result) - len, " \xC2\xB7 %s (%.10s)", f, by->name);
-    else snprintf(_ping_result + len, sizeof(_ping_result) - len, " \xC2\xB7 %s", f);
-    if (_ping_from_ok) feiAdd(_ping_from, fe);
-  }
+  // The reply's frequency error goes to its sender's stats (shown on "Last heard"), not into the ping line.
+  if (_ping_from_ok) feiAdd(_ping_from, radio_driver.getLastFreqError());   // of the node that sent the last leg
 #endif
   _dirty = true;
 }
