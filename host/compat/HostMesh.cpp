@@ -791,6 +791,12 @@ void MyMesh::onRawRx(int8_t snr4, int8_t rssi, const uint8_t* raw, size_t len) {
   if (i + pb >= len) return;
   const uint8_t* path = raw + i; i += pb;
   const uint8_t* pl = raw + i; size_t n = len - i;
+  if (type == PAYLOAD_TYPE_ADVERT || type == PAYLOAD_TYPE_TRACE) {   // Activity: heard adverts and traces
+    std::vector<uint8_t> p(path, path + pb), q(pl, pl + n);
+    defer([this, type, path_len, p, q, snr4]() {
+      if (_listener) _listener->onOverheard(type, path_len, p.data(), q.data(), q.size(), snr4);
+    });
+  }
   uint32_t now = millis();
   for (auto& e : _echo) {
     if (!e.tag || e.type != type || now - e.since > 120000) continue;

@@ -438,6 +438,11 @@ static bool unique_contact_by_hash(const uint8_t* h, uint8_t hsz, uint8_t out[6]
 
 void UITask::onRxPacket(const mesh::Packet* pkt) {
 #ifndef MESHSYD_HOST
+  uint8_t pt = pkt->getPayloadType();
+  if (pt == PAYLOAD_TYPE_ADVERT || pt == PAYLOAD_TYPE_TRACE) {
+    float s4 = pkt->getSNR() * 4;
+    onOverheard(pt, pkt->path_len, pkt->path, pkt->payload, pkt->payload_len, (int8_t)(s4 > 127 ? 127 : s4 < -128 ? -128 : s4));
+  }
   float fe = radio_driver.getLastFreqError();
   if (isnan(fe)) return;
 #ifdef MESH_DEBUG
@@ -844,6 +849,56 @@ changed:
   logEvent(EV_PATH, t);
 }
 
+// Heard on the air, not ours: adverts (name, role, hops) and traces (the route, how far it got). Copies of the
+// same advert (key + time) or trace (tag) update one row.
+void UITask::onOverheard(uint8_t type, uint8_t path_len, const uint8_t* path, const uint8_t* pl, size_t n, int8_t snr4) {
+  char t[96];
+  uint32_t tag; uint8_t kind, reached = 0;
+  char snr[16]; snprintf(snr, sizeof(snr), "SNR %d", snr4 / 4);
+  if (type == PAYLOAD_TYPE_ADVERT) {
+    if (n < PUB_KEY_SIZE + 4 + 64 + 1 || memcmp(pl, the_mesh.selfPubKey(), PUB_KEY_SIZE) == 0) return;
+    kind = EV_HEARD_ADVERT;
+    uint32_t at; memcpy(&at, pl + PUB_KEY_SIZE, 4); memcpy(&tag, pl, 4); tag ^= at;
+    const uint8_t* ad = pl + PUB_KEY_SIZE + 4 + 64; size_t an = n - (PUB_KEY_SIZE + 4 + 64);
+    uint8_t fl = ad[0]; size_t k = 1;
+    if (fl & 0x10) k += 8; if (fl & 0x20) k += 2; if (fl & 0x40) k += 2;
+    char name[33] = "";
+    ContactInfo* c = the_mesh.lookupContactByPubKey(pl, PUB_KEY_SIZE);
+    if (c && c->name[0]) snprintf(name, sizeof(name), "%s", c->name);
+    else if ((fl & 0x80) && k < an) { size_t m = an - k < 32 ? an - k : 32; memcpy(name, ad + k, m); name[m] = 0; }
+    if (!name[0]) snprintf(name, sizeof(name), "%02X%02X%02X%02X", pl[0], pl[1], pl[2], pl[3]);
+    static const char* roles[] = { "", "", "Repeater ", "Room ", "Sensor " };
+    uint8_t hops = path_len & 63;
+    char hp[16]; if (hops) snprintf(hp, sizeof(hp), "%u hop%s", hops, hops == 1 ? "" : "s"); else snprintf(hp, sizeof(hp), "zero hop");
+    snprintf(t, sizeof(t), "Advert: %s%s%s \xC2\xB7 %s \xC2\xB7 %s", (fl & 15) < 5 ? roles[fl & 15] : "", name,
+             c ? "" : " (new)", hp, snr);
+  } else if (type == PAYLOAD_TYPE_TRACE) {
+    if (n < 9) return;
+    memcpy(&tag, pl, 4);
+    if (tag == _ping_tag || tag == _trace_tag) return;   // ours: on the contact / trace screen
+    kind = EV_HEARD_TRACE;
+    uint8_t hsz = uint8_t(1 << (pl[8] & 3));
+    int total = int(n - 9) / hsz;
+    reached = path_len & 63;
+    int len = snprintf(t, sizeof(t), "Trace ");
+    for (int i = 0; i < total && len < (int)sizeof(t) - 12; i++) {
+      char h[24]; hop_name(pl + 9 + i * hsz, hsz >= 2 ? 2 : 1, h, sizeof(h));
+      len += snprintf(t + len, sizeof(t) - len, "%s%s", i ? " > " : "", h);
+    }
+    if (len < (int)sizeof(t)) snprintf(t + len, sizeof(t) - len, " \xC2\xB7 %u/%d \xC2\xB7 %s", reached, total, snr);
+  } else return;
+  for (int i = 0; i < _ev_count; i++) {   // another copy: count it; a trace that got further updates the row
+    CydEvent& e = _events[i];
+    if (e.kind != kind || e.tag != tag) continue;
+    if (e.count < 255) e.count++;
+    if (kind == EV_HEARD_TRACE && reached > e.flood) { e.flood = reached; strncpy(e.text, t, sizeof(e.text) - 1); }
+    _dirty = true;
+    return;
+  }
+  logEvent(kind, t, tag, reached);
+  _events[(_ev_head + CYD_MAX_EVENTS - 1) % CYD_MAX_EVENTS].count = 1;
+}
+
 void UITask::logEvent(uint8_t kind, const char* text, uint32_t tag, uint8_t flood) {
   CydEvent& e = _events[_ev_head];
   memset(&e, 0, sizeof(e));
@@ -860,6 +915,8 @@ void UITask::logEvent(uint8_t kind, const char* text, uint32_t tag, uint8_t floo
 void UITask::eventText(const CydEvent& e, char* buf, size_t n) const {
   if (e.kind == EV_ADVERT && e.count)
     snprintf(buf, n, "%s \xC2\xB7 heard %u repeat%s", e.text, e.count, e.count == 1 ? "" : "s");
+  else if ((e.kind == EV_HEARD_ADVERT || e.kind == EV_HEARD_TRACE) && e.count > 1)
+    snprintf(buf, n, "%s \xC2\xB7 %u copies", e.text, e.count);
   else snprintf(buf, n, "%s", e.text);
 }
 

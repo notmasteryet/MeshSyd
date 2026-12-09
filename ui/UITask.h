@@ -121,16 +121,20 @@ struct CydNeighbor { uint8_t pub[6]; uint32_t ago; int8_t snr4; };
 #define CYD_FEI_SLOTS 24
 struct CydFei { uint8_t pub[6]; int32_t last; int32_t sum; uint16_t n; uint32_t at; };
 
-// Activity log (RAM only): what the mesh told us back. Newest first in the UI.
+// Activity log (RAM only): what the mesh told us back, and interesting packets overheard. Newest first in the UI.
+#ifdef MESHSYD_HOST
+#define CYD_MAX_EVENTS 40
+#else
 #define CYD_MAX_EVENTS 20
-enum : uint8_t { EV_ADVERT, EV_PATH, EV_CONTACT };
+#endif
+enum : uint8_t { EV_ADVERT, EV_PATH, EV_CONTACT, EV_HEARD_ADVERT, EV_HEARD_TRACE };
 struct CydEvent {
   uint32_t ts;           // epoch (0 if the clock wasn't set)
-  uint32_t tag;          // adverts: echo-tracking tag
+  uint32_t tag;          // adverts: echo-tracking tag; heard: advert key/time hash, trace tag
   uint8_t  kind;         // EV_*
-  uint8_t  count;        // adverts: repeats heard
-  uint8_t  flood;        // adverts: 1 flood, 0 zero hop
-  char     text[49];
+  uint8_t  count;        // adverts: repeats heard; heard: copies heard
+  uint8_t  flood;        // adverts: 1 flood, 0 zero hop; heard trace: most hops reached
+  char     text[64];
 };
 
 // Device-side DM auto-retry (RAM only; not part of the saved history).
@@ -511,6 +515,12 @@ public:
   const char* regionName() const;        // default flood scope, "" = none
   void setRegion(const char* name);
   void onRxPacket(const mesh::Packet* pkt) override;
+  // An advert or a trace the radio heard (not ours): Activity. path_len as in the packet header (trace: SNR count).
+  void onOverheard(uint8_t type, uint8_t path_len, const uint8_t* path, const uint8_t* pl, size_t n, int8_t snr4)
+#ifdef MESHSYD_HOST
+    override
+#endif
+    ;
   void feiAdd(const uint8_t who[6], float hz);   // per-node frequency error stats
   bool offline() const;   // host: browsing a node's saved data without a link (read-only)
   bool noLink();          // offline: toast and true (callers return)

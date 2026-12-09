@@ -33,6 +33,23 @@ QUEUE = [  # pending messages for CMD_SYNC_NEXT_MESSAGE
     bytes([16, 40, 0, 0]) + pub(0x50)[:6] + bytes([0xFF, 0]) + struct.pack("<I", NOW - 30) + b"Lunch at noon?",
 ]
 
+def overheard():
+    """PUSH_LOG_RX_DATA frames: [0x88, snr*4, rssi] + raw packet (header, path_len, path, payload)."""
+    def rx(snr, rssi, hdr, path, payload, plen=None):
+        return bytes([0x88, snr * 4 & 0xFF, rssi & 0xFF, hdr, len(path) if plen is None else plen]) + path + payload
+    def advert(key, ts, flags, name):
+        return key + struct.pack("<I", ts) + bytes(64) + bytes([flags]) + name
+    t = int(time.time())
+    adv_new = advert(pub(0x60), t - 5, 0x82, b"Hilltop RPT")     # unknown repeater, named
+    adv_bob = advert(pub(0x20), t - 3, 0x81, b"Bob")              # a contact
+    flood_adv, direct_trace = (1 | 4 << 2), (2 | 9 << 2)
+    tr = struct.pack("<II", 0x5150AA01, 0) + bytes([0]) + bytes([0x30, 0x61, 0x62])   # via Ridge, then 61, 62
+    return [(1.0, rx(6, -90, flood_adv, bytes([0x30, 0x44]), adv_new)),
+            (1.3, rx(3, -101, flood_adv, bytes([0x30, 0x44, 0x45]), adv_new)),   # a second copy
+            (1.6, rx(9, -80, flood_adv, b"", adv_bob)),
+            (2.0, rx(5, -95, direct_trace, bytes([24]), tr)),                  # 1 of 3
+            (2.4, rx(2, -104, direct_trace, bytes([24, 12]), tr))]             # 2 of 3
+
 PATHS = {}   # pub -> out_path bytes, for contacts whose path was learned or reset at run time
 
 def contact_frame(code, c):
@@ -70,6 +87,8 @@ def handle(cmd, out, later):
     elif c == 1:  # APP_START
         out(bytes([5, 1, RADIO["tx"] & 255, 22]) + SELF["key"][32:] + struct.pack("<ii", 35_470_000, -97_520_000) + bytes(4)
             + struct.pack("<II", RADIO["freq"], RADIO["bw"]) + bytes([RADIO["sf"], RADIO["cr"]]) + b"Desk Pocket")
+        if os.environ.get("FAKE_OVERHEAR"):   # raw rx log (0x88): adverts and traces heard on the air
+            for dt, p in overheard(): later(dt, p)
     elif c == 4:  # GET_CONTACTS
         out(bytes([2]) + struct.pack("<I", len(CONTACTS)))
         for k in CONTACTS: out(contact_frame(3, k))

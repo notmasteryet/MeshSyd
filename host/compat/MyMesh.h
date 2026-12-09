@@ -71,6 +71,8 @@ public:
     virtual void onTraceObserved(uint32_t tag, uint8_t flags, const uint8_t* hashes, uint8_t hashes_len,
                                  const int8_t* snrs, uint8_t reached, const char* origin) {}   // not on the host (no raw packets)
     virtual void onRxPacket(const mesh::Packet* pkt) {}   // no raw packets on the host
+    // An advert or trace the node's radio heard (from its raw rx log); path_len as in the packet header.
+    virtual void onOverheard(uint8_t type, uint8_t path_len, const uint8_t* path, const uint8_t* pl, size_t n, int8_t snr4) {}
     virtual bool onUnhandledResponse(const ContactInfo& from, uint32_t tag, const uint8_t* data, uint8_t len) { return false; }
     virtual ~Listener() {}
   };

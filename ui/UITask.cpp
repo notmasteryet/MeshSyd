@@ -1504,7 +1504,7 @@ void UITask::buildActivity() {
   lv_obj_set_scroll_dir(body, LV_DIR_VER);
   style_scrollbar(body);
   if (!_ev_count) {
-    lv_obj_t* l = label(body, "Nothing yet. Adverts you send, paths learned and new contacts show up here.", &F12, C_TXT2);
+    lv_obj_t* l = label(body, "Nothing yet. Adverts you send, paths learned, new contacts, and adverts and traces heard show up here.", &F12, C_TXT2);
     lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(l, lv_pct(100));
     lv_obj_set_style_pad_top(l, DPS(20), 0);
@@ -1518,8 +1518,8 @@ void UITask::buildActivity() {
     lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, 0);
     lv_obj_set_style_border_width(r, DPS(1), 0);
     lv_obj_set_style_border_color(r, lv_color_hex(C_DIVIDER), 0);
-    const char* ic = e.kind == EV_ADVERT ? I_TOWER : e.kind == EV_PATH ? I_SIGNAL : I_USER;
-    uint32_t icc = e.kind == EV_ADVERT ? C_ACCENT : e.kind == EV_PATH ? C_GREEN : C_AMBER;
+    const char* ic = e.kind == EV_ADVERT || e.kind == EV_HEARD_ADVERT ? I_TOWER : e.kind == EV_PATH || e.kind == EV_HEARD_TRACE ? I_SIGNAL : I_USER;
+    uint32_t icc = e.kind == EV_HEARD_ADVERT || e.kind == EV_HEARD_TRACE ? C_TXT3 : e.kind == EV_ADVERT ? C_ACCENT : e.kind == EV_PATH ? C_GREEN : C_AMBER;
     label(r, ic, &icons_14, icc);
     char t[96]; eventText(e, t, sizeof(t));
     lv_obj_t* tl = label(r, t, &F12, C_TXT);
