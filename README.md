@@ -175,12 +175,19 @@ SPIFFS. Saved passwords are stored in plain text.
 ## Development notes
 
 - Layout: `ui/` = shared core (`MeshSydCore.cpp`, `meshsyd_ui.h`, `lv_conf.h`, fonts), CYD touch view
-  (`UITask.cpp`), pocket encoder view (`pocket/UIPocket.cpp`); `variants/` = boards; `tools/mkfont.py` = fonts.
-- MeshCore is the submodule `meshcore/`, branch `meshsyd-core` of the fork: upstream MeshCore plus one commit
-  with the on-device UI hooks (`ui*` helpers and listener callbacks in `examples/companion_radio/MyMesh.{h,cpp}`).
-  PlatformIO compiles it straight from the submodule (`src_dir = meshcore/src`), so it builds exactly like an
-  in-tree MeshCore variant. Bumping MeshCore: rebase that commit on the new release tag, update the submodule,
-  and re-check `[arduino_base]`/`[esp32_base]` in `platformio.ini` against MeshCore's own.
+  (`UITask.cpp`), pocket encoder view (`pocket/UIPocket.cpp`); `companion/` = the companion firmware;
+  `variants/` = boards; `tools/mkfont.py` = fonts.
+- `companion/` is MeshSyd's copy of upstream MeshCore's `examples/companion_radio`, with the on-device UI hooks
+  (`ui*` helpers; extra UI events in `ui/MeshSydEvents.h`). Its first commit (`67ed7a2`) is upstream's code
+  unchanged, so `git diff 67ed7a2 -- companion` shows MeshSyd's changes. `companion/UPSTREAM_BASE` is the
+  upstream commit it follows; `python3 tools/sync_companion.py [ref]` merges upstream's later changes into it
+  (`--check` first; conflicts are left as markers to resolve, like a rebase).
+- MeshCore is the submodule `meshcore/`, branch `meshsyd-patches` of the fork: upstream plus a few library
+  patches (clock never rewinds; radio frequency error, incl. the LR1121's). PlatformIO compiles it straight from
+  the submodule (`src_dir = meshcore/src`), so it builds like an in-tree MeshCore variant. Bumping MeshCore:
+  rebase the patches on the new release, update the submodule, run `tools/sync_companion.py`, and re-check
+  `[arduino_base]`/`[esp32_base]` in `platformio.ini` against MeshCore's own. Changes worth offering upstream
+  are tracked in `docs/UPSTREAM.md`.
 - USB: the `*_meshsyd_usb` envs also serve the companion protocol over USB serial (BLE stays on), for a
   computer or Android app. They can't use `MESH_DEBUG` (logs share the port). On the CYD (CH340), open the
   port with DTR/RTS deasserted or the board resets on connect.
@@ -190,7 +197,7 @@ SPIFFS. Saved passwords are stored in plain text.
 
 ## Fonts
 
-The `fonts/*.c` files are generated with `tools/cyd_ui/mkfont.py` (Python + Pillow + fontTools, a
+The `fonts/*.c` files are generated with `tools/mkfont.py` (Python + Pillow + fontTools, a
 stand-in for lv_font_conv):
 
 ```bash
@@ -243,8 +250,11 @@ host/build/meshsyd-desktop /dev/ttys004 --headless --script "wait 3000; shot hom
   `~/.meshsyd` or `$MESHSYD_HOME`, `MeshCore.h` types, `target.h`) and `MyMesh` as a bridge to the
   companion client: contacts/channels cached and kept fresh from pushes, sends wait for the node's
   answer, incoming events are delivered from the main loop.
-- Not on the host yet: echo counting ("heard by N repeaters", needs raw packet logs), recently-heard list,
-  Bluetooth settings (shown as off). The pocket (button) view is board-specific and not built here.
+- MQTT feed (Settings › MQTT feed): subscribes to an observer broker (`meshcore/<IATA>/+/packets`, plain MQTT
+  3.1.1) and shows channel messages our radio missed (dimmed, "via MQTT"), which observers saw our messages,
+  and how far a ping or trace got. Config in `<home>/mqtt.conf` (mode 0600).
+- Not on the host yet: recently-heard list, Bluetooth settings (shown as off). The pocket (button) view is
+  board-specific and not built here.
 - `MESHSYD_TRACE_TOUCH=1` prints which LVGL object each press lands on.
 - Next: e-ink view; Pi (fbdev/DRM) is low priority.
 

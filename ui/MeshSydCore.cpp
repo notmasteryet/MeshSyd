@@ -126,15 +126,16 @@ void UITask::loadHistory() {
   if (!f) return;
   HistHdr h;
   bool ok = f.read((uint8_t*)&h, sizeof(h)) == sizeof(h) && h.magic == HIST_MAGIC &&
-            (h.msg_size == sizeof(CydMsg) || h.msg_size == CYD_MSG_V1_SIZE) && h.conv_size == sizeof(CydConv) &&
+            (h.msg_size == sizeof(CydMsg) || h.msg_size == CYD_MSG_V2_SIZE || h.msg_size == CYD_MSG_V1_SIZE) &&
+            h.conv_size == sizeof(CydConv) &&
             h.max_msgs == CYD_MAX_MSGS && h.max_convs == CYD_MAX_CONVS &&
             f.read((uint8_t*)_convs, sizeof(_convs)) == sizeof(_convs);
   if (ok) {
     memset(_msgs, 0, sizeof(CydMsg) * CYD_MAX_MSGS);
     if (h.msg_size == sizeof(CydMsg))
       ok = f.read((uint8_t*)_msgs, sizeof(CydMsg) * CYD_MAX_MSGS) == sizeof(CydMsg) * CYD_MAX_MSGS;
-    else   // older file: records without 'hops'
-      for (int i = 0; i < CYD_MAX_MSGS && ok; i++) ok = f.read((uint8_t*)&_msgs[i], CYD_MSG_V1_SIZE) == CYD_MSG_V1_SIZE;
+    else   // older file: shorter records (without 'hops' / 'sts'), the rest stays 0
+      for (int i = 0; i < CYD_MAX_MSGS && ok; i++) ok = f.read((uint8_t*)&_msgs[i], h.msg_size) == h.msg_size;
   }
   f.close();
   if (!ok) { memset(_convs, 0, sizeof(_convs)); memset(_msgs, 0, sizeof(CydMsg) * CYD_MAX_MSGS); return; }
@@ -523,7 +524,7 @@ int UITask::msgInfo(char (*lines)[96], uint8_t* kinds, int max) const {
     if (m->route == 1 && m->hops) snprintf(lines[n++], 96, "Received %s \xC2\xB7 by flood, %u hop%s", hm, m->hops - 1, m->hops == 2 ? "" : "s");
     else if (m->route == 1) snprintf(lines[n++], 96, "Received %s \xC2\xB7 by flood", hm);
     else if (m->route == 2) snprintf(lines[n++], 96, "Received %s \xC2\xB7 by a direct route", hm);
-    else if (m->route == 3) snprintf(lines[n++], 96, "Sent %s \xC2\xB7 our radio missed it; another observer heard it (MQTT)", hm);
+    else if (m->route == 3) snprintf(lines[n++], 96, "Received %s via MQTT \xC2\xB7 our radio missed it", hm);
     else snprintf(lines[n++], 96, "Received %s", hm);
     if (m->snr4) { kinds[n] = 0; snprintf(lines[n++], 96, "SNR %.1f dB", m->snr4 / 4.0f); }
     if (m->tag == 1 && n < max) {
@@ -682,6 +683,7 @@ void UITask::onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& cd, const c
 #endif
   addMsg(k, false, sender, body, now_epoch(), 0, 0);
 #ifdef MESHSYD_HOST
+  if (pkt) _msgs[(_msg_head + CYD_MAX_MSGS - 1) % CYD_MAX_MSGS].sts = pkt->sent_ts;
   {
     char title[64]; snprintf(title, sizeof(title), "%s", cd.name);
     char line[CYD_MSG_LEN + 32]; snprintf(line, sizeof(line), "%s%s%s", sender, sender[0] ? ": " : "", body);
@@ -694,12 +696,14 @@ void UITask::onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& cd, const c
 
 #ifdef MESHSYD_HOST
 // ---- MQTT feed (host) ----
-// Same message: same sender and text within 15 min. Both copies are stamped on arrival with our clock (the
-// feed is live); the sender's own clock may be far off.
-static bool same_msg(const CydMsg& m, int conv, const char* sender, const char* body, uint32_t ts) {
+// Same message: same sender and text, and the same sender timestamp (radio and MQTT copies of one packet
+// carry the same one, however wrong the sender's clock is); the same words said again get a new one. Without
+// it (older history): arrival within 2 min (both copies are stamped on arrival; the feed is live).
+static bool same_msg(const CydMsg& m, int conv, const char* sender, const char* body, uint32_t ts, uint32_t sts) {
   if (m.conv != conv || m.out || strcmp(m.sender, sender) != 0 || strcmp(m.text, body) != 0) return false;
+  if (m.sts && sts) return m.sts == sts;
   uint32_t d = m.ts > ts ? m.ts - ts : ts - m.ts;
-  return d < 900;
+  return d < 120;
 }
 
 // MQTT sightings are keyed by the message itself (received messages have no tag), kept in RAM for Details.
@@ -739,10 +743,9 @@ void UITask::feedOwnSeen(int conv, const char* body, const mesh::Packet* pkt) {
   for (int i = _msg_count - 1; i >= 0; i--) {   // newest first
     CydMsg& m = _msgs[(_msg_head + CYD_MAX_MSGS - _msg_count + i) % CYD_MAX_MSGS];
     if (m.conv != conv || !m.out || strcmp(m.text, body) != 0) continue;
-    uint32_t now = now_epoch();
-    uint32_t d = m.ts > pkt->sent_ts ? m.ts - pkt->sent_ts : pkt->sent_ts - m.ts;
-    uint32_t da = m.ts > now ? m.ts - now : now - m.ts;   // or by when the feed brought it (live)
-    if (d >= 900 && da >= 900) continue;
+    // the timestamp we sent it with (sts); older history: arrival within 2 min (the feed is live)
+    if (m.sts) { if (m.sts != pkt->sent_ts) continue; }
+    else { uint32_t now = now_epoch(), da = m.ts > now ? m.ts - now : now - m.ts; if (da >= 120) continue; }
     noteSeen(m, pkt);
     return;
   }
@@ -755,7 +758,7 @@ void UITask::feedChannelMsg(int conv, const char* sender, const char* body, cons
   uint32_t ts = now_epoch();   // arrival, like a radio copy (not the sender's clock: it may be wrong)
   for (int j = 0; j < _msg_count; j++) {   // newest first: the same words may have been said before
     CydMsg& m = _msgs[(_msg_head + CYD_MAX_MSGS - 1 - j) % CYD_MAX_MSGS];
-    if (!same_msg(m, conv, sender, body, ts)) continue;
+    if (!same_msg(m, conv, sender, body, ts, pkt->sent_ts)) continue;
     if (pkt->first && m.route != 3) { _feed_n++; _feed_caught++; }   // our radio had it
     noteSeen(m, pkt);
     return;
@@ -765,13 +768,14 @@ void UITask::feedChannelMsg(int conv, const char* sender, const char* body, cons
   addMsg(conv, false, sender, body, ts, 0, 0, true);   // quiet: no unread, no LED, no notification
   CydMsg& m = _msgs[(_msg_head + CYD_MAX_MSGS - 1) % CYD_MAX_MSGS];
   m.route = 3;
+  m.sts = pkt->sent_ts;
   noteSeen(m, pkt);
 }
 
 bool UITask::feedPromote(int conv, const char* sender, const char* body, const mesh::Packet* pkt) {
   for (int i = 0; i < _msg_count; i++) {
     CydMsg& m = _msgs[i];
-    if (m.route != 3 || !same_msg(m, conv, sender, body, now_epoch())) continue;
+    if (m.route != 3 || !same_msg(m, conv, sender, body, now_epoch(), pkt ? pkt->sent_ts : 0)) continue;
     _feed_caught++;   // late, but our radio got it
     m.route = pkt && pkt->isRouteDirect() ? 2 : 1;
     m.hops = pkt && !pkt->isRouteDirect() ? pkt->getPathHashCount() + 1 : 0;
@@ -1015,6 +1019,11 @@ void UITask::contactDelete() {
   show(CydScreen::Contacts);
 }
 
+// Trace hash sizes are 1, 2, 4 or 8 bytes (flags & 3 = log2). A 3-byte route sends the first 2 bytes of each
+// hash: still a prefix of that node's key.
+static uint8_t trace_hsz(uint8_t hsz) { return hsz >= 8 ? 8 : hsz >= 4 ? 4 : hsz >= 2 ? 2 : 1; }
+static uint8_t trace_flags(uint8_t thsz) { return thsz == 1 ? 0 : thsz == 2 ? 1 : thsz == 4 ? 2 : 3; }
+
 // ---- route editor ----
 void UITask::traceOpen() {
   if (!_pe_trace) { _pe_n = 0; _pe_hsz = 1; _trace_result[0] = 0; }   // reopening keeps the last route
@@ -1025,10 +1034,12 @@ void UITask::traceOpen() {
 // Out along the hops, turn around at the last one, back the same way: a b c b a.
 void UITask::traceSend() {
   if (!_pe_n) { toast("Add at least one repeater"); return; }
+  uint8_t th = trace_hsz(_pe_hsz);
+  if ((2 * _pe_n - 1) * th > MAX_PATH_SIZE) { toast("Route too long to trace"); return; }
   uint8_t path[MAX_PATH_SIZE]; int n = 0;
-  for (int i = 0; i < _pe_n; i++) { memcpy(&path[n], _pe_path[i], _pe_hsz); n += _pe_hsz; }
-  for (int i = _pe_n - 2; i >= 0; i--) { memcpy(&path[n], _pe_path[i], _pe_hsz); n += _pe_hsz; }
-  uint8_t flags = _pe_hsz == 1 ? 0 : _pe_hsz == 2 ? 1 : _pe_hsz == 4 ? 2 : 3;
+  for (int i = 0; i < _pe_n; i++) { memcpy(&path[n], _pe_path[i], th); n += th; }
+  for (int i = _pe_n - 2; i >= 0; i--) { memcpy(&path[n], _pe_path[i], th); n += th; }
+  uint8_t flags = trace_flags(th);
   uint32_t timeout = 0;
   _trace_tag = esp_random() | 1;
   obsStart(_trace_tag, false);
@@ -1701,16 +1712,24 @@ void UITask::contactPing() {
   bool fwd = ci->type == ADV_TYPE_REPEATER || ci->type == ADV_TYPE_ROOM;
   uint8_t hops = ci->out_path_len == OUT_PATH_UNKNOWN ? 0 : (ci->out_path_len & 63);
   uint8_t hsz = ci->out_path_len == OUT_PATH_UNKNOWN ? 1 : (ci->out_path_len >> 6) + 1;
-  uint8_t path[MAX_PATH_SIZE];
-  int n = 0;
-  for (int i = 0; i < hops; i++) { memcpy(&path[n], &ci->out_path[i * hsz], hsz); n += hsz; }
-  if (fwd) { memcpy(&path[n], ci->id.pub_key, hsz); n += hsz; }
-  else if (hops == 0) {
+  if (!fwd && hops == 0) {
     snprintf(_ping_result, sizeof(_ping_result), "Ping needs a repeater on the route");
     show(CydScreen::ContactDetail); return;
-  }   // person: the last repeater (already in path) is the turn-around point
-  for (int i = (fwd ? hops : hops - 1) - 1; i >= 0; i--) { memcpy(&path[n], &ci->out_path[i * hsz], hsz); n += hsz; }
-  uint8_t flags = hsz == 1 ? 0 : hsz == 2 ? 1 : hsz == 4 ? 2 : 3;
+  }
+  // out along the route (+ the node itself if it forwards), back the same way; a person: the last repeater
+  // (already in the route) is the turn-around point
+  uint8_t th = trace_hsz(hsz);
+  int entries = fwd ? 2 * hops + 1 : 2 * hops - 1;
+  if (entries * th > MAX_PATH_SIZE) {
+    snprintf(_ping_result, sizeof(_ping_result), "Route too long to ping");
+    show(CydScreen::ContactDetail); return;
+  }
+  uint8_t path[MAX_PATH_SIZE];
+  int n = 0;
+  for (int i = 0; i < hops; i++) { memcpy(&path[n], &ci->out_path[i * hsz], th); n += th; }
+  if (fwd) { memcpy(&path[n], ci->id.pub_key, th); n += th; }
+  for (int i = (fwd ? hops : hops - 1) - 1; i >= 0; i--) { memcpy(&path[n], &ci->out_path[i * hsz], th); n += th; }
+  uint8_t flags = trace_flags(th);
   uint32_t timeout = 0;
   // The reply's last leg comes from the first hop of the route (or the node itself when it's direct):
   // its frequency error is that node's crystal offset.
@@ -1721,6 +1740,7 @@ void UITask::contactPing() {
   _ping_tag = esp_random() | 1;
   obsStart(_ping_tag, true);
   if (!the_mesh.uiSendTrace(path, n, flags, _ping_tag, timeout)) {
+    _ping_tag = 0;   // (else the timeout check replaces this with "No reply")
     snprintf(_ping_result, sizeof(_ping_result), "Ping failed to send");
   } else {
     _ping_sent = millis();
@@ -1737,6 +1757,8 @@ void UITask::contactPing() {
 void UITask::onTraceObserved(uint32_t tag, uint8_t flags, const uint8_t* hashes, uint8_t hashes_len,
                              const int8_t* snrs, uint8_t reached, const char* origin) {
   if (!_obs_tag || tag != _obs_tag) return;
+  uint8_t hsz = 1 << (flags & 3);
+  if (hashes_len > sizeof(_obs_hashes) || (size_t)reached * hsz > hashes_len) return;   // malformed (feed data)
   if (_obs_reached != 0xFF && reached <= _obs_reached) return;
   _obs_reached = reached; _obs_flags = flags;
   _obs_hlen = hashes_len > sizeof(_obs_hashes) ? sizeof(_obs_hashes) : hashes_len;
@@ -1748,6 +1770,7 @@ int UITask::obsSuffix(char* buf, size_t n) const {
   buf[0] = 0;
   if (!_obs_tag || _obs_reached == 0xFF) return 0;
   uint8_t hsz = 1 << (_obs_flags & 3), total = _obs_hlen / hsz;
+  if (_obs_reached > total) return 0;   // (onTraceObserved drops these)
   if (_obs_reached == 0) return snprintf(buf, n, " \xC2\xB7 MQTT: seen leaving, no hop yet");
   int len = snprintf(buf, n, " \xC2\xB7 MQTT: reached");
   int k = _obs_reached, from = k > 3 ? k - 3 : 0;   // the last three hops reached
@@ -1880,6 +1903,9 @@ void UITask::sendCompose(const char* text, uint8_t route) {
     Serial.printf("MeshSyd: channel send '%s' idx %d ts %lu -> %s\n", cd.name, c.chan_idx, (unsigned long)ts, ok ? "queued" : "FAILED");
 #endif
     addMsg(_open_conv, true, nullptr, text, now_epoch(), 0, ok ? 2 : 3);
+#ifdef MESHSYD_HOST
+    _msgs[(_msg_head + CYD_MAX_MSGS - 1) % CYD_MAX_MSGS].sts = ts;   // the timestamp in the packet (MQTT matches it)
+#endif
     if (ok) heardAdd(tag, HE_SENT, OUT_PATH_UNKNOWN);
   } else {
     ContactInfo* ci = the_mesh.lookupContactByPubKey(c.pub_prefix, 6);

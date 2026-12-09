@@ -11,7 +11,8 @@ static lv_obj_t* g_ta = nullptr;       // compose / edit textarea
 static lv_obj_t* g_count = nullptr;    // compose char counter
 static lv_obj_t* g_modal = nullptr;
 static void (*g_disconnect_cb)() = nullptr;   // host app: Home > Disconnect
-static void close_modal() { if (g_modal) { lv_obj_del(g_modal); g_modal = nullptr; } }
+static char g_key_hex[132];   // Node: the private key while its modal shows (wiped when any modal closes / the screen changes)
+static void close_modal() { memset(g_key_hex, 0, sizeof(g_key_hex)); if (g_modal) { lv_obj_del(g_modal); g_modal = nullptr; } }
 
 // ---- responsive layout: the screen is whatever size the display is (CYD 240x320; desktop/Android any
 // size and orientation, see UITask::resize). Layout is relative; these give the few derived sizes.
@@ -150,6 +151,7 @@ static void touch_cb(lv_indev_drv_t* drv, lv_indev_data_t* data) {
 }
 
 static lv_obj_t* screen_root() {
+  memset(g_key_hex, 0, sizeof(g_key_hex));
   lv_obj_t* scr = lv_scr_act();
   lv_obj_clean(scr);
   lv_obj_set_style_bg_color(scr, lv_color_hex(C_BG), 0);
@@ -983,7 +985,9 @@ static void submit_text() {
   int mode = (int)(intptr_t)lv_obj_get_user_data(lv_scr_act());
   int n = strlen(buf);
   while (n && buf[n - 1] == ' ') buf[--n] = 0;
-  if (!n && mode != 3 && mode != 5 && mode != 7 && mode != 10 && mode != 11) return;   // empty key = generate one   // empty password (guest) / empty route (direct) are allowed
+  // empty allowed: password (guest), route (direct), channel key (generate one), region (none), search (all),
+  // MQTT field (clears a user / password; the feed checks the others)
+  if (!n && mode != 3 && mode != 5 && mode != 7 && mode != 10 && mode != 11 && mode != 12) return;
   g_ta = nullptr; g_count = nullptr;
   switch (mode) {
     case 1: { uint8_t r = g_route; g_route = CYD_ROUTE_AUTO; g_ui->sendCompose(buf, r); break; }
@@ -1009,7 +1013,7 @@ static void submit_text() {
       }
       g_ui->_rf_tx = (int8_t)p; g_ui->show(CydScreen::RadioSettings); break;
     }
-    case 15: g_ui->nodeKeyImport(buf); g_ui->show(CydScreen::NodeInfo); break;
+    case 15: g_ui->nodeKeyImport(buf); memset(buf, 0, sizeof(buf)); g_ui->show(CydScreen::NodeInfo); break;   // (a private key)
 #ifdef MESHSYD_HOST
     case 12: meshsyd_feed_set(g_ui->feedField(), buf); g_ui->show(CydScreen::FeedSettings); break;
 #endif
@@ -2953,9 +2957,8 @@ void UITask::buildRadioSettings() {
 }
 
 // The private key, after the warning: hex, and on the desktop / Android a Copy button.
-static char g_key_hex[132];
 static void key_modal() {
-  close_modal();
+  if (g_modal) { lv_obj_del(g_modal); g_modal = nullptr; }   // (not close_modal(): that wipes the key)
   g_modal = box(lv_layer_top(), lv_pct(100), lv_pct(100), 0x000000, 0);
   lv_obj_set_style_bg_opa(g_modal, LV_OPA_70, 0);
   lv_obj_add_flag(g_modal, LV_OBJ_FLAG_CLICKABLE);

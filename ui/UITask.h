@@ -84,8 +84,17 @@ struct CydMsg {
   int8_t   snr4;         // received: SNR x 4
   uint8_t  attempts;     // sent DM: attempts made; channel message (sent or received): observers that reported
                          // it over the MQTT feed (host)
+#ifdef MESHSYD_HOST
+  uint32_t sts;          // received channel message: the sender's timestamp (radio and MQTT copies of one packet
+                         // carry the same one); 0 = unknown (older history)
+#endif
 };
 #define CYD_MSG_V1_SIZE offsetof(CydMsg, hops)   // history files written before 'hops' (migrated on load)
+#ifdef MESHSYD_HOST
+#define CYD_MSG_V2_SIZE offsetof(CydMsg, sts)    // host history written before 'sts'
+#else
+#define CYD_MSG_V2_SIZE sizeof(CydMsg)
+#endif
 
 // Per-message history (RAM only, since boot): each send attempt, each repeat heard, the ACK.
 // One ring for all messages, keyed by CydMsg.tag. Shown by the message's Details.

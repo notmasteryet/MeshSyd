@@ -37,7 +37,7 @@ private:
   void restart();
   void run(FeedConfig c, uint32_t gen);
   bool session(const FeedConfig& c, uint32_t gen);
-  void setStatus(const std::string& s);
+  void setStatus(const std::string& s, uint32_t gen);   // ignored from a stale (detached) thread
 
   std::mutex _m;
   FeedConfig _cfg;

@@ -2816,12 +2816,23 @@ bool MyMesh::uiSetTxPower(int8_t dbm) {
   return true;
 }
 
+// Same build flags as the app commands: firmware built without them doesn't give the key out (or take one)
+// on its own screen either. -1 = disabled.
 int MyMesh::uiExportKey(uint8_t out[64]) {
+#if ENABLE_PRIVATE_KEY_EXPORT
   self_id.writeTo(out, 64);
   return 1;
+#else
+  (void)out;
+  return -1;
+#endif
 }
 
 int MyMesh::uiImportKey(const uint8_t key[64]) {
+#if !ENABLE_PRIVATE_KEY_IMPORT
+  (void)key;
+  return -1;
+#endif
   if (!mesh::LocalIdentity::validatePrivateKey(key)) return 0;
   mesh::LocalIdentity identity;
   identity.readFrom(key, 64);

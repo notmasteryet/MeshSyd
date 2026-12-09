@@ -57,8 +57,8 @@ Now MeshSyd's diff of `companion/` from `67ed7a2`; the events are `ui/MeshSydEve
 - `a857ec45`: `uiSetRadio()` / `uiSetTxPower()` / `uiMaxTxPower()` (as CMD_SET_RADIO_PARAMS /
   CMD_SET_RADIO_TX_POWER, repeat unchanged), `uiExportKey()` / `uiImportKey()` (as CMD_EXPORT/IMPORT_PRIVATE_KEY,
   reloads contacts), `selfPubKey()`.
-- Open for upstream: the on-device key export/import ignores `ENABLE_PRIVATE_KEY_EXPORT/IMPORT` (the person at
-  the device's own screen holds it); upstream may want the same flags, or a separate one, to apply.
+- The on-device key export/import obeys `ENABLE_PRIVATE_KEY_EXPORT/IMPORT` like the app commands (since the
+  2026-12-09 review fixes; before, it ignored them).
 - To do before a PR: probably split into (a) listener events, (b) ui*() command mirrors, (c) settings
   (radio, TX power, key, scope, repeat); a short doc of the API; check against current upstream `main`.
 

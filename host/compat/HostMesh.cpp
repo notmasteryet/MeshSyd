@@ -261,20 +261,26 @@ void MyMesh::pump(int timeout_ms) {
   if (!_c.poll(timeout_ms)) _connected = false;
 }
 
+// Waiting for a reply: the callbacks get shared state, never references to locals. The Client's own timeout
+// starts only when the command leaves its queue (behind polls), so a reply may come after we stopped waiting.
+namespace { template <class T> struct Wait { bool done = false; int err = -1; T val{}; }; }
+
 bool MyMesh::waitOk(std::function<void(Client::DoneCb)> send) {
-  bool done = false; int err = -1;
-  send([&](int e) { err = e; done = true; });
+  auto w = std::make_shared<Wait<int>>();
+  send([w](int e) { w->err = e; w->done = true; });
+  bool& done = w->done; int& err = w->err;
   uint32_t end = millis() + 7000;
   while (!done && _connected && millis() < end) pump(20);
   return done && err == 0;
 }
 
 int MyMesh::waitSent(std::function<void(Client::Cb<SentInfo>)> send, uint32_t* ack, uint32_t& est_timeout) {
-  bool done = false; SentInfo si; bool ok = false;
-  send([&](const SentInfo* s, int e) { if (!e && s) { si = *s; ok = true; } done = true; });
+  auto w = std::make_shared<Wait<SentInfo>>();
+  send([w](const SentInfo* s, int e) { if (!e && s) { w->val = *s; w->err = 0; } w->done = true; });
   uint32_t end = millis() + 7000;
-  while (!done && _connected && millis() < end) pump(20);
-  if (!ok) return MSG_SEND_FAILED;
+  while (!w->done && _connected && millis() < end) pump(20);
+  if (!w->done || w->err) return MSG_SEND_FAILED;
+  const SentInfo& si = w->val;
   if (ack) *ack = si.ack;
   est_timeout = si.timeout_ms;
   return si.flood ? MSG_SEND_SENT_FLOOD : MSG_SEND_SENT_DIRECT;
@@ -286,10 +292,11 @@ bool MyMesh::start(const char* app_name, NodePrefs* prefs, std::string* err) {
   _gps_set = -1; _gps_fix = false; _next_vars = 0;   // a different node may have been connected before
   SelfInfo self; bool ok = false;
   for (int attempt = 0; attempt < 4 && !ok; attempt++) {   // opening the port may reboot the node (~2 s)
-    bool done = false;
-    _c.connect(app_name, [&](const SelfInfo* s, int e) { if (!e && s) { self = *s; ok = true; } done = true; });
+    auto w = std::make_shared<Wait<SelfInfo>>();
+    _c.connect(app_name, [w](const SelfInfo* s, int e) { if (!e && s) { w->val = *s; w->err = 0; } w->done = true; });
     uint32_t end = millis() + 7000;
-    while (!done && _connected && millis() < end) pump(50);
+    while (!w->done && _connected && millis() < end) pump(50);
+    if (w->done && w->err == 0) { self = w->val; ok = true; }
     if (!_connected) break;
   }
   if (!ok) { if (err) *err = "the node did not answer (is it running MeshCore companion firmware?)"; _connected = false; return false; }
@@ -298,13 +305,13 @@ bool MyMesh::start(const char* app_name, NodePrefs* prefs, std::string* err) {
   _app_name = app_name;
   _repeat = _c.device().repeat;
   {
-    bool done = false;
-    _c.getDefaultScope([&](const std::string* s, int e) {
+    auto w = std::make_shared<Wait<int>>();
+    _c.getDefaultScope([this, w](const std::string* s, int e) {   // this: lives as long as the Client
       if (!e && s) { memset(_scope, 0, sizeof(_scope)); strncpy(_scope, s->c_str(), sizeof(_scope) - 1); }
-      done = true;
+      w->done = true;
     });
     uint32_t end = millis() + 3000;
-    while (!done && _connected && millis() < end) pump(50);
+    while (!w->done && _connected && millis() < end) pump(50);
   }
   if (prefs) {
     prefs->freq = float(self.freq_mhz); prefs->bw = float(self.bw_khz);
@@ -317,6 +324,7 @@ bool MyMesh::start(const char* app_name, NodePrefs* prefs, std::string* err) {
     defer([this, m]() {
       if (!_listener) return;
       _pkt.snr = m.snr;
+      _pkt.sent_ts = m.sender_ts;
       _pkt.direct = m.path_len == 0xFF;
       _pkt.path_len = _pkt.direct ? 0 : uint8_t(m.path_len & 63);
       if (m.channel) {
@@ -383,10 +391,10 @@ bool MyMesh::start(const char* app_name, NodePrefs* prefs, std::string* err) {
   };
 
   // initial data
-  bool done = false;
-  _c.getContacts([&](const std::vector<Contact>* l, int) { if (l) for (auto& c : *l) upsert(c, nullptr); done = true; });
+  auto wc = std::make_shared<Wait<int>>();
+  _c.getContacts([this, wc](const std::vector<Contact>* l, int) { if (l) for (auto& c : *l) upsert(c, nullptr); wc->done = true; });
   uint32_t end = millis() + 20000;
-  while (!done && _connected && millis() < end) pump(20);
+  while (!wc->done && _connected && millis() < end) pump(20);
   loadChannels();
   _c.setTime(uint32_t(time(nullptr)), nullptr);   // node clock from the computer (refused if it would go back)
   _c.syncMessages();
@@ -617,7 +625,9 @@ void MyMesh::echoStart(const uint8_t* payload, size_t len, const uint8_t* prefix
 // A packet from the MQTT feed (heard by another observer): channel text on a channel we have goes to the UI
 // marked remote; it shows it dimmed unless our radio got it too. Nothing here is transmitted.
 void MyMesh::onFeedPacket(const uint8_t* raw, size_t len, const std::string& origin) {
-  if (len < 2 || !_listener) return;
+  // Anyone who can publish to the broker controls these bytes: nothing longer than a real packet (and the
+  // decrypt buffer below is sized for that).
+  if (len < 2 || len > 255 || !_listener) return;
   uint8_t hdr = raw[0], route = hdr & 3, type = (hdr >> 2) & 15;
   if (type == PAYLOAD_TYPE_TRACE && (route == ROUTE_TYPE_DIRECT || route == ROUTE_TYPE_TRANSPORT_DIRECT)) {
     // how far a trace got (the UI matches its own by tag)
@@ -629,7 +639,8 @@ void MyMesh::onFeedPacket(const uint8_t* raw, size_t len, const std::string& ori
     uint32_t tag; memcpy(&tag, pl, 4);
     uint8_t flags = pl[8];
     std::string snrs((const char*)raw + o, reached), hashes((const char*)pl + 9, len - (o + reached + 9));
-    if (hashes.size() > MAX_PATH_SIZE) return;
+    uint8_t hsz = 1 << (flags & 3);
+    if (hashes.size() > MAX_PATH_SIZE || size_t(reached) * hsz > hashes.size()) return;   // more hops than the path
     defer([this, tag, flags, snrs, hashes, origin]() {
       if (_listener) _listener->onTraceObserved(tag, flags, (const uint8_t*)hashes.data(), uint8_t(hashes.size()),
                                                 (const int8_t*)snrs.data(), uint8_t(snrs.size()), origin.c_str());
@@ -655,7 +666,8 @@ void MyMesh::onFeedPacket(const uint8_t* raw, size_t len, const std::string& ori
   for (uint32_t s : _feed_seen) if (s == hv) first = false;
   for (int k = 0; k < MAX_GROUP_CHANNELS; k++) {
     if (!_chan_used[k] || _channels[k].channel.hash[0] != pl[0]) continue;
-    uint8_t plain[256];
+    uint8_t plain[256];   // n <= 255 (checked above)
+    if (n - 1 > sizeof(plain)) return;
     int m = mesh::Utils::MACThenDecrypt(_channels[k].channel.secret, plain, pl + 1, int(n - 1));
     if (m < 6) continue;   // another channel with the same 1-byte hash
     if (first) { _feed_seen[_feed_next] = hv; _feed_next = uint8_t((_feed_next + 1) % 32); }
@@ -816,28 +828,43 @@ bool MyMesh::uiSetTxPower(int8_t dbm) {
 }
 
 int MyMesh::uiExportKey(uint8_t out[64]) {
-  bool done = false; int err = -1;
-  _c.exportPrivateKey([&](const std::array<uint8_t, 64>* k, int e) { err = e; if (!e && k) memcpy(out, k->data(), 64); done = true; });
+  auto w = std::make_shared<Wait<std::array<uint8_t, 64>>>();
+  _c.exportPrivateKey([w](const std::array<uint8_t, 64>* k, int e) { w->err = e; if (!e && k) w->val = *k; w->done = true; });
   uint32_t end = millis() + 7000;
-  while (!done && _connected && millis() < end) pump(20);
-  if (done && err == 0) return 1;
-  return done && err == meshsyd::proto::ERR_UNSUPPORTED_CMD ? -1 : 0;
+  while (!w->done && _connected && millis() < end) pump(20);
+  int rc = w->done && w->err == 0 ? 1 : w->done && w->err == meshsyd::proto::ERR_UNSUPPORTED_CMD ? -1 : 0;
+  if (rc == 1) memcpy(out, w->val.data(), 64);
+  memset(w->val.data(), 0, 64);   // (a late reply still lands in w, freed with it)
+  return rc;
 }
 
 int MyMesh::uiImportKey(const uint8_t key[64]) {
-  bool done = false; int err = -1;
-  _c.importPrivateKey(key, [&](int e) { err = e; done = true; });
+  auto w = std::make_shared<Wait<int>>();
+  _c.importPrivateKey(key, [w](int e) { w->err = e; w->done = true; });
   uint32_t end = millis() + 7000;
-  while (!done && _connected && millis() < end) pump(20);
-  if (!done) return -2;
-  if (err == meshsyd::proto::ERR_UNSUPPORTED_CMD) return -1;
-  if (err == meshsyd::proto::ERR_ILLEGAL_ARG) return 0;
-  if (err) return -2;
-  // our public key changed: ask the node again
-  done = false;
-  _c.appStart(_app_name, [&](const SelfInfo* s, int e) { if (!e && s) memcpy(_self_pub, s->pub.data(), PUB_KEY_SIZE); done = true; });
+  while (!w->done && _connected && millis() < end) pump(20);
+  if (!w->done) return -2;
+  if (w->err == meshsyd::proto::ERR_UNSUPPORTED_CMD) return -1;
+  if (w->err == meshsyd::proto::ERR_ILLEGAL_ARG) return 0;
+  if (w->err) return -2;
+  // our public key changed: ask the node again (a late reply still updates _self_pub)
+  auto w2 = std::make_shared<Wait<int>>();
+  _c.appStart(_app_name, [this, w2](const SelfInfo* s, int e) { if (!e && s) memcpy(_self_pub, s->pub.data(), PUB_KEY_SIZE); w2->done = true; });
   end = millis() + 7000;
-  while (!done && _connected && millis() < end) pump(20);
+  while (!w2->done && _connected && millis() < end) pump(20);
+  // Saved state lives in <home>/<first 4 bytes of the public key> (main_sdl): move it with the identity, so the
+  // next start finds it. Not when that folder already exists (this identity was used here before): kept apart.
+  const char* home = getenv("MESHSYD_HOME");
+  if (w2->done && home) {
+    std::string cur = home;
+    size_t sl = cur.rfind('/');
+    char id[9]; snprintf(id, sizeof(id), "%02x%02x%02x%02x", _self_pub[0], _self_pub[1], _self_pub[2], _self_pub[3]);
+    if (sl != std::string::npos && cur.size() - sl - 1 == 8) {
+      std::string nw = cur.substr(0, sl + 1) + id;
+      struct stat st;
+      if (nw != cur && stat(nw.c_str(), &st) != 0 && rename(cur.c_str(), nw.c_str()) == 0) setenv("MESHSYD_HOME", nw.c_str(), 1);
+    }
+  }
   return 1;
 }
 
