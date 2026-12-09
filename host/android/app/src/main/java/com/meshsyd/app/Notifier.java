@@ -40,7 +40,7 @@ public final class Notifier {
         PendingIntent dismiss = PendingIntent.getBroadcast(c, id,
                 new Intent(c, Dismiss.class).putExtra("id", id), flags());
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, CH_MSG) : new Notification.Builder(c);
-        b.setSmallIcon(R.mipmap.ic_launcher)
+        b.setSmallIcon(R.drawable.ic_stat_meshsyd)
                 .setContentTitle(conv)
                 .setContentText(text)
                 .setStyle(new Notification.BigTextStyle().bigText(text))
