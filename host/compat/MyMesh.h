@@ -65,7 +65,11 @@ public:
     virtual void onStatusResult(const ContactInfo& contact, const uint8_t* data, uint8_t len) {}
     virtual void onEchoHeard(uint32_t ui_tag, uint8_t count) {}
     virtual void onPathUpdated(const ContactInfo& contact) {}
-    virtual void onEchoPacket(uint32_t ui_tag, const mesh::Packet* pkt) {}   // not on the host (no raw packets)
+    virtual void onEchoPacket(uint32_t ui_tag, const mesh::Packet* pkt) {}
+    // MQTT feed: an observer heard a trace on its way. snrs[0..reached-1] = SNR*4 measured by the first `reached`
+    // nodes of hashes (hash size 1 << (flags & 3)); reached 0: our own transmission, before any hop.
+    virtual void onTraceObserved(uint32_t tag, uint8_t flags, const uint8_t* hashes, uint8_t hashes_len,
+                                 const int8_t* snrs, uint8_t reached, const char* origin) {}   // not on the host (no raw packets)
     virtual void onRxPacket(const mesh::Packet* pkt) {}   // no raw packets on the host
     virtual bool onUnhandledResponse(const ContactInfo& from, uint32_t tag, const uint8_t* data, uint8_t len) { return false; }
     virtual ~Listener() {}

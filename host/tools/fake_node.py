@@ -51,6 +51,17 @@ def set_path(prefix, path_len, path=b""):
 RADIO = {"freq": 910525, "bw": 62500, "sf": 7, "cr": 5, "tx": 22}
 SELF = {"key": bytes(range(0x10, 0x30)) + pub(0xA0)}   # 'private' half (fake) + public key
 
+def mqtt_copies(copies):   # test: observers reporting a trace, one more hop every 0.7 s
+    import json, paho.mqtt.client as mqtt
+    c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
+    if os.environ.get("HA_USER"): c.username_pw_set(os.environ["HA_USER"], os.environ.get("HA_PWD", ""))
+    c.connect(os.environ["FAKE_TRACE_MQTT"], 1883, 30); c.loop_start()
+    for k, raw in enumerate(copies):
+        time.sleep(0.7)
+        c.publish("meshcore/OKC/FAKETRACE/packets", json.dumps({"origin": "Obs-%d" % k, "type": "PACKET", "raw": raw.hex().upper()}))
+    time.sleep(0.5); c.loop_stop()
+
+
 def handle(cmd, out, later):
     c = cmd[0]
     if os.environ.get('FAKE_NODE_LOG'): print(f'cmd {c} len {len(cmd)} path_len {cmd[34] if c == 9 and len(cmd) > 34 else "-"}', file=sys.stderr, flush=True)
@@ -142,7 +153,15 @@ def handle(cmd, out, later):
         tag, auth, flags, path = cmd[1:5], cmd[5:9], cmd[9], bytes(cmd[10:])
         hops = len(path) >> (flags & 3)
         snrs = bytes((40 - 6 * i) & 0xFF for i in range(hops))
-        later(1.5, bytes([0x89, 0, len(path), flags]) + tag + auth + path + snrs + bytes([36]))
+        lost = os.environ.get("FAKE_TRACE_LOST")   # N: the trace dies after N hops (no reply)
+        if lost is None:
+            later(1.5, bytes([0x89, 0, len(path), flags]) + tag + auth + path + snrs + bytes([36]))
+        # FAKE_TRACE_MQTT=host: publish observer copies of the trace as it goes (needs paho; HA_USER/HA_PWD)
+        if os.environ.get("FAKE_TRACE_MQTT"):
+            stop = min(int(lost), hops) if lost is not None else hops
+            copies = [bytes([0x26, k]) + snrs[:k] + tag + auth + bytes([flags]) + path for k in range(stop + 1)]
+            import threading
+            threading.Thread(target=mqtt_copies, args=(copies,), daemon=True).start()
     elif c in (27,):
         out(bytes([6, 1]) + struct.pack("<II", random.getrandbits(32), 4000))
     else:

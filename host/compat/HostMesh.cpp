@@ -619,6 +619,23 @@ void MyMesh::echoStart(const uint8_t* payload, size_t len, const uint8_t* prefix
 void MyMesh::onFeedPacket(const uint8_t* raw, size_t len, const std::string& origin) {
   if (len < 2 || !_listener) return;
   uint8_t hdr = raw[0], route = hdr & 3, type = (hdr >> 2) & 15;
+  if (type == PAYLOAD_TYPE_TRACE && (route == ROUTE_TYPE_DIRECT || route == ROUTE_TYPE_TRANSPORT_DIRECT)) {
+    // how far a trace got (the UI matches its own by tag)
+    size_t o = route == ROUTE_TYPE_TRANSPORT_DIRECT ? 5 : 1;   // transport codes
+    if (o >= len) return;
+    uint8_t reached = raw[o++];   // trace: path = one SNR byte per hop so far
+    if (reached >= MAX_PATH_SIZE || o + reached + 9 > len) return;
+    const uint8_t* pl = raw + o + reached;
+    uint32_t tag; memcpy(&tag, pl, 4);
+    uint8_t flags = pl[8];
+    std::string snrs((const char*)raw + o, reached), hashes((const char*)pl + 9, len - (o + reached + 9));
+    if (hashes.size() > MAX_PATH_SIZE) return;
+    defer([this, tag, flags, snrs, hashes, origin]() {
+      if (_listener) _listener->onTraceObserved(tag, flags, (const uint8_t*)hashes.data(), uint8_t(hashes.size()),
+                                                (const int8_t*)snrs.data(), uint8_t(snrs.size()), origin.c_str());
+    });
+    return;
+  }
   if (type != PAYLOAD_TYPE_GRP_TXT) return;
   size_t i = 1;
   if (route == 0 || route == 3) i += 4;

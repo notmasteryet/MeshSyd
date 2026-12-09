@@ -230,6 +230,13 @@ private:
   uint32_t  _trace_tag = 0;
   unsigned long _trace_sent = 0, _trace_deadline = 0;
   char      _trace_result[120] = "";
+  // MQTT feed (host): how far our latest ping / trace got, from observers' copies (_obs_tag 0: none pending)
+  uint32_t  _obs_tag = 0;
+  bool      _obs_ping = false, _obs_failed = false;   // ping (else built trace); no reply came
+  uint8_t   _obs_reached = 0xFF, _obs_flags = 0, _obs_hlen = 0, _obs_hashes[64];   // 0xFF: no copy seen
+  void obsStart(uint32_t tag, bool ping) { _obs_tag = tag; _obs_ping = ping; _obs_failed = false; _obs_reached = 0xFF; }
+  int  obsSuffix(char* buf, size_t n) const;   // " · MQTT: reached A > B (2 of 4 hops)" or ""
+  void obsRefresh();                           // pending / no-reply text with the suffix
   // channels
   char      _new_ch_name[32] = "";
   int       _info_chan = -1;
@@ -434,6 +441,8 @@ public:
   void onEchoHeard(uint32_t ui_tag, uint8_t count) override;
   void onPathUpdated(const ContactInfo& contact) override;
   void onEchoPacket(uint32_t ui_tag, const mesh::Packet* pkt) override;
+  void onTraceObserved(uint32_t tag, uint8_t flags, const uint8_t* hashes, uint8_t hashes_len,
+                       const int8_t* snrs, uint8_t reached, const char* origin);   // host: MQTT feed
   void onTraceRecv(mesh::Packet *pkt, uint32_t tag, uint32_t auth_code, uint8_t flags,
                    const uint8_t *path_snrs, const uint8_t *path_hashes, uint8_t path_len) override;
 

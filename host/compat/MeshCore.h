@@ -11,6 +11,9 @@
 #define PAYLOAD_TYPE_TXT_MSG 0x02
 #define PAYLOAD_TYPE_ADVERT  0x04
 #define PAYLOAD_TYPE_GRP_TXT 0x05
+#define PAYLOAD_TYPE_TRACE   0x09
+#define ROUTE_TYPE_DIRECT            0x02
+#define ROUTE_TYPE_TRANSPORT_DIRECT  0x03
 
 namespace mesh {
 class Identity {

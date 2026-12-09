@@ -1031,6 +1031,7 @@ void UITask::traceSend() {
   uint8_t flags = _pe_hsz == 1 ? 0 : _pe_hsz == 2 ? 1 : _pe_hsz == 4 ? 2 : 3;
   uint32_t timeout = 0;
   _trace_tag = esp_random() | 1;
+  obsStart(_trace_tag, false);
   if (!the_mesh.uiSendTrace(path, n, flags, _trace_tag, timeout)) {
     _trace_tag = 0;
     snprintf(_trace_result, sizeof(_trace_result), "Trace failed to send");
@@ -1717,7 +1718,8 @@ void UITask::contactPing() {
   if (hops == 0) { memcpy(_ping_from, ci->id.pub_key, 6); _ping_from_ok = true; }
   else _ping_from_ok = unique_contact_by_hash(&ci->out_path[0], hsz, _ping_from);
 #endif
-  _ping_tag = esp_random();
+  _ping_tag = esp_random() | 1;
+  obsStart(_ping_tag, true);
   if (!the_mesh.uiSendTrace(path, n, flags, _ping_tag, timeout)) {
     snprintf(_ping_result, sizeof(_ping_result), "Ping failed to send");
   } else {
@@ -1726,6 +1728,53 @@ void UITask::contactPing() {
     snprintf(_ping_result, sizeof(_ping_result), "Pinging\xE2\x80\xA6");
   }
   show(CydScreen::ContactDetail);
+}
+
+// ---- MQTT: how far a ping / trace got ----
+// Each repeater on a trace's path adds the SNR it heard and passes it on, so an observer's copy with k SNRs
+// shows the first k hops received it. Kept: the furthest copy. Shown while waiting and after "No reply"
+// (an observer only hears the legs near it, so a missing hop may just be out of every observer's range).
+void UITask::onTraceObserved(uint32_t tag, uint8_t flags, const uint8_t* hashes, uint8_t hashes_len,
+                             const int8_t* snrs, uint8_t reached, const char* origin) {
+  if (!_obs_tag || tag != _obs_tag) return;
+  if (_obs_reached != 0xFF && reached <= _obs_reached) return;
+  _obs_reached = reached; _obs_flags = flags;
+  _obs_hlen = hashes_len > sizeof(_obs_hashes) ? sizeof(_obs_hashes) : hashes_len;
+  memcpy(_obs_hashes, hashes, _obs_hlen);
+  obsRefresh();
+}
+
+int UITask::obsSuffix(char* buf, size_t n) const {
+  buf[0] = 0;
+  if (!_obs_tag || _obs_reached == 0xFF) return 0;
+  uint8_t hsz = 1 << (_obs_flags & 3), total = _obs_hlen / hsz;
+  if (_obs_reached == 0) return snprintf(buf, n, " \xC2\xB7 MQTT: seen leaving, no hop yet");
+  int len = snprintf(buf, n, " \xC2\xB7 MQTT: reached");
+  int k = _obs_reached, from = k > 3 ? k - 3 : 0;   // the last three hops reached
+  if (from) len += snprintf(buf + len, n - len, " \xE2\x80\xA6");
+  for (int i = from; i < k && len < (int)n - 16; i++) {
+    char nm[12];
+    ContactInfo* r = the_mesh.lookupContactByPubKey(&_obs_hashes[i * hsz], hsz);
+    if (r && r->name[0]) snprintf(nm, sizeof(nm), "%.10s", r->name); else snprintf(nm, sizeof(nm), "%02X", _obs_hashes[i * hsz]);
+    len += snprintf(buf + len, n - len, "%s %s", i > from ? " >" : "", nm);
+  }
+  if (len < (int)n - 16) len += snprintf(buf + len, n - len, " (%d of %d hops)", k, total);
+  return len;
+}
+
+void UITask::obsRefresh() {
+  char suf[80]; obsSuffix(suf, sizeof(suf));
+  if (_obs_ping) {
+    if (_ping_tag == _obs_tag) snprintf(_ping_result, sizeof(_ping_result), "Pinging\xE2\x80\xA6%s", suf);
+    else if (_obs_failed) snprintf(_ping_result, sizeof(_ping_result), "No reply%s", suf);
+    else return;
+    if (_screen == CydScreen::ContactDetail) _dirty = true;
+  } else {
+    if (_trace_tag == _obs_tag) snprintf(_trace_result, sizeof(_trace_result), "Tracing\xE2\x80\xA6%s", suf);
+    else if (_obs_failed) snprintf(_trace_result, sizeof(_trace_result), "No reply%s", suf[0] ? suf : " (a hop didn't answer, or the trace got lost)");
+    else return;
+    if (_screen == CydScreen::PathEdit) _dirty = true;
+  }
 }
 
 void UITask::onTraceRecv(mesh::Packet* pkt, uint32_t tag, uint32_t auth_code, uint8_t flags,
@@ -2022,11 +2071,13 @@ void UITask::coreTick(unsigned long now) {
   if (_trace_tag && now > _trace_deadline) {
     _trace_tag = 0;
     snprintf(_trace_result, sizeof(_trace_result), "No reply (a hop didn't answer, or the trace got lost)");
+    if (_obs_tag && !_obs_ping) { _obs_failed = true; obsRefresh(); }
     if (_screen == CydScreen::PathEdit) _dirty = true;
   }
   if (_ping_tag && now > _ping_deadline) {
     _ping_tag = 0;
     snprintf(_ping_result, sizeof(_ping_result), "No reply");
+    if (_obs_tag && _obs_ping) { _obs_failed = true; obsRefresh(); }
     if (_screen == CydScreen::ContactDetail) _dirty = true;
   }
   // minute tick refreshes clocks / "ago" labels
