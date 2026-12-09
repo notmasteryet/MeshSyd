@@ -64,7 +64,12 @@ void MqttFeed::setConfig(const FeedConfig& c) {
 }
 
 std::string MqttFeed::status() { std::lock_guard<std::mutex> lk(_m); return _status; }
-void MqttFeed::setStatus(const std::string& s, uint32_t gen) { std::lock_guard<std::mutex> lk(_m); if (_gen == gen) _status = s; }
+void MqttFeed::setStatus(const std::string& s, uint32_t gen) {
+  std::lock_guard<std::mutex> lk(_m);
+  if (_gen != gen) return;
+  if (s != _status) fprintf(stderr, "MeshSyd: MQTT %s\n", s.c_str());   // state changes (packet counts don't come here)
+  _status = s;
+}
 
 bool MqttFeed::take(FeedPacket& p) {
   std::lock_guard<std::mutex> lk(_m);

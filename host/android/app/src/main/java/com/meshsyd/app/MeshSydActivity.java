@@ -230,6 +230,7 @@ public class MeshSydActivity extends SDLActivity {
         boolean offline = id != null && id.startsWith("!");
         if (!pending.isEmpty() && !offline) recent.used(pending, nodeName, id);
         overlay.setVisibility(View.GONE);
+        LinkService.start(this, (offline ? "Offline \u00B7 " : "Connected to ") + nodeName);
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[] { "android.permission.POST_NOTIFICATIONS" }, REQ_BT + 1);
     }
@@ -247,6 +248,7 @@ public class MeshSydActivity extends SDLActivity {
 
     /** NodeLink.restart (native): Home > Disconnect, or the link dropped. */
     void restartToConnect(String why) {
+        LinkService.stop(this);
         BleLink.stop(this);
         UsbLink.stop(this);
         Intent next = new Intent(this, MeshSydActivity.class).putExtra("chooser", true).putExtra("msg", why == null ? "" : why);
@@ -515,6 +517,7 @@ public class MeshSydActivity extends SDLActivity {
 
     @Override
     protected void onDestroy() {
+        LinkService.stop(this);
         stopScan();
         UsbLink.stop(this);
         BleLink.stop(this);
