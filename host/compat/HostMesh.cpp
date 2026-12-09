@@ -258,7 +258,93 @@ void MyMesh::upsert(const Contact& c, bool* is_new) {
 }
 
 void MyMesh::pump(int timeout_ms) {
+  if (_offline) { if (timeout_ms > 0) delay(timeout_ms); return; }   // no link: commands already failed
   if (!_c.poll(timeout_ms)) _connected = false;
+}
+
+// ---- offline: a snapshot of what the node told us (contacts, channels + keys, name, radio) ----
+// Raw structs of this build (sizes checked on load); next to the node's history in <home>/<id>/.
+namespace {
+struct SnapHdr { uint32_t magic; uint16_t ver, ci_size, ch_size, np_size; uint16_t n_contacts, n_channels; };
+constexpr uint32_t kSnapMagic = 0x4D534E31;   // "MSN1"
+}
+
+std::vector<uint8_t> MyMesh::snapshot() const {
+  std::vector<uint8_t> b;
+  auto put = [&](const void* p, size_t n) { const uint8_t* q = (const uint8_t*)p; b.insert(b.end(), q, q + n); };
+  auto puts = [&](const std::string& s) { uint16_t n = uint16_t(s.size() > 200 ? 200 : s.size()); put(&n, 2); put(s.data(), n); };
+  SnapHdr h = { kSnapMagic, 1, uint16_t(sizeof(ContactInfo)), uint16_t(sizeof(ChannelDetails)), uint16_t(sizeof(NodePrefs)),
+                uint16_t(_num_contacts), uint16_t(MAX_GROUP_CHANNELS) };
+  put(&h, sizeof(h));
+  put(_self_pub, PUB_KEY_SIZE);
+  NodePrefs p; if (_prefs) p = *_prefs;
+  put(&p, sizeof(p));
+  uint8_t misc[3] = { uint8_t(_max_tx), uint8_t(_repeat), uint8_t(_c.device().path_hash_mode) };
+  put(misc, sizeof(misc));
+  put(_scope, sizeof(_scope));
+  puts(_c.device().version); puts(_c.device().build_date); puts(_c.device().manufacturer);
+  put(_contacts, sizeof(ContactInfo) * size_t(_num_contacts));
+  for (int k = 0; k < MAX_GROUP_CHANNELS; k++) { uint8_t u = _chan_used[k]; put(&u, 1); put(&_channels[k], sizeof(ChannelDetails)); }
+  return b;
+}
+
+void MyMesh::saveSnapshot() {
+  if (_offline || !_prefs || !getenv("MESHSYD_HOME")) return;   // (MESHSYD_HOME is per node once main_sdl set it)
+  std::vector<uint8_t> b = snapshot();
+  if (b == _snap_last) return;
+  std::string path = std::string(getenv("MESHSYD_HOME")) + "/node.snap", tmp = path + ".tmp";
+  FILE* f = fopen(tmp.c_str(), "wb");   // holds channel keys: owner-only, like the rest of the folder
+  if (!f) return;
+  bool ok = fwrite(b.data(), 1, b.size(), f) == b.size();
+  ok = fclose(f) == 0 && ok;
+  if (ok && rename(tmp.c_str(), path.c_str()) == 0) { chmod(path.c_str(), 0600); _snap_last = std::move(b); }
+  else remove(tmp.c_str());
+}
+
+static bool read_file(const std::string& path, std::vector<uint8_t>& out) {
+  FILE* f = fopen(path.c_str(), "rb");
+  if (!f) return false;
+  uint8_t buf[4096]; size_t n;
+  while ((n = fread(buf, 1, sizeof(buf), f)) > 0) out.insert(out.end(), buf, buf + n);
+  fclose(f);
+  return true;
+}
+
+bool MyMesh::hasSnapshot(const std::string& dir, std::string* name) {
+  std::vector<uint8_t> b;
+  if (!read_file(dir + "/node.snap", b) || b.size() < sizeof(SnapHdr) + PUB_KEY_SIZE + sizeof(NodePrefs)) return false;
+  SnapHdr h; memcpy(&h, b.data(), sizeof(h));
+  if (h.magic != kSnapMagic || h.np_size != sizeof(NodePrefs)) return false;
+  if (name) { NodePrefs p; memcpy(&p, b.data() + sizeof(h) + PUB_KEY_SIZE, sizeof(p)); p.node_name[sizeof(p.node_name) - 1] = 0; *name = p.node_name; }
+  return true;
+}
+
+bool MyMesh::startOffline(const std::string& dir, NodePrefs* prefs, std::string* err) {
+  std::vector<uint8_t> b;
+  if (!read_file(dir + "/node.snap", b)) { if (err) *err = "no saved data for this node (connect to it once first)"; return false; }
+  size_t i = 0;
+  auto get = [&](void* p, size_t n) { if (i + n > b.size()) return false; memcpy(p, b.data() + i, n); i += n; return true; };
+  auto gets = [&](std::string& s) { uint16_t n; if (!get(&n, 2) || i + n > b.size()) return false; s.assign((const char*)b.data() + i, n); i += n; return true; };
+  SnapHdr h;
+  uint8_t misc[3];
+  NodePrefs p;
+  bool ok = get(&h, sizeof(h)) && h.magic == kSnapMagic && h.ver == 1 && h.ci_size == sizeof(ContactInfo) &&
+            h.ch_size == sizeof(ChannelDetails) && h.np_size == sizeof(NodePrefs) && h.n_contacts <= MAX_CONTACTS &&
+            h.n_channels <= MAX_GROUP_CHANNELS &&
+            get(_self_pub, PUB_KEY_SIZE) && get(&p, sizeof(p)) && get(misc, sizeof(misc)) && get(_scope, sizeof(_scope)) &&
+            gets(_off_ver) && gets(_off_date) && gets(_off_dev) && get(_contacts, sizeof(ContactInfo) * h.n_contacts);
+  for (int k = 0; ok && k < h.n_channels; k++) { uint8_t u = 0; ok = get(&u, 1) && get(&_channels[k], sizeof(ChannelDetails)); _chan_used[k] = u; }
+  if (!ok) { if (err) *err = "the saved data for this node is from another version or damaged"; return false; }
+  _scope[sizeof(_scope) - 1] = 0;
+  p.node_name[sizeof(p.node_name) - 1] = 0;
+  _num_contacts = h.n_contacts;
+  _max_tx = int8_t(misc[0]); _repeat = misc[1] != 0; _off_phm = misc[2];
+  _prefs = prefs;
+  if (prefs) *prefs = p;
+  _offline = true;
+  _connected = true;   // the app runs (there's just no link)
+  _gps_set = -1; _gps_fix = false;
+  return true;
 }
 
 // Waiting for a reply: the callbacks get shared state, never references to locals. The Client's own timeout
@@ -450,6 +536,11 @@ void MyMesh::loop() {
   pump(0);
   for (meshsyd::FeedPacket fp; meshsyd::MqttFeed::get().take(fp); ) onFeedPacket(fp.raw.data(), fp.raw.size(), fp.origin);
   uint32_t now = millis();
+  if (_offline) {   // nothing to poll; the feed's events still run
+    while (!_events.empty()) { auto f = std::move(_events.front()); _events.pop_front(); f(); }
+    return;
+  }
+  if (now >= _next_snap) { _next_snap = now + 30000; saveSnapshot(); }   // first right after connecting
   if (_connected && now >= _next_stats) {
     _next_stats = now + 2000;
     _c.getRadioStats([this](const RadioStats* s, int e) { if (!e && s) { _noise = s->noise_floor; _rssi = float(s->last_rssi); } });

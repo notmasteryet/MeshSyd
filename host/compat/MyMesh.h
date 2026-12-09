@@ -79,6 +79,12 @@ public:
   void setListener(Listener* l) { _listener = l; }
   // Connects and loads self info, contacts and channels. Blocking (seconds at most).
   bool start(const char* app_name, NodePrefs* prefs, std::string* err);
+  // Offline: no node; contacts, channels, name and radio settings from the snapshot a connected session keeps
+  // in <dir>/node.snap. Read-only: commands fail at once (nothing is sent). The MQTT feed still works.
+  bool startOffline(const std::string& dir, NodePrefs* prefs, std::string* err);
+  bool uiOffline() const { return _offline; }
+  void saveState() { saveSnapshot(); }   // now (it's also saved every 30 s when it changed)
+  static bool hasSnapshot(const std::string& dir, std::string* name = nullptr);   // and the node's name
   void loop();                      // dispatch queued events, periodic radio stats / battery
   bool connected() const { return _connected; }
   const uint8_t* selfPubKey() const { return _self_pub; }   // valid after start()
@@ -127,13 +133,13 @@ public:
   bool uiSetDefaultScope(const char* name);       // region; empty = none (node fw with flood scopes)
   bool uiSetFavourite(const uint8_t* pub_key, bool fav);   // contact flags bit 0 (shared with the app)
   // About: the connected node's MeshCore version, build date and board (from DEVICE_INFO)
-  const char* uiFwVersion() const { return _c.device().version.c_str(); }
-  const char* uiFwBuildDate() const { return _c.device().build_date.c_str(); }
-  const char* uiDeviceName() const { return _c.device().manufacturer.c_str(); }
+  const char* uiFwVersion() const { return _offline ? _off_ver.c_str() : _c.device().version.c_str(); }
+  const char* uiFwBuildDate() const { return _offline ? _off_date.c_str() : _c.device().build_date.c_str(); }
+  const char* uiDeviceName() const { return _offline ? _off_dev.c_str() : _c.device().manufacturer.c_str(); }
   const char* uiDefaultScope() const { return _scope; }
   bool uiRepeatEnabled() const { return _repeat; }
   bool uiRepeatAllowed() const { return true; }   // the node decides (uiSetRepeat fails)
-  uint8_t uiPathHashSize() const { return uint8_t(_c.device().path_hash_mode + 1); }
+  uint8_t uiPathHashSize() const { return uint8_t((_offline ? _off_phm : _c.device().path_hash_mode) + 1); }
   uint32_t ui_fwd_count = 0;                      // not reported over the companion protocol
   int  uiSendCli(const uint8_t* pub_key, const char* text, uint32_t& est_timeout);
   // Echo counting from the node's raw rx log (PUSH_LOG_RX_DATA): our channel text is rebuilt exactly; DMs and
@@ -156,6 +162,12 @@ private:
   Listener* _listener = nullptr;
   NodePrefs* _prefs = nullptr;
   bool _connected = false;
+  bool _offline = false;
+  std::string _off_ver, _off_date, _off_dev; uint8_t _off_phm = 0;   // offline: DEVICE_INFO from the snapshot
+  std::vector<uint8_t> snapshot() const;
+  void saveSnapshot();              // <MESHSYD_HOME>/node.snap when it changed (connected only)
+  std::vector<uint8_t> _snap_last;
+  uint32_t _next_snap = 0;
   ContactInfo _contacts[MAX_CONTACTS];
   int _num_contacts = 0;
   uint32_t _contacts_since = 0;

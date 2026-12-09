@@ -512,6 +512,8 @@ public:
   void setRegion(const char* name);
   void onRxPacket(const mesh::Packet* pkt) override;
   void feiAdd(const uint8_t who[6], float hz);   // per-node frequency error stats
+  bool offline() const;   // host: browsing a node's saved data without a link (read-only)
+  bool noLink();          // offline: toast and true (callers return)
   bool freqError(const uint8_t* pub, char* buf, size_t n, bool compact) const;   // false: nothing measured
   void onLoginResult(const ContactInfo &contact, bool ok, uint8_t permissions) override;
   void onStatusResult(const ContactInfo &contact, const uint8_t *data, uint8_t len) override;

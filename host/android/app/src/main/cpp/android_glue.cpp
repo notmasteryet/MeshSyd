@@ -52,11 +52,15 @@ public:
   int waitDecision(std::string* tcp) {
     std::unique_lock<std::mutex> lk(_m);
     _cv.wait(lk, [&] { return _state != 0; });
-    if (_state == 2 && tcp) *tcp = _tcp;
+    if ((_state == 2 || _state == 3) && tcp) *tcp = _tcp;
     return _state;
   }
   void setTcp(const std::string& t) {
     { std::lock_guard<std::mutex> lk(_m); _tcp = t; _state = 2; }
+    _cv.notify_all();
+  }
+  void setOffline(const std::string& id) {   // browse a node's saved data, no link
+    { std::lock_guard<std::mutex> lk(_m); _tcp = id; _state = 3; }
     _cv.notify_all();
   }
   void init(JNIEnv* env, jclass cls) {
@@ -93,7 +97,7 @@ private:
   std::mutex _m;
   std::condition_variable _cv;
   std::deque<uint8_t> _q;
-  int _state = 0;   // 0 waiting, 1 open, -1 failed/unplugged/disconnected, -2 user quit, 2 TCP target given
+  int _state = 0;   // 0 waiting, 1 open, -1 failed/unplugged/disconnected, -2 user quit, 2 TCP target given, 3 offline
   std::string _tcp;
   jclass _cls = nullptr;
   jmethodID _write = nullptr;
@@ -120,12 +124,18 @@ extern "C" JNIEXPORT void JNICALL Java_com_meshsyd_app_NodeLink_nativeSetTcpTarg
   g_link.setTcp(c);
   env->ReleaseStringUTFChars(t, c);
 }
+extern "C" JNIEXPORT void JNICALL Java_com_meshsyd_app_NodeLink_nativeOpenOffline(JNIEnv* env, jclass, jstring id) {
+  const char* c = env->GetStringUTFChars(id, nullptr);
+  g_link.setOffline(c);
+  env->ReleaseStringUTFChars(id, c);
+}
 
 // The connection chosen on the Java side: USB or Bluetooth (this transport), or TCP (opened here).
 // Returns null with *err set, or with *err empty if the user quit.
-meshsyd::Transport* androidLinkTransport(std::string* err, std::string* label) {
+meshsyd::Transport* androidLinkTransport(std::string* err, std::string* label, std::string* offline_id) {
   std::string tcp;
   int st = g_link.waitDecision(&tcp);
+  if (st == 3) { if (offline_id) *offline_id = tcp; if (err) err->clear(); return nullptr; }
   if (st == 1) { if (label) *label = "node"; return &g_link; }
   if (st == 2) {
     if (label) *label = tcp;
@@ -138,7 +148,10 @@ meshsyd::Transport* androidLinkTransport(std::string* err, std::string* label) {
 // The connection screen (MeshSydActivity) follows these: an attempt failed (show the screen with why),
 // the node answered (hide it, remember the node's name in Recent), or go back to it (restart the app).
 void androidConnectFailed(const std::string& why) { g_link.reset(); g_link.callJava("onConnectFailed", why); }
-void androidConnected(const std::string& node_name) { g_link.callJava("onConnected", node_name); }
+// id: the node's data folder (first 4 key bytes, hex), "!" in front when it's opened offline
+void androidConnected(const std::string& node_name, const std::string& id, bool offline) {
+  g_link.callJava2("onConnected", node_name, (offline ? "!" : "") + id);
+}
 void androidRestart(const std::string& why) { g_link.callJava("restart", why); }
 void meshsyd_notify(const char* conv, const char* text) {
   fprintf(stderr, "MeshSyd: message in %s\n", conv);

@@ -64,6 +64,7 @@ public class MeshSydActivity extends SDLActivity {
     private State state = State.LIST;
     private String pending = "";        // target being connected
     private String message = "";        // why we're on the list (failed attempt, disconnected)
+    private Recent.Entry failedEntry;   // the node that just failed to connect (offers "Open offline")
     private boolean autoAfterPermissions;
     private final List<BluetoothDevice> nearby = new ArrayList<>();
     private BluetoothLeScanner scanner;
@@ -187,6 +188,20 @@ public class MeshSydActivity extends SDLActivity {
         }
     }
 
+    /** Saved data of this Recent node (contacts, channels, history), from an earlier connection. */
+    private boolean hasOffline(Recent.Entry e) {
+        return e != null && !e.id.isEmpty() && new java.io.File(getFilesDir(), e.id + "/node.snap").exists();
+    }
+
+    /** Browse a Recent node's saved data without connecting: read-only, nothing is sent (the MQTT feed works). */
+    private void openOffline(Recent.Entry e) {
+        pending = "offline:" + e.target;
+        state = State.CONNECTING;
+        stopScan();
+        render();
+        NodeLink.nativeOpenOffline(e.id);
+    }
+
     private void cancel() {   // Bluetooth / USB only: a TCP attempt is the native side's, it times out
         BleLink.stop(this);
         UsbLink.stop(this);
@@ -199,17 +214,21 @@ public class MeshSydActivity extends SDLActivity {
         if (state == State.CONNECTED) return;
         BleLink.stop(this);
         UsbLink.stop(this);
-        Recent.Entry e = recent.find(pending);
+        boolean off = pending.startsWith("offline:");
+        Recent.Entry e = recent.find(off ? pending.substring(8) : pending);
         String what = e != null ? e.title() : new Recent.Entry(pending, "").title();
-        message = "Couldn't connect to " + what + (why == null || why.isEmpty() ? "." : ": " + why);
+        message = (off ? "Couldn't open " + what + " offline" : "Couldn't connect to " + what) +
+                  (why == null || why.isEmpty() ? "." : ": " + why);
+        failedEntry = pending.startsWith("offline:") ? null : e;
         showList();
     }
 
-    /** NodeLink.onConnected (native): the node answered. */
-    void connected(String nodeName) {
+    /** NodeLink.onConnected (native): the node answered, or (id "!...") its saved data opened offline. */
+    void connected(String nodeName, String id) {
         state = State.CONNECTED;
         stopScan();
-        if (!pending.isEmpty()) recent.used(pending, nodeName);
+        boolean offline = id != null && id.startsWith("!");
+        if (!pending.isEmpty() && !offline) recent.used(pending, nodeName, id);
         overlay.setVisibility(View.GONE);
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[] { "android.permission.POST_NOTIFICATIONS" }, REQ_BT + 1);
@@ -369,7 +388,8 @@ public class MeshSydActivity extends SDLActivity {
         text(column, "Connect to a MeshCore companion node", 14, C_TXT2, false);
 
         if (state == State.CONNECTING) {
-            Recent.Entry e = recent.find(pending);
+            boolean off = pending.startsWith("offline:");
+            Recent.Entry e = recent.find(off ? pending.substring(8) : pending);
             if (e == null) e = new Recent.Entry(pending, "");
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
@@ -381,10 +401,10 @@ public class MeshSydActivity extends SDLActivity {
             column.addView(card, lp);
             ProgressBar pb = new ProgressBar(this);
             card.addView(pb, new LinearLayout.LayoutParams(dp(40), dp(40)));
-            TextView t = text(card, "Connecting to " + e.title() + "…", 17, C_TXT, true);
+            TextView t = text(card, (off ? "Opening " : "Connecting to ") + e.title() + "…", 17, C_TXT, true);
             t.setPadding(0, dp(14), 0, dp(2));
-            text(card, e.detail(), 13, C_TXT2, false);
-            if (!pending.startsWith("tcp:")) {
+            text(card, off ? "Saved data, offline" : e.detail(), 13, C_TXT2, false);
+            if (!off && !pending.startsWith("tcp:")) {
                 TextView c = button(card, "Cancel", C_CARD2, C_TXT, v -> cancel());
                 ((LinearLayout.LayoutParams) c.getLayoutParams()).topMargin = dp(18);
             }
@@ -396,6 +416,11 @@ public class MeshSydActivity extends SDLActivity {
             m.setBackground(rounded(C_RED_BG, 10));
             m.setPadding(dp(14), dp(10), dp(14), dp(10));
             ((LinearLayout.LayoutParams) m.getLayoutParams()).topMargin = dp(18);
+            if (hasOffline(failedEntry)) {
+                final Recent.Entry fe = failedEntry;
+                TextView b = button(column, "Open " + fe.title() + " offline", C_CARD2, C_ACCENT, v -> openOffline(fe));
+                ((LinearLayout.LayoutParams) b.getLayoutParams()).topMargin = dp(10);
+            }
         }
 
         if (UsbLink.hasDevice(this)) {
@@ -405,9 +430,21 @@ public class MeshSydActivity extends SDLActivity {
 
         if (!recent.items.isEmpty()) {
             section("Recent");
-            for (Recent.Entry e : new ArrayList<>(recent.items))
-                row(column, e.kind().substring(0, 1), e.title(), e.detail(), v -> connect(e.target),
+            for (Recent.Entry e : new ArrayList<>(recent.items)) {
+                View r = row(column, e.kind().substring(0, 1), e.title(), e.detail(), v -> connect(e.target),
                     v -> { recent.remove(e); render(); });
+                if (hasOffline(e)) {   // its saved data, without connecting
+                    TextView o = text((ViewGroup) r, "Offline", 13, C_ACCENT, true);
+                    o.setGravity(Gravity.CENTER);
+                    o.setBackground(rounded(C_ACC_SOFT, 10));
+                    o.setPadding(dp(10), dp(6), dp(10), dp(6));
+                    o.setContentDescription("Open offline");
+                    o.setOnClickListener(v -> openOffline(e));
+                    ViewGroup g = (ViewGroup) r;   // before the ✕
+                    g.removeView(o);
+                    g.addView(o, g.getChildCount() - 1);
+                }
+            }
         }
 
         section("Nearby Bluetooth");

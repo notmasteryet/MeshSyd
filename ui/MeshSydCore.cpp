@@ -974,6 +974,7 @@ bool UITask::advertSend(bool flood) {
 }
 
 void UITask::sendAdvert(bool flood) {
+  if (noLink()) return;
   toast(advertSend(flood) ? (flood ? "Advert sent to the whole mesh" : "Advert sent to nearby nodes") : "Advert failed");
 }
 
@@ -1001,11 +1002,13 @@ void UITask::contactMessage() {
 }
 
 void UITask::contactResetPath() {
+  if (noLink()) return;
   toast(the_mesh.uiResetPath(_detail_pub) ? "Path reset \xE2\x80\x94 next message floods" : "Contact not found");
   _dirty = true;
 }
 
 void UITask::contactDelete() {
+  if (noLink()) return;
   if (!_delete_armed) { _delete_armed = true; show(CydScreen::ContactDetail); return; }
   // drop any conversation with them too
   for (int i = 0; i < CYD_MAX_CONVS; i++)
@@ -1033,6 +1036,7 @@ void UITask::traceOpen() {
 
 // Out along the hops, turn around at the last one, back the same way: a b c b a.
 void UITask::traceSend() {
+  if (noLink()) return;
   if (!_pe_n) { toast("Add at least one repeater"); return; }
   uint8_t th = trace_hsz(_pe_hsz);
   if ((2 * _pe_n - 1) * th > MAX_PATH_SIZE) { toast("Route too long to trace"); return; }
@@ -1107,6 +1111,7 @@ void UITask::pathEditTyped(const char* text) {
 
 
 void UITask::pathEditSave(bool flood) {
+  if (noLink()) return;
   bool ok;
   if (flood) ok = the_mesh.uiResetPath(_detail_pub);
   else {
@@ -1153,6 +1158,7 @@ void UITask::contactKeyEntered(const char* key) {
 }
 
 void UITask::contactTypeChosen(uint8_t type) {
+  if (noLink()) return;
   int r = the_mesh.uiAddContact(_new_ct_name, _new_ct_key, type);
   toast(r == 1 ? "Contact added" : r == -1 ? "Already in contacts" : "Contacts full");
   show(CydScreen::Contacts);
@@ -1166,6 +1172,7 @@ void UITask::messageContact(int idx) {
 }
 
 void UITask::addContactFromLink(const char* name, const char* hex_key, uint8_t type) {
+  if (noLink()) return;
   uint8_t key[32];
   if (!parse_hex(hex_key, key, 32)) { toast("The link's key isn't 64 hex digits"); return; }
   int r = the_mesh.uiAddContact(name, key, type);
@@ -1180,6 +1187,7 @@ void UITask::shareMe(bool flood) {
 
 // ---- channel invites over (encrypted) DMs ----
 void UITask::shareChannelTo(int contact_idx) {
+  if (noLink()) return;
   ChannelDetails cd; ContactInfo ci;
   if (!the_mesh.getChannel(_info_chan, cd) || !the_mesh.getContactByIdx(contact_idx, ci)) return;
   char text[96]; int n = snprintf(text, sizeof(text), INVITE_PREFIX "%s\" key ", cd.name);
@@ -1193,6 +1201,7 @@ void UITask::shareChannelTo(int contact_idx) {
 }
 
 void UITask::joinChannelFromText(const char* text) {
+  if (noLink()) return;
   const char* q = text + strlen(INVITE_PREFIX);
   const char* e = strchr(q, '"');
   const char* kp = e ? strstr(e, "key ") : nullptr;
@@ -1252,6 +1261,7 @@ void UITask::channelKeyEntered(const char* key) {
 }
 
 void UITask::addChannel(const uint8_t* secret, bool generated) {
+  if (noLink()) return;
   int idx = the_mesh.uiAddChannel(_new_ch_name, secret);
   if (idx == -2) { toast("You already have a channel with this key"); show(CydScreen::Chats); return; }
   if (idx < 0) { toast("No free channel slots (16)"); show(CydScreen::Chats); return; }
@@ -1271,6 +1281,7 @@ void UITask::openChannelInfo() {
 }
 
 void UITask::leaveChannel() {
+  if (noLink()) return;
   if (!_leave_armed) { _leave_armed = true; show(CydScreen::ChannelInfo); return; }
   if (!the_mesh.uiRemoveChannel(_info_chan)) { toast("Could not remove channel"); return; }
   for (int i = 0; i < CYD_MAX_CONVS; i++)
@@ -1317,6 +1328,7 @@ bool UITask::ignoredSender(const char* sender) const {
 }
 
 void UITask::toggleFavourite() {
+  if (noLink()) return;
   ContactInfo* c = the_mesh.lookupContactByPubKey(_detail_pub, 32);
   if (!c) return;
   bool fav = !(c->flags & 0x01);
@@ -1398,6 +1410,7 @@ void UITask::adminOpen(CydScreen target) {
 }
 
 void UITask::submitLogin(const char* password) {
+  if (noLink()) return;
   if (!clock_valid()) {
     // repeaters reject logins stamped earlier than the last one they accepted
     snprintf(_login_msg, sizeof(_login_msg), "Clock not set. Connect the phone app or wait for an advert.");
@@ -1441,6 +1454,7 @@ void UITask::onLoginResult(const ContactInfo& contact, bool ok, uint8_t permissi
 
 // Neighbours: who the repeater hears directly (REQ_TYPE_GET_NEIGHBOURS, v0), strongest first.
 void UITask::requestNeighbors() {
+  if (noLink()) return;
   uint8_t req[11] = { 0x06, 0, CYD_MAX_NEIGHBORS, 0, 0, 2 /* strongest first */, 6 /* key prefix bytes */ };
   uint32_t r = (uint32_t)millis() * 2654435761u ^ ++_tag_ctr;   // packet uniqueness
   memcpy(&req[7], &r, 4);
@@ -1482,6 +1496,7 @@ bool UITask::routeViaRepeater(const uint8_t* pub_key) {
 }
 
 void UITask::neighborRoute(int i) {
+  if (noLink()) return;
   int k = neighborContactIdx(i);
   ContactInfo ci;
   if (k < 0 || !the_mesh.getContactByIdx(k, ci)) return;
@@ -1500,6 +1515,7 @@ void UITask::neighborName(int i, bool route) {
 }
 
 void UITask::neighborAdd(int i, bool route) {
+  if (noLink()) return;
   if (i < 0 || i >= _nb_n || _nbk_pending) return;
   // the full key: 37 bytes a neighbour, 3 to a reply (130-byte buffer), same order as the list
   int off = i > 0 ? i - 1 : 0;
@@ -1557,6 +1573,7 @@ bool UITask::onUnhandledResponse(const ContactInfo& from, uint32_t tag, const ui
 }
 
 void UITask::repeaterAdvert() {
+  if (noLink()) return;
   if (isAdminFor(_detail_pub)) { sendCli("advert"); return; }
   _after_login_advert = true;
   adminOpen(CydScreen::Console);
@@ -1637,6 +1654,7 @@ bool UITask::channelIsPublic(const ChannelDetails& cd) {
 const char* UITask::regionName() const { return the_mesh.uiDefaultScope(); }
 
 void UITask::setRegion(const char* name) {
+  if (noLink()) return;
   char t[48];
   if (!the_mesh.uiSetDefaultScope(name)) { toast("Couldn't set the region"); return; }
   if (regionName()[0]) snprintf(t, sizeof(t), "Region: %s", regionName());
@@ -1648,6 +1666,7 @@ bool UITask::repeatOn() const { return the_mesh.uiRepeatEnabled(); }
 uint32_t UITask::repeatCount() const { return the_mesh.ui_fwd_count; }
 
 void UITask::toggleRepeat() {
+  if (noLink()) return;
   bool on = !the_mesh.uiRepeatEnabled();
   char t[48];
   // MeshSyd firmware allows repeat at any frequency (MESHSYD_ANY_REPEAT_FREQ); a stock node
@@ -1663,6 +1682,7 @@ void UITask::toggleRepeat() {
 }
 
 void UITask::requestStatus() {
+  if (noLink()) return;
   uint32_t timeout = 0;
   if (the_mesh.uiSendStatusReq(_detail_pub, timeout) == MSG_SEND_FAILED) { toast("Status request failed"); return; }
   _status_pending = true;
@@ -1697,6 +1717,7 @@ void UITask::consoleAppend(const char* prefix, const char* text) {
 }
 
 void UITask::sendCli(const char* cmd) {
+  if (noLink()) return;
   uint32_t timeout = 0;
   consoleAppend("> ", cmd);
   if (the_mesh.uiSendCli(_admin_pub, cmd, timeout) == MSG_SEND_FAILED) consoleAppend("", "(send failed)");
@@ -1707,6 +1728,7 @@ void UITask::sendCli(const char* cmd) {
 // Ping = trace round trip along the contact's stored route. Only repeaters (and room servers)
 // forward traces, so for a person the trace turns around at the last repeater before them.
 void UITask::contactPing() {
+  if (noLink()) return;
   ContactInfo* ci = the_mesh.lookupContactByPubKey(_detail_pub, 32);
   if (!ci) return;
   bool fwd = ci->type == ADV_TYPE_REPEATER || ci->type == ADV_TYPE_ROOM;
@@ -1889,6 +1911,7 @@ bool UITask::fmtMentions(const char* in, char* out, size_t n) const {
 }
 
 void UITask::sendCompose(const char* text, uint8_t route) {
+  if (noLink()) return;
   _reply_to[0] = 0;
   if (_open_conv < 0 || !text || !text[0]) return;
   CydConv& c = _convs[_open_conv];
@@ -1981,6 +2004,7 @@ void UITask::radioStep(int field) {
 int8_t UITask::maxTxPower() const { return the_mesh.uiMaxTxPower(); }
 
 void UITask::radioApply() {
+  if (noLink()) return;
   bool radio = !feq(_rf_freq, _node_prefs->freq, 0.0005f) || !feq(_rf_bw, _node_prefs->bw, 0.05f) ||
                _rf_sf != _node_prefs->sf || _rf_cr != _node_prefs->cr;
   if (radio && !the_mesh.uiSetRadio(_rf_freq, _rf_bw, _rf_sf, _rf_cr)) { toast("The node refused these settings"); return; }
@@ -1992,6 +2016,7 @@ void UITask::radioApply() {
 
 // ---- Settings > Node: identity key ----
 bool UITask::nodeKeyHex(char* out, size_t n) {
+  if (noLink()) return false;
   uint8_t k[64];
   int r = the_mesh.uiExportKey(k);
   if (r != 1) { toast(r < 0 ? "This node's firmware doesn't allow key export" : "Couldn't read the key"); return false; }
@@ -2001,6 +2026,7 @@ bool UITask::nodeKeyHex(char* out, size_t n) {
 }
 
 void UITask::nodeKeyImport(const char* hex) {
+  if (noLink()) return;
   uint8_t k[64]; int nb = 0, hi = -1;
   for (const char* p = hex; *p && nb <= 64; p++) {
     char c = *p; int v = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -2;
@@ -2018,6 +2044,7 @@ void UITask::nodeKeyImport(const char* hex) {
 }
 
 void UITask::setNodeName(const char* name) {
+  if (noLink()) return;
   if (!name || !name[0]) return;
   strncpy(_node_prefs->node_name, name, sizeof(_node_prefs->node_name) - 1);
   _node_prefs->node_name[sizeof(_node_prefs->node_name) - 1] = 0;
@@ -2053,6 +2080,20 @@ bool mesh_time_offset(int32_t* out, int* samples) {
 // =====================================================================
 // shared start-up and periodic work (called from each view's begin() / loop())
 // =====================================================================
+// Desktop/Android offline (a node's saved data, no link): anything that would talk to the node says so.
+bool UITask::offline() const {
+#ifdef MESHSYD_HOST
+  return the_mesh.uiOffline();
+#else
+  return false;
+#endif
+}
+bool UITask::noLink() {
+  if (!offline()) return false;
+  toast("Offline \xC2\xB7 no node connected");
+  return true;
+}
+
 void UITask::coreBegin(DisplayDriver* disp, SensorManager* sensors, NodePrefs* node_prefs) {
   g_ui = this;
 #ifndef MESHSYD_HOST

@@ -229,16 +229,17 @@ void meshsyd_notify(const char*, const char*) {}   // desktop: no system notific
 #endif
 #ifdef __ANDROID__
 // android/app/src/main/cpp/android_glue.cpp
-meshsyd::Transport* androidLinkTransport(std::string* err, std::string* label);
+meshsyd::Transport* androidLinkTransport(std::string* err, std::string* label, std::string* offline_id);
 void androidSetup();
 void androidConnectFailed(const std::string& why);
-void androidConnected(const std::string& node_name);
+void androidConnected(const std::string& node_name, const std::string& id, bool offline);
 void androidRestart(const std::string& why);
 bool androidTakeLink(std::string* url);   // a meshcore:// link the activity was opened with
 // Back to the connection screen: the activity restarts the process (LVGL/UI are singletons), so this
 // thread just waits to be killed.
 [[noreturn]] static void restartToConnect(const std::string& why) {
   fprintf(stderr, "MeshSyd: back to the connection screen%s%s\n", why.empty() ? "" : ": ", why.c_str());
+  the_mesh.saveState();   // the node snapshot for offline browsing, with the last changes
   fflush(stderr);
   androidRestart(why);
   for (;;) SDL_Delay(1000);
@@ -306,35 +307,51 @@ static int run(int argc, char** argv) {
 
   std::string err;
   std::string label = argv[1];
+  // saved state (history, MeshSyd prefs, node snapshot) per node: <base>/<first 4 bytes of its public key>
+  static std::string base = getenv("MESHSYD_HOME") ? getenv("MESHSYD_HOME") : std::string(getenv("HOME") ? getenv("HOME") : ".") + "/.meshsyd";
+  std::string offline_id;   // offline: browse a node's saved data, no link ("offline" = the last node)
+  if (!strncmp(argv[1], "offline", 7) && (argv[1][7] == 0 || argv[1][7] == ':')) {
+    offline_id = argv[1][7] ? argv[1] + 8 : "";
+    if (offline_id.empty()) { FILE* f = fopen((base + "/last").c_str(), "r"); char b[16] = ""; if (f) { if (!fgets(b, sizeof(b), f)) b[0] = 0; fclose(f); } offline_id = std::string(b).substr(0, 8); }
+    if (offline_id.empty()) return fail("offline: no node has been connected yet");
+  }
 #ifdef __ANDROID__
-  if (!strcmp(argv[1], "link")) {   // MeshSydActivity's connection screen: USB, Bluetooth or TCP
+  else if (!strcmp(argv[1], "link")) {   // MeshSydActivity's connection screen: USB, Bluetooth, TCP, or offline
     for (;;) {   // until a node answers; a failed attempt goes back to the screen with the reason
-      g_port.t = androidLinkTransport(&err, &label);
+      g_port.t = androidLinkTransport(&err, &label, &offline_id);
+      if (!offline_id.empty()) {   // "Open offline" on a Recent node
+        if (the_mesh.startOffline(base + "/" + offline_id, &g_prefs, &err)) break;
+        offline_id.clear(); androidConnectFailed(err); continue;
+      }
       if (!g_port.t && err.empty()) { fflush(stderr); _exit(0); }   // the user quit
       if (!g_port.t) { androidConnectFailed(err); continue; }
       fprintf(stderr, "MeshSyd: connecting to %s ...\n", label.c_str());
       if (the_mesh.start(kAppName, &g_prefs, &err)) break;
       androidConnectFailed(err);   // the screen names the target itself
     }
-    androidConnected(g_prefs.node_name);
-  } else
+  }
 #endif
-  {
+  else {
     g_port.t = openTransport(argv[1], &err);   // /dev/... = USB serial, host:port = TCP (WiFi companion, fake node)
     if (!g_port.t) return fail(err);
     fprintf(stderr, "MeshSyd: connecting to %s ...\n", label.c_str());
     if (!the_mesh.start(kAppName, &g_prefs, &err)) return fail(label + ": " + err);
   }
-  g_iface.connected = true;
-  {   // saved state (history, MeshSyd prefs) per node: <home>/<first 4 bytes of its public key>
-    static std::string base = getenv("MESHSYD_HOME") ? getenv("MESHSYD_HOME") : std::string(getenv("HOME") ? getenv("HOME") : ".") + "/.meshsyd";
+  if (!offline_id.empty() && !the_mesh.uiOffline() && !the_mesh.startOffline(base + "/" + offline_id, &g_prefs, &err))
+    return fail("offline " + offline_id + ": " + err);
+  g_iface.connected = !the_mesh.uiOffline();
+  {
     char id[9]; const uint8_t* k = the_mesh.selfPubKey();
     snprintf(id, sizeof(id), "%02x%02x%02x%02x", k[0], k[1], k[2], k[3]);
     mkdir(base.c_str(), 0700);
     setenv("MESHSYD_HOME", (base + "/" + id).c_str(), 1);
     setenv("MESHSYD_FEED_CONF", (base + "/mqtt.conf").c_str(), 1);   // the MQTT feed: one for the app
+    if (!the_mesh.uiOffline()) { FILE* f = fopen((base + "/last").c_str(), "w"); if (f) { fprintf(f, "%s\n", id); fclose(f); } }
+#ifdef __ANDROID__
+    if (!strcmp(argv[1], "link")) androidConnected(g_prefs.node_name, id, the_mesh.uiOffline());
+#endif
   }
-  fprintf(stderr, "MeshSyd: connected to %s, %d contacts\n", g_prefs.node_name, the_mesh.getNumContacts());
+  fprintf(stderr, "MeshSyd: %s %s, %d contacts\n", the_mesh.uiOffline() ? "offline:" : "connected to", g_prefs.node_name, the_mesh.getNumContacts());
 
   SDL_Window* win = nullptr; SDL_Renderer* ren = nullptr;
 #ifdef __ANDROID__
@@ -510,6 +527,7 @@ static int run(int argc, char** argv) {
     }
     SDL_Delay(background ? 20 : 4);
   }
+  the_mesh.saveState();   // the node snapshot for offline browsing, with the last changes
   if (g_big) SDL_DestroyTexture(g_big);
   if (g_tex) SDL_DestroyTexture(g_tex);
   if (ren) SDL_DestroyRenderer(ren);

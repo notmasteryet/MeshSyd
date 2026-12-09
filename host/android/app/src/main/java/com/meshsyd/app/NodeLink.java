@@ -12,6 +12,7 @@ public final class NodeLink {
     static native void nativeOnData(byte[] data);
     static native void nativeOnState(int state);
     static native void nativeSetTcpTarget(String target);
+    static native void nativeOpenOffline(String id);   // browse a node's saved data (no link)
     static native void nativeSetImeInset(int px);
     static native void nativeOpenLink(String url);   // meshcore://contact/add?... / channel/add?...   // window pixels covered by the system keyboard
 
@@ -32,10 +33,11 @@ public final class NodeLink {
         MeshSydActivity a = activity;
         if (a != null) a.runOnUiThread(() -> a.connectFailed(why));
     }
-    /** The node answered: hide the screen; remember it in Recent under its name. */
-    public static void onConnected(String nodeName) {
+    /** The node answered (or its saved data opened offline: id starts with "!"): hide the screen; remember it
+     *  in Recent under its name and data folder id. */
+    public static void onConnected(String nodeName, String id) {
         MeshSydActivity a = activity;
-        if (a != null) a.runOnUiThread(() -> a.connected(nodeName));
+        if (a != null) a.runOnUiThread(() -> a.connected(nodeName, id));
     }
     /** Disconnect (Home) or the link dropped: restart into the connection screen. */
     public static void restart(String why) {

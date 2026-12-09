@@ -362,7 +362,17 @@ void UITask::buildHome() {
   lv_obj_set_style_pad_hor(sb, DPS(8), 0);
   lv_obj_t* nml = label(sb, _node_prefs->node_name, &F12B, C_TXT);
   lv_label_set_long_mode(nml, LV_LABEL_LONG_DOT);
-  lv_obj_set_style_max_width(nml, DPS(SW() - (repeatOn() ? 150 : 90) - (regionName()[0] ? 60 : 0)), 0);
+  lv_obj_set_style_max_width(nml, DPS(SW() - (repeatOn() ? 150 : 90) - (regionName()[0] ? 60 : 0) - (offline() ? 60 : 0)), 0);
+  if (offline()) {   // a node's saved data, no link: read-only
+    lv_obj_t* oc = row(sb, 16, 3);
+    lv_obj_set_width(oc, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_hor(oc, DPS(6), 0);
+    lv_obj_set_style_radius(oc, DPS(8), 0);
+    lv_obj_set_style_bg_color(oc, lv_color_hex(0x3A2E10), 0);
+    lv_obj_set_style_bg_opa(oc, LV_OPA_COVER, 0);
+    lv_obj_t* ol = label(oc, "Offline", &F10, C_AMBER_TXT);
+    lv_obj_set_style_text_font(ol, &inter_10, 0);
+  }
   spacer(sb);
   if (regionName()[0]) {   // floods are scoped to a region
     label(sb, I_TOWER, &icons_14, C_ACCENT);
@@ -413,10 +423,11 @@ void UITask::buildHome() {
   if (g_disconnect_cb) {   // host app: back to its connection screen
     lv_obj_t* db = box(sb, 66, 18, C_CARD2, 9);
     pressable(db, C_KEY);
-    lv_obj_t* dl = label(db, "Disconnect", &F10, C_TXT2);
+    lv_obj_t* dl = label(db, offline() ? "Close" : "Disconnect", &F10, C_TXT2);
     lv_obj_set_style_text_font(dl, &inter_10, 0);
     lv_obj_center(dl);
     lv_obj_add_event_cb(db, [](lv_event_t* e) {
+      if (g_ui->offline()) { if (g_disconnect_cb) g_disconnect_cb(); return; }   // nothing to lose
       confirm_modal("Disconnect?", "Close the link to this node and go back to the connection screen.",
                     "Disconnect", [](lv_event_t* e) { close_modal(); if (g_disconnect_cb) g_disconnect_cb(); }, nullptr);
     }, LV_EVENT_CLICKED, nullptr);
@@ -565,6 +576,7 @@ void UITask::buildHome() {
   }
   snprintf(st[3].v, sizeof(st[3].v), "%d%%", pct);
   st[3].col = pct > 40 ? C_GREEN : pct > 20 ? C_AMBER_TXT : C_RED;
+  if (mv == 0) { snprintf(st[3].v, sizeof(st[3].v), "--"); st[3].col = C_TXT3; }   // not read (yet / offline)
   snprintf(st[0].v, sizeof(st[0].v), "%d", nheard);
   float rssi = radio_driver.getLastRSSI();
   fmt_dbm(st[1].v, sizeof(st[1].v), rssi < -0.5f ? (int)(rssi - 0.5f) : 0, false);
