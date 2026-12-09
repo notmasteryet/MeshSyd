@@ -7,7 +7,7 @@
 #include <math.h>
 #include "MyMesh.h"
 
-#define MESHSYD_VERSION "0.3"
+#define MESHSYD_VERSION "0.4"
 #define INVITE_PREFIX "Join channel \""
 #define CLOCK_SEED 1772323200UL   // ESP32RTCClock restarts here (1 Mar 2026) after a reboot without the phone
 
