@@ -808,7 +808,11 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
   lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_scroll_dir(list, LV_DIR_VER);
   style_scrollbar(list);
-  lv_obj_set_flex_align(list, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  // short chats sit at the bottom: a spacer on top takes the free room (not flex END: LVGL can't scroll to
+  // content that overflows above the start)
+  lv_obj_t* fill = col(list, lv_pct(100), 0, 0);
+  lv_obj_set_flex_grow(fill, 1);
+  lv_obj_clear_flag(fill, LV_OBJ_FLAG_SCROLLABLE);
 
   lv_obj_t* last = nullptr;
   int start = (_msg_head + CYD_MAX_MSGS - _msg_count) % CYD_MAX_MSGS;
@@ -2570,7 +2574,32 @@ void UITask::goBack() {
 #endif
 }
 
+// A rebuild of the same screen (new data) keeps where the user scrolled: the scroll offsets of its scrollable
+// areas, matched by their order in the object tree (a rebuild has the same structure). A list that was at its
+// end stays there (a conversation keeps following new messages).
+struct ScrollMark { uint16_t idx; lv_coord_t y, bottom; };
+static void scroll_walk(lv_obj_t* o, uint16_t& idx, ScrollMark* marks, int& n, int max, bool save) {
+  uint16_t me = idx++;
+  if (lv_obj_has_flag(o, LV_OBJ_FLAG_SCROLLABLE)) {
+    if (save) {
+      lv_coord_t top = lv_obj_get_scroll_top(o), bot = lv_obj_get_scroll_bottom(o);
+      if ((top > 0 || bot > 0) && n < max) marks[n++] = { me, lv_obj_get_scroll_y(o), bot };
+    } else {
+      for (int i = 0; i < n; i++)
+        if (marks[i].idx == me) {
+          if (marks[i].bottom <= 2 && lv_obj_get_scroll_bottom(o) <= 2) break;   // at the end before and now
+          lv_obj_scroll_to_y(o, marks[i].y, LV_ANIM_OFF);
+          break;
+        }
+    }
+  }
+  for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) scroll_walk(lv_obj_get_child(o, i), idx, marks, n, max, save);
+}
+
 void UITask::show(CydScreen s) {
+  ScrollMark marks[6]; int nmarks = 0;
+  const bool rebuild = s == _screen;
+  if (rebuild) { uint16_t idx = 0; scroll_walk(lv_scr_act(), idx, marks, nmarks, 6, true); }
   if (g_toast && s != _screen) { /* keep toast across screens */ }
   if (s != CydScreen::ContactName) _nbk_naming = false;
   if (s != CydScreen::Compose) _reply_to[0] = 0;
@@ -2617,6 +2646,7 @@ void UITask::show(CydScreen s) {
     case CydScreen::MsgInfo:      buildMsgInfo(); break;
     case CydScreen::Neighbors:    buildNeighbors(); break;
   }
+  if (rebuild && nmarks) { lv_obj_update_layout(lv_scr_act()); uint16_t idx = 0; scroll_walk(lv_scr_act(), idx, marks, nmarks, 6, false); }
   _dirty = false;
 #ifdef MESH_DEBUG
   Serial.printf("MeshSyd: screen %d built, heap free %u, largest %u, min %u\n", (int)s, ESP.getFreeHeap(),
