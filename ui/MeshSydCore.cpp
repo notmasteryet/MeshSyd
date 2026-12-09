@@ -458,6 +458,13 @@ void UITask::onRxPacket(const mesh::Packet* pkt) {
     }
   }
   if (!ok) return;
+  feiAdd(who, fe);
+#endif
+}
+
+void UITask::feiAdd(const uint8_t who[6], float fe) {
+#ifndef MESHSYD_HOST
+  if (isnan(fe)) return;
   if (!_fei) { _fei = (CydFei*)calloc(CYD_FEI_SLOTS, sizeof(CydFei)); if (!_fei) return; }
   CydFei* s = nullptr; CydFei* old = &_fei[0];
   for (int i = 0; i < CYD_FEI_SLOTS; i++) {
@@ -1704,6 +1711,12 @@ void UITask::contactPing() {
   for (int i = (fwd ? hops : hops - 1) - 1; i >= 0; i--) { memcpy(&path[n], &ci->out_path[i * hsz], hsz); n += hsz; }
   uint8_t flags = hsz == 1 ? 0 : hsz == 2 ? 1 : hsz == 4 ? 2 : 3;
   uint32_t timeout = 0;
+  // The reply's last leg comes from the first hop of the route (or the node itself when it's direct):
+  // its frequency error is that node's crystal offset.
+#ifndef MESHSYD_HOST
+  if (hops == 0) { memcpy(_ping_from, ci->id.pub_key, 6); _ping_from_ok = true; }
+  else _ping_from_ok = unique_contact_by_hash(&ci->out_path[0], hsz, _ping_from);
+#endif
   _ping_tag = esp_random();
   if (!the_mesh.uiSendTrace(path, n, flags, _ping_tag, timeout)) {
     snprintf(_ping_result, sizeof(_ping_result), "Ping failed to send");
@@ -1742,7 +1755,17 @@ void UITask::onTraceRecv(mesh::Packet* pkt, uint32_t tag, uint32_t auth_code, ui
   for (int i = 0; i < hops && len < (int)sizeof(_ping_result) - 8; i++)
     len += snprintf(_ping_result + len, sizeof(_ping_result) - len, "%s%d", i ? " / " : " \xC2\xB7 SNR ", (int8_t)path_snrs[i] / 4);
   if (len < (int)sizeof(_ping_result) - 8)
-    snprintf(_ping_result + len, sizeof(_ping_result) - len, "%s%d dB", hops ? " / " : " \xC2\xB7 SNR ", (int)pkt->getSNR());
+    len += snprintf(_ping_result + len, sizeof(_ping_result) - len, "%s%d dB", hops ? " / " : " \xC2\xB7 SNR ", (int)pkt->getSNR());
+#ifndef MESHSYD_HOST
+  float fe = radio_driver.getLastFreqError();   // of the node that sent the last leg (the reply just arrived)
+  if (!isnan(fe) && len > 0 && len < (int)sizeof(_ping_result) - 24) {
+    char f[16]; fmt_fei((int32_t)lroundf(fe), f, sizeof(f));
+    ContactInfo* by = _ping_from_ok && hops ? the_mesh.lookupContactByPubKey(_ping_from, 6) : nullptr;
+    if (by && by->name[0]) snprintf(_ping_result + len, sizeof(_ping_result) - len, " \xC2\xB7 %s (%.10s)", f, by->name);
+    else snprintf(_ping_result + len, sizeof(_ping_result) - len, " \xC2\xB7 %s", f);
+    if (_ping_from_ok) feiAdd(_ping_from, fe);
+  }
+#endif
   _dirty = true;
 }
 

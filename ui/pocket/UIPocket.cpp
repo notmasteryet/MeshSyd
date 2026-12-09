@@ -1075,7 +1075,7 @@ void UITask::buildContactDetail() {
   for (int i = 0; i < 4; i++) {
     small(card, ks[i], C_TXT3);
     lv_obj_t* v = label(card, vs[i], &F12, i == 3 && _ping_result[0] ? C_ACCENT : C_TXT);
-    lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(v, i == 3 ? LV_LABEL_LONG_WRAP : LV_LABEL_LONG_DOT);   // ping: RTT, SNRs, freq error
     lv_obj_set_width(v, lv_pct(100));
   }
 

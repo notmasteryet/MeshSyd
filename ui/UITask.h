@@ -220,7 +220,9 @@ private:
   bool      _delete_armed = false;
   uint32_t  _ping_tag = 0;
   unsigned long _ping_sent = 0, _ping_deadline = 0;
-  char      _ping_result[64] = "";
+  char      _ping_result[96] = "";
+  uint8_t   _ping_from[6] = {0};   // who sends the reply its last leg to us (first hop, or the node); [0..5] 0: unknown
+  bool      _ping_from_ok = false;
   // route editor
   uint8_t   _pe_path[8][4];   // hop hashes (up to 4 bytes each)
   uint8_t   _pe_n = 0, _pe_hsz = 1;
@@ -491,6 +493,7 @@ public:
   const char* regionName() const;        // default flood scope, "" = none
   void setRegion(const char* name);
   void onRxPacket(const mesh::Packet* pkt) override;
+  void feiAdd(const uint8_t who[6], float hz);   // per-node frequency error stats
   bool freqError(const uint8_t* pub, char* buf, size_t n, bool compact) const;   // false: nothing measured
   void onLoginResult(const ContactInfo &contact, bool ok, uint8_t permissions) override;
   void onStatusResult(const ContactInfo &contact, const uint8_t *data, uint8_t len) override;

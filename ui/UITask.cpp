@@ -1406,8 +1406,9 @@ void UITask::buildContactDetail() {
     lv_obj_t* k = label(r, rows_k[i], &F12, C_TXT2);
     lv_obj_set_width(k, DPS(70));
     lv_obj_t* v = label(r, rows_v[i], &F12, i == 3 && _ping_result[0] ? C_ACCENT : C_TXT);
-    lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(v, i == 3 ? LV_LABEL_LONG_WRAP : LV_LABEL_LONG_DOT);   // ping: RTT, SNRs, freq error
     lv_obj_set_flex_grow(v, 1);
+    if (i == 3) { lv_obj_set_height(r, LV_SIZE_CONTENT); lv_obj_set_style_min_height(r, DPS(28), 0); lv_obj_set_style_pad_ver(r, DPS(5), 0); }
     lv_obj_set_style_text_align(v, LV_TEXT_ALIGN_RIGHT, 0);
   }
 
