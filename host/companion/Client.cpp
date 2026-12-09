@@ -380,6 +380,15 @@ void Client::getCustomVars(Cb<std::string> cb) {
   enqueue(std::move(p));
 }
 
+void Client::setCustomVar(const std::string& name, const std::string& value, DoneCb cb) {
+  Pending p;
+  p.payload = { CMD_SET_CUSTOM_VAR };
+  std::string kv = name + ":" + value;
+  p.payload.insert(p.payload.end(), kv.begin(), kv.end());
+  expectOk(p, cb);
+  enqueue(std::move(p));
+}
+
 static Client::Cb<SentInfo> noop_sent() { return [](const SentInfo*, int) {}; }
 
 void Client::addUpdateContact(const Contact& c, DoneCb cb) {

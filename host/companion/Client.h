@@ -145,6 +145,7 @@ public:
   void getBattery(Cb<uint16_t> cb);   // millivolts
   void getSelfTelemetry(Cb<SelfTelemetry> cb);   // the node's own sensors (GPS position if on with a fix)
   void getCustomVars(Cb<std::string> cb);       // "name:value,..." (e.g. "gps:1,gps_interval:900")
+  void setCustomVar(const std::string& name, const std::string& value, DoneCb cb);   // e.g. "gps", "1"
   void syncMessages();                // drain the node's offline queue (also automatic on MSG_WAITING)
 
   // Reads the transport (waiting up to timeout_ms), dispatches frames, times out stuck commands and

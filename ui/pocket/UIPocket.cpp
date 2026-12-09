@@ -758,7 +758,7 @@ void UITask::buildChats() {
     avatar(r, 24, c.name, false, c.is_channel);
     lv_obj_t* tc = col(r, 1, LV_SIZE_CONTENT, 0);
     lv_obj_set_flex_grow(tc, 1);
-    lv_obj_t* nm = label(tc, c.name, &F12B, C_TXT);
+    lv_obj_t* nm = label(tc, c.name, &F12B, c.muted ? C_TXT3 : C_TXT);
     lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
     lv_obj_set_width(nm, lv_pct(100));
     lv_obj_t* last = small(tc, c.last[0] ? c.last : (c.is_channel ? "Channel" : "No messages"), C_TXT2);
@@ -769,6 +769,7 @@ void UITask::buildChats() {
     char w[12]; fmt_when(c.last_ts, w, sizeof(w));
     small(rc, w, c.unread ? C_AMBER_TXT : C_TXT3);
     if (c.unread) badge(rc, c.unread);
+    else if (c.muted) small(rc, "muted", C_TXT3);
   }
   // start on the newest chat, or on + when there are none
   lv_group_focus_obj(first ? first : plus);
@@ -1364,6 +1365,9 @@ void UITask::buildChannelInfo() {
   lv_obj_set_style_pad_top(right, DPS(14), 0);
   lv_obj_t* sh = pub ? nullptr   // private channel only: send its key to a contact
                      : btn(right, "Share via DM", lv_pct(100), 30, C_ACCENT, C_ACC_INK, nav_cb, (void*)(intptr_t)CydScreen::SharePick);
+  bool muted = convMuted(infoChanConv());   // no unread count, LED or wake; messages still kept
+  btn(right, muted ? "Unmute" : "Mute", lv_pct(100), 30, C_CARD2, muted ? C_ACCENT : C_TXT2,
+      [](lv_event_t* e) { g_ui->toggleMute(g_ui->infoChanConv()); });
   lv_obj_t* lv;
   if (_leave_armed) lv = btn(right, "Confirm leave", lv_pct(100), 30, 0x5A1F1F, C_RED, [](lv_event_t* e) { g_ui->leaveChannel(); });
   else lv = btn(right, "Leave", lv_pct(100), 30, C_CARD2, C_RED, [](lv_event_t* e) { g_ui->leaveChannel(); });

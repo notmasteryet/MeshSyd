@@ -576,6 +576,16 @@ void MyMesh::loop() {
   }
 }
 
+bool MyMesh::uiSetGps(bool on) {
+  if (_gps_set < 0) return false;
+  if (!waitOk([&](Client::DoneCb cb) { _c.setCustomVar("gps", on ? "1" : "0", cb); })) return false;
+  _gps_set = on ? 1 : 0;
+  _gps_fix = false;
+  _next_gps = 0;   // on: ask for a fix now
+  _next_vars = millis() + 30000;
+  return true;
+}
+
 int MyMesh::uiGps(double* lat, double* lon, double* alt, uint32_t* age_s) const {
   if (_gps_set < 0) return 0;
   if (_gps_set == 0) return 1;

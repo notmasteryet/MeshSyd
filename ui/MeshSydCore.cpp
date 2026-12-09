@@ -318,7 +318,7 @@ void UITask::addMsg(int conv, bool out, const char* sender, const char* text, ui
   CydConv& c = _convs[conv];
   conv_set_last(c, m);
   bool viewing = _screen_on && (_screen == CydScreen::Conversation || _screen == CydScreen::Compose) && _open_conv == conv;
-  if (!out && !viewing && !quiet) {
+  if (!out && !viewing && !quiet && !c.muted) {
     c.unread++;
     ledFlash(c.is_channel ? LED_GREEN : LED_AMBER, 3);
     _led_remind = millis();
@@ -659,10 +659,11 @@ void UITask::onMessageRecv(mesh::Packet* pkt, const ContactInfo& from, uint8_t t
   }
   int k = findOrAddContactConv(from);
   addMsg(k, false, from.name, text, clock_valid() ? now_epoch() : sender_timestamp, 0, 0);
+  noteArrival(pkt);
+  if (convMuted(k)) return;
 #ifdef MESHSYD_HOST
   meshsyd_notify(from.name, text);
 #endif
-  noteArrival(pkt);
   wake();
 }
 
@@ -687,6 +688,13 @@ void UITask::onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& cd, const c
   if (feedPromote(k, sender, body, pkt)) return;   // the feed brought it first; now our radio has it too
 #endif
   addMsg(k, false, sender, body, now_epoch(), 0, 0);
+  if (convMuted(k)) {   // stored, nothing else
+#ifdef MESHSYD_HOST
+    if (pkt) _msgs[(_msg_head + CYD_MAX_MSGS - 1) % CYD_MAX_MSGS].sts = pkt->sent_ts;
+#endif
+    noteArrival(pkt);
+    return;
+  }
 #ifdef MESHSYD_HOST
   if (pkt) _msgs[(_msg_head + CYD_MAX_MSGS - 1) % CYD_MAX_MSGS].sts = pkt->sent_ts;
   {
@@ -787,7 +795,7 @@ bool UITask::feedPromote(int conv, const char* sender, const char* body, const m
     if (pkt) { float s = pkt->getSNR() * 4; m.snr4 = (int8_t)(s > 127 ? 127 : s < -128 ? -128 : s); }
     CydConv& c = _convs[conv];
     bool viewing = _screen_on && (_screen == CydScreen::Conversation || _screen == CydScreen::Compose) && _open_conv == conv;
-    if (!viewing) c.unread++;
+    if (!viewing && !c.muted) c.unread++;
     _dirty = true;
     historyChanged();
     return true;
@@ -1335,6 +1343,28 @@ void UITask::openChannelInfo() {
   _info_chan = _convs[_open_conv].chan_idx;
   _leave_armed = false;
   show(CydScreen::ChannelInfo);
+}
+
+void UITask::toggleGps() {
+#ifdef MESHSYD_HOST
+  if (noLink()) return;
+  int st = the_mesh.uiGps(nullptr, nullptr, nullptr, nullptr);
+  if (!st) return;
+  bool on = st == 1;
+  if (!the_mesh.uiSetGps(on)) { toast("Could not change the GPS setting"); return; }
+  toast(on ? "GPS on \xC2\xB7 waiting for a fix" : "GPS off");
+  _dirty = true;
+#endif
+}
+
+void UITask::toggleMute(int conv) {
+  if (conv < 0 || conv >= CYD_MAX_CONVS || !_convs[conv].used) return;
+  CydConv& c = _convs[conv];
+  c.muted = !c.muted;
+  if (c.muted) c.unread = 0;   // nothing waiting from it any more
+  toast(c.muted ? "Muted: no alerts from this chat" : "Unmuted");
+  _dirty = true;
+  historyChanged();
 }
 
 void UITask::leaveChannel() {

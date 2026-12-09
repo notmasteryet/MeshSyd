@@ -131,6 +131,7 @@ public:
   // The node's GPS: 0 = none (no "gps" setting), 1 = off, 2 = on, no fix yet, 3 = fix (lat/lon deg, alt m,
   // age_s since the fix was read).
   int uiGps(double* lat, double* lon, double* alt, uint32_t* age_s) const;
+  bool uiSetGps(bool on);   // the node's "gps" setting (local to the node; nothing is transmitted)
   int uiImportKey(const uint8_t key[64]);
   bool uiSetDefaultScope(const char* name);       // region; empty = none (node fw with flood scopes)
   bool uiSetFavourite(const uint8_t* pub_key, bool fav);   // contact flags bit 0 (shared with the app)

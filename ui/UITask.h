@@ -172,7 +172,8 @@ struct CydConv {
   uint16_t unread;
   uint32_t last_ts;
   char     name[32];
-  char     last[56];
+  char     last[55];
+  uint8_t  muted;         // no unread count, LED, screen wake or notification (was last[55]: always 0 in old files)
 };
 
 struct CydPrefs {
@@ -477,6 +478,10 @@ public:
   void addChannel(const uint8_t* secret, bool generated);
   void openChannelInfo();
   void leaveChannel();
+  void toggleGps();   // host: the node's GPS on/off (nodes that have one)
+  void toggleMute(int conv);   // channels (any conversation works)
+  int  infoChanConv() { return _info_chan < 0 ? -1 : findOrAddChannelConv(_info_chan, nullptr); }
+  bool convMuted(int conv) const { return conv >= 0 && conv < CYD_MAX_CONVS && _convs[conv].muted; }
   void contactNameEntered(const char* name);
   void contactKeyEntered(const char* key);
   void contactTypeChosen(uint8_t type);

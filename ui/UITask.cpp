@@ -714,9 +714,10 @@ void UITask::chatList(lv_obj_t* parent) {
     lv_obj_t* tc = col(r, 1, LV_SIZE_CONTENT, 1);
     lv_obj_set_flex_grow(tc, 1);
     lv_obj_t* l1 = row(tc, LV_SIZE_CONTENT, 6);
-    lv_obj_t* nm = label(l1, c.name, &F12B, C_TXT);
+    lv_obj_t* nm = label(l1, c.name, &F12B, c.muted ? C_TXT3 : C_TXT);
     lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
     lv_obj_set_flex_grow(nm, 1);
+    if (c.muted) { lv_obj_t* mu = label(l1, "muted", &F10, C_TXT3); lv_obj_set_style_text_font(mu, &inter_10, 0); }
     char w[12]; fmt_when(c.last_ts, w, sizeof(w));
     lv_obj_t* wl = label(l1, w, &F10, c.unread ? C_AMBER_TXT : C_TXT3);
     lv_obj_set_style_text_font(wl, &inter_10, 0);
@@ -1981,6 +1982,14 @@ void UITask::buildChannelInfo() {
     lv_obj_add_event_cb(lv_obj_get_child(r0, 0), nav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)CydScreen::SharePick);
     lv_obj_set_width(lv_obj_get_child(r0, 0), DPS(160));
   }
+  {   // mute: messages still arrive and are kept; no unread count, LED, wake or notification
+    lv_obj_t* rm = row(body, 40, 0);
+    lv_obj_set_flex_align(rm, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    bool muted = convMuted(infoChanConv());
+    action_btn(rm, I_BELL, muted ? "Unmute" : "Mute", C_CARD2, muted ? C_ACCENT : C_TXT2,
+               [](lv_event_t* e) { g_ui->toggleMute(g_ui->infoChanConv()); });
+    lv_obj_set_width(lv_obj_get_child(rm, 0), DPS(160));
+  }
   lv_obj_t* r = row(body, 40, 0);
   lv_obj_set_flex_align(r, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   if (_leave_armed) action_btn(r, I_CLOSE, "Confirm leave", 0x5A1F1F, C_RED, [](lv_event_t* e) { g_ui->leaveChannel(); });
@@ -2446,6 +2455,18 @@ void UITask::buildSettings() {
   else if (hasConnection()) snprintf(bt, sizeof(bt), "Connected");
   else snprintf(bt, sizeof(bt), "PIN %06lu", (unsigned long)the_mesh.getBLEPin());
   settings_row(g1, I_BT, C_AMBER, "Bluetooth", bt, false, [](lv_event_t* e) { g_ui->toggleBluetooth(); }, false);
+#ifdef MESHSYD_HOST
+  {   // the node's GPS, when it has one (custom var "gps"): tap toggles; the position is on Home
+    double la, lo, al; uint32_t age;
+    int gs = the_mesh.uiGps(&la, &lo, &al, &age);
+    char gv[40];
+    if (gs == 1) snprintf(gv, sizeof(gv), "Off");
+    else if (gs == 2) snprintf(gv, sizeof(gv), "On \xC2\xB7 no fix yet");
+    else if (gs == 3) snprintf(gv, sizeof(gv), "On \xC2\xB7 %.4f, %.4f", la, lo);
+    if (gs) settings_row(g1, I_SIGNAL, C_ACCENT, "GPS", gv, false,
+                         [](lv_event_t* e) { g_ui->toggleGps(); g_ui->show(CydScreen::Settings); }, false);
+  }
+#endif
   settings_row(g1, I_SYNC, C_GREEN, "Repeat packets", repeatOn() ? "On" : "Off", true,
                [](lv_event_t* e) { g_ui->toggleRepeat(); g_ui->show(CydScreen::Settings); }, false);
 

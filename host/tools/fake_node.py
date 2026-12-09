@@ -111,6 +111,10 @@ def handle(cmd, out, later):
     elif c == 40:   # custom vars: a node with a GPS (FAKE_GPS=0: off, unset: none)
         g = os.environ.get("FAKE_GPS")
         out(bytes([21]) + (f"gps:{g},gps_interval:900".encode() if g is not None else b""))
+    elif c == 41:   # SET_CUSTOM_VAR "name:value": gps on/off
+        k, _, v = bytes(cmd[1:]).decode(errors="replace").partition(":")
+        if k == "gps" and os.environ.get("FAKE_GPS") is not None: os.environ["FAKE_GPS"] = v; out(bytes([0]))
+        else: out(bytes([1, 2]))
     elif c == 39 and len(cmd) == 4:   # self telemetry: voltage, MCU temperature, GPS (LPP, big-endian)
         lpp = bytes([1, 116]) + struct.pack(">H", 398) + bytes([1, 103]) + struct.pack(">h", 287)
         if os.environ.get("FAKE_GPS") == "1":
