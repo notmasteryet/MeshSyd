@@ -159,7 +159,7 @@ void UITask::saveHistory() {
 }
 
 void UITask::applyBrightness() {
-  if (_screen_on) display.gfx()->setBrightness(_prefs.brightness);
+  if (_screen_on) display.gfx()->setBrightness(UI_BRIGHTNESS(_prefs.brightness));
 }
 
 unsigned long UITask::screenOffMillis() const {
@@ -685,7 +685,14 @@ void UITask::onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& cd, const c
   if (ignoredSender(sender)) return;
 #ifdef MESHSYD_HOST
   if (pkt && pkt->remote) { feedChannelMsg(k, sender, body, pkt); return; }
-  if (feedPromote(k, sender, body, pkt)) return;   // the feed brought it first; now our radio has it too
+  if (feedPromote(k, sender, body, pkt)) {   // the feed brought it first; now our radio has it too
+    if (!convMuted(k)) {   // a radio message like any other: notify (the feed copy was quiet)
+      char line[CYD_MSG_LEN + 32]; snprintf(line, sizeof(line), "%s%s%s", sender, sender[0] ? ": " : "", body);
+      meshsyd_notify(cd.name, line);
+      wake();
+    }
+    return;
+  }
 #endif
   addMsg(k, false, sender, body, now_epoch(), 0, 0);
   if (convMuted(k)) {   // stored, nothing else

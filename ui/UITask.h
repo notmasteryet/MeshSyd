@@ -176,6 +176,12 @@ struct CydConv {
   uint8_t  muted;         // no unread count, LED, screen wake or notification (was last[55]: always 0 in old files)
 };
 
+#ifdef MESHSYD_HOST
+#define UI_BRIGHTNESS(b) 255   // desktop/Android: the system's brightness (no slider)
+#else
+#define UI_BRIGHTNESS(b) (b)
+#endif
+
 struct CydPrefs {
   uint8_t  magic = 0xC7;
   uint8_t  brightness = 160;

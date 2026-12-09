@@ -2454,7 +2454,11 @@ void UITask::buildSettings() {
   if (!isBluetoothEnabled()) snprintf(bt, sizeof(bt), "Off");
   else if (hasConnection()) snprintf(bt, sizeof(bt), "Connected");
   else snprintf(bt, sizeof(bt), "PIN %06lu", (unsigned long)the_mesh.getBLEPin());
+#ifndef MESHSYD_HOST   // the node's own Bluetooth; the apps can't change it (and may be using it)
   settings_row(g1, I_BT, C_AMBER, "Bluetooth", bt, false, [](lv_event_t* e) { g_ui->toggleBluetooth(); }, false);
+#else
+  (void)bt;
+#endif
 #ifdef MESHSYD_HOST
   {   // the node's GPS, when it has one (custom var "gps"): tap toggles; the position is on Home
     double la, lo, al; uint32_t age;
@@ -2470,6 +2474,7 @@ void UITask::buildSettings() {
   settings_row(g1, I_SYNC, C_GREEN, "Repeat packets", repeatOn() ? "On" : "Off", true,
                [](lv_event_t* e) { g_ui->toggleRepeat(); g_ui->show(CydScreen::Settings); }, false);
 
+#ifndef MESHSYD_HOST   // desktop/Android: the system's brightness
   // brightness
   lv_obj_t* g2 = group_box(body);
   lv_obj_t* br = row(g2, 36, 9);
@@ -2494,6 +2499,7 @@ void UITask::buildSettings() {
     display.gfx()->setBrightness(g_ui->prefs().brightness);
   }, LV_EVENT_VALUE_CHANGED, nullptr);
   lv_obj_add_event_cb(sl, [](lv_event_t* e) { g_ui->prefsChanged(); }, LV_EVENT_RELEASED, nullptr);
+#endif
 
   lv_obj_t* g3 = group_box(body);
 #ifndef __ANDROID__   // Android: the system's screen timeout applies
@@ -2507,16 +2513,13 @@ void UITask::buildSettings() {
   char clk[12]; fmt_hm(clock_valid() ? now_epoch() : 0, clk, sizeof(clk));
   settings_row(g3, I_CLOCK, C_GREEN, "Clock", clk, false, [](lv_event_t* e) { time_modal(); });
   settings_row(g3, I_CLOCK, C_ACCENT, "Time zone", tz, false, [](lv_event_t* e) { tz_modal(); });
-#ifdef MESHSYD_HOST
-  const bool led_last = false;   // the Keyboard row follows
-#else
-  const bool led_last = true;
-#endif
-  settings_row(g3, I_BELL, C_RED, "Message LED", _prefs.msg_led ? "On" : "Off", led_last, [](lv_event_t* e) {
+#ifndef MESHSYD_HOST   // the CYD's RGB LED; the apps have none
+  settings_row(g3, I_BELL, C_RED, "Message LED", _prefs.msg_led ? "On" : "Off", true, [](lv_event_t* e) {
     g_ui->prefs().msg_led = !g_ui->prefs().msg_led;
     g_ui->prefsChanged();
     g_ui->show(CydScreen::Settings);
   }, false);
+#endif
 #ifdef MESHSYD_HOST
   {   // typing: auto = the device keyboard once one is seen (always on desktop), else the on-screen one
     static const char* KB_TXT[] = { "Auto", "On-screen", "Device" };
@@ -2787,7 +2790,7 @@ void UITask::loop() {
     else if (g_time_lbl) time_refresh_label();
     _last_minute = now_epoch() / 60;
     lv_refr_now(NULL);
-    display.gfx()->setBrightness(_prefs.brightness);
+    display.gfx()->setBrightness(UI_BRIGHTNESS(_prefs.brightness));
   }
 
   if (now < _next_tick) return;
