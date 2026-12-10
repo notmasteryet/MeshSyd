@@ -70,6 +70,12 @@ public class MeshSydActivity extends SDLActivity {
     private BluetoothLeScanner scanner;
 
     @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (Pictures.onResult(this, requestCode, resultCode, data)) return;   // picture picker, QR scanner
+        super.onActivityResult(requestCode, resultCode, data);
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);   // loads libSDL2.so / libmain.so
         NodeLink.nativeInit();

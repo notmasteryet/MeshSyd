@@ -174,6 +174,34 @@ $('bt-off').onclick = () => { buttons(false); setMsg('Opening…'); Module._mesh
 $('bt-reload').onclick = () => location.reload();
 if (!('serial' in navigator) && !('bluetooth' in navigator))
   $('note').textContent = 'This browser can’t reach a node over USB or Bluetooth. Use Chrome or Edge on a computer or Android.';
+// A node's picture: the file chooser, then the centre square at 160 x 160 (low resolution on purpose: enough for
+// the biggest avatar), written as host/app/Pictures.cpp reads it: "MSP1", width, height (u16 LE), then RGB.
+const PIC = 160;
+Module.meshsydPickPicture = (path) => {
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = 'image/*';
+  inp.onchange = async () => {
+    const f = inp.files && inp.files[0];
+    if (!f) return;
+    try {
+      const bm = await createImageBitmap(f, { imageOrientation: 'from-image' });
+      const side = Math.min(bm.width, bm.height);
+      const c = document.createElement('canvas'); c.width = c.height = PIC;
+      const g = c.getContext('2d');
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(bm, (bm.width - side) / 2, (bm.height - side) / 2, side, side, 0, 0, PIC, PIC);
+      const px = g.getImageData(0, 0, PIC, PIC).data;
+      const out = new Uint8Array(8 + PIC * PIC * 3);
+      out.set([77, 83, 80, 49, PIC & 255, PIC >> 8, PIC & 255, PIC >> 8]);
+      for (let i = 0, o = 8; i < PIC * PIC; i++, o += 3) { out[o] = px[i * 4]; out[o + 1] = px[i * 4 + 1]; out[o + 2] = px[i * 4 + 2]; }
+      FS.writeFile(path, out);
+      Module._meshsyd_web_pictures_changed();
+      syncNow();
+    } catch (e) { console.warn('picture', e); }
+  };
+  inp.click();
+};
+
 // Clipboard in text fields. SDL swallows Cmd/Ctrl+C/X/V (it cancels the key's default), so those keys skip it
 // and the browser's own copy/cut/paste events follow, with the clipboard data and no permission prompt.
 // The app takes them only while a text field is open (copy/cut: the whole field; LVGL has no selection here).

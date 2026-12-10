@@ -27,6 +27,7 @@ enum class CydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, S
 #ifdef MESHSYD_HOST
 void meshsyd_notify(const char* conv, const char* text);   // host: system notification (Android), else nothing
 void meshsyd_copy(const char* text);                       // host: to the clipboard
+void meshsyd_paste();   // host: the clipboard's text into the open field (the browser: a moment later)
 // MQTT feed settings (host/mqtt/MqttFeed.cpp). Fields: 0 server (host[:port]), 1 user, 2 password, 3 IATA.
 void meshsyd_feed_status(char* buf, size_t n);
 void meshsyd_feed_get(int field, char* buf, size_t n);
@@ -40,6 +41,19 @@ bool meshsyd_feed_obs_node_key();       // observer login: the node's key (own c
 void meshsyd_feed_set_obs_node_key(bool on);
 bool meshsyd_feed_awake();               // Android: stay awake while connected with the feed on
 void meshsyd_feed_set_awake(bool on);
+// Pictures of nodes, by the first 4 bytes of the key, app wide (host/app/Pictures.cpp). The platform picks
+// and writes them (meshsyd_pick_picture: Android's picker, the browser's file chooser) and then calls
+// meshsyd_pictures_changed(); the main loop rebuilds the screen when the generation moves.
+std::string meshsyd_picture_path(const uint8_t* key4);
+const void* meshsyd_picture(const uint8_t* key4, int px);   // an lv_img_dsc_t, px x px (real pixels), or null
+bool meshsyd_has_picture(const uint8_t* key4);
+void meshsyd_remove_picture(const uint8_t* key4);
+void meshsyd_pictures_changed();
+unsigned meshsyd_pictures_generation();
+bool meshsyd_can_pick_picture();
+void meshsyd_pick_picture(const uint8_t* key4);
+bool meshsyd_can_scan_qr();   // a camera QR scanner (Android); a meshcore:// result goes to openLink
+void meshsyd_scan_qr();
 #endif
 
 // A value sampled at a regular interval, kept so a tiny graph can use a logarithmic time axis: tier k
@@ -441,6 +455,7 @@ public:
   void toggleBluetooth();
   int  openConvIdx() const { return _open_conv; }
   CydScreen screen() const { return _screen; }
+  const uint8_t* detailKey() const { return _detail_pub; }   // the open contact's key
   void goBack();            // pocket view: encoder long-press
   void resize(int w, int h); // touch view on desktop/Android: window resized or device rotated
 

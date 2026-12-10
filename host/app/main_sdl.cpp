@@ -311,6 +311,23 @@ struct Script {
 #ifdef __EMSCRIPTEN__
 static const char* kAppName = "meshsyd-web";
 #endif
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+// desktop: no picture picker or camera yet (pictures still show if the file is there)
+bool meshsyd_can_pick_picture() { return false; }
+void meshsyd_pick_picture(const uint8_t*) {}
+bool meshsyd_can_scan_qr() { return false; }
+void meshsyd_scan_qr() {}
+#endif
+#ifdef __EMSCRIPTEN__
+// The browser's file chooser (web/meshsyd.js): the page crops, scales and writes the picture, then calls
+// meshsyd_pictures_changed (exported). Right after the tap, so the browser lets it open the chooser.
+EM_JS(void, web_pick_picture, (const char* path), { Module.meshsydPickPicture(UTF8ToString(path)); });
+bool meshsyd_can_pick_picture() { return true; }
+void meshsyd_pick_picture(const uint8_t* key4) { web_pick_picture(meshsyd_picture_path(key4).c_str()); }
+bool meshsyd_can_scan_qr() { return false; }
+void meshsyd_scan_qr() {}
+extern "C" EMSCRIPTEN_KEEPALIVE void meshsyd_web_pictures_changed() { meshsyd_pictures_changed(); }
+#endif
 #ifndef __ANDROID__
 void meshsyd_notify(const char*, const char*) {}   // desktop: no system notifications (yet)
 static void meshsyd_keep_awake(bool) {}            // desktop: the computer's own power settings
@@ -467,6 +484,8 @@ static int run(int argc, char** argv) {
     char id[9]; const uint8_t* k = the_mesh.selfPubKey();
     snprintf(id, sizeof(id), "%02x%02x%02x%02x", k[0], k[1], k[2], k[3]);
     mkdir(base.c_str(), 0700);
+    setenv("MESHSYD_PICS", (base + "/pics").c_str(), 1);   // pictures of nodes: app wide
+    mkdir((base + "/pics").c_str(), 0700);
     setenv("MESHSYD_HOME", (base + "/" + id).c_str(), 1);
     setenv("MESHSYD_FEED_CONF", (base + "/mqtt.conf").c_str(), 1);   // the MQTT feed: one for the app
     if (!the_mesh.uiOffline()) { FILE* f = fopen((base + "/last").c_str(), "w"); if (f) { fprintf(f, "%s\n", id); fclose(f); } }
@@ -659,6 +678,10 @@ static int run(int argc, char** argv) {
       quit = true;
     }
     ui_task.loop();
+    {   // a picture was set or removed: show it
+      static unsigned pics = meshsyd_pictures_generation();
+      if (pics != meshsyd_pictures_generation()) { pics = meshsyd_pictures_generation(); ui_task.show(ui_task.screen()); }
+    }
 #ifdef __ANDROID__
     { std::string url; if (androidTakeLink(&url)) ui_task.openLink(url.c_str()); }   // camera-scanned QR
 #endif
@@ -738,6 +761,16 @@ EM_JS(void, web_clipboard_write, (const char* t), {
   if (navigator.clipboard) navigator.clipboard.writeText(s).catch((e) => console.warn('clipboard', e));
 });
 void meshsyd_copy(const char* text) { web_clipboard_write(text ? text : ""); }
+// Reading the clipboard is async; Chrome asks once. The text comes back through meshsyd_web_paste.
+EM_JS(void, web_clipboard_read, (), {
+  if (!navigator.clipboard || !navigator.clipboard.readText) return;
+  navigator.clipboard.readText().then((t) => {
+    if (!t) return;
+    const n = new TextEncoder().encode(t + '\0'), p = Module._malloc(n.length);
+    HEAPU8.set(n, p); Module._meshsyd_web_paste(p); Module._free(p);
+  }).catch((e) => console.warn('clipboard', e));
+});
+void meshsyd_paste() { web_clipboard_read(); }
 // Copy, cut and paste in text fields: the page's copy/cut/paste events (web/meshsyd.js) call these.
 extern "C" {
 EMSCRIPTEN_KEEPALIVE void meshsyd_web_paste(const char* utf8) { if (ui_task.textInputActive() && utf8) ui_task.textInput(utf8); }
@@ -751,5 +784,9 @@ EMSCRIPTEN_KEEPALIVE const char* meshsyd_web_copy(int cut) {   // the open field
 }
 }
 #else
-void meshsyd_copy(const char* text) { SDL_SetClipboardText(text ? text : ""); }
+void meshsyd_copy(const char* text) { SDL_SetClipboardText(text ? text : ""); }   // Android: the system clipboard
+void meshsyd_paste() {
+  if (!ui_task.textInputActive()) return;
+  if (char* c = SDL_GetClipboardText()) { if (*c) ui_task.textInput(c); SDL_free(c); }
+}
 #endif

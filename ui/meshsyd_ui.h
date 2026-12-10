@@ -203,14 +203,27 @@ static inline void style_scrollbar(lv_obj_t* o) {
   lv_obj_set_style_pad_right(o, DP(1), LV_PART_SCROLLBAR);
 }
 
-// round avatar with an initial
-static inline lv_obj_t* avatar(lv_obj_t* p, lv_coord_t size, const char* name, bool square, bool channel) {
+// round avatar with an initial; host builds: the node's picture instead, when it has one (key: its first 4 bytes)
+static inline lv_obj_t* avatar(lv_obj_t* p, lv_coord_t size, const char* name, bool square, bool channel,
+                               const uint8_t* key = nullptr) {
   static const uint32_t BG[] = { 0x3A2A12, 0x13344A, 0x2C2340, 0x1B3324, 0x3A1E1E };
   static const uint32_t FG[] = { 0xF5C463, 0x4CC2FF, 0xB392F0, 0x3FB950, 0xFF8A80 };
   uint32_t h = 0;
   for (const char* c = name; *c; c++) h = h * 31 + (uint8_t)*c;
   int k = channel ? 1 : (int)(h % 5);
   lv_obj_t* a = box(p, size, size, BG[k], square ? 7 : size / 2);
+#ifdef MESHSYD_HOST
+  if (key && !channel) {
+    if (const void* pic = meshsyd_picture(key, DPS(size))) {
+      lv_obj_set_style_clip_corner(a, true, 0);   // round (or rounded square) like the initial's disc
+      lv_obj_t* im = lv_img_create(a);
+      lv_img_set_src(im, pic);
+      lv_obj_center(im);
+      lv_obj_clear_flag(a, LV_OBJ_FLAG_CLICKABLE);
+      return a;
+    }
+  }
+#endif
   char ini[8] = "#";
   if (!channel) {
     // first UTF-8 character of the name, uppercased if ASCII

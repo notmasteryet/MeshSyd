@@ -160,6 +160,16 @@ void meshsyd_notify(const char* conv, const char* text) {
   g_link.callJava2("notifyMessage", conv, text);
 }
 
+// Pictures of nodes and the QR scanner (Pictures.java). The picture is written by Java; the UI rebuilds
+// its screen when the generation moves (main loop).
+std::string meshsyd_picture_path(const uint8_t* key4);   // host/app/Pictures.cpp
+void meshsyd_pictures_changed();
+bool meshsyd_can_pick_picture() { return true; }
+void meshsyd_pick_picture(const uint8_t* key4) { g_link.callJava("pickPicture", meshsyd_picture_path(key4)); }
+bool meshsyd_can_scan_qr() { return true; }
+void meshsyd_scan_qr() { g_link.callJava("scanQr", ""); }
+extern "C" JNIEXPORT void JNICALL Java_com_meshsyd_app_NodeLink_nativePicturesChanged(JNIEnv*, jclass) { meshsyd_pictures_changed(); }
+
 // meshcore://... links (a QR code scanned with the camera app opens MeshSyd with one); the UI takes it
 // once connected.
 static std::mutex g_link_m;

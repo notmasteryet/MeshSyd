@@ -34,6 +34,7 @@ file(GLOB FONTS ${UI}/fonts/*.c ${UI}/fonts/hd/*.c ${UI}/fonts/hd/*.cpp)   # hd:
 # SDLActivity loads the last library in getLibraries(): "main"
 add_library(main SHARED
     ${HOST}/app/main_sdl.cpp
+    ${HOST}/app/Pictures.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/main/cpp/android_glue.cpp
     ${COMPAT}/HostMesh.cpp
     ${HOST}/mqtt/MqttFeed.cpp

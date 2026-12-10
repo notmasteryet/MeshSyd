@@ -25,6 +25,10 @@ static inline bool split_view() { return landscape() && SW() >= 560; }
 static inline lv_coord_t kb_height() { return landscape() ? LV_MIN(176, SH() / 2) : 176; }
 static void share_me_modal();
 static void route_modal();
+#ifdef MESHSYD_HOST
+static void picture_modal(const uint8_t* key4);
+#endif
+static void choice_modal(const char* title, const char* note, const char* const* names, int n, lv_event_cb_t cb);
 static void advert_modal();
 static uint8_t g_route = CYD_ROUTE_AUTO;   // route for the next typed message (set by route_modal)
 static void msg_menu(int slot);
@@ -113,6 +117,7 @@ static lv_disp_draw_buf_t draw_buf;
 static lv_color_t* buf1 = nullptr;   // heap (DMA-capable)
 static lv_disp_drv_t disp_drv;
 static lv_indev_drv_t indev_drv;
+static lv_indev_t* g_indev = nullptr;
 
 static void flush_cb(lv_disp_drv_t* drv, const lv_area_t* a, lv_color_t* px) {
   uint32_t w = a->x2 - a->x1 + 1, h = a->y2 - a->y1 + 1;
@@ -138,6 +143,17 @@ static void touch_cb(lv_indev_drv_t* drv, lv_indev_data_t* data) {
   }
   data->state = pressed ? LV_INDEV_STATE_PR : LV_INDEV_STATE_REL;
   if (pressed) { data->point.x = x; data->point.y = y; }
+  // A drag is not a tap. LVGL clicks on release unless the drag scrolled something, so a drag over a list
+  // that fits the screen (or sideways) still "tapped" the row under the finger. Once the finger has moved
+  // past the tap distance, and by the next read nothing scrolls, the press is dropped: no click, no long press.
+  static bool down = false, far = false;
+  static int16_t x0 = 0, y0 = 0;
+  if (!pressed) { down = far = false; }
+  else if (!down) { down = true; far = false; x0 = x; y0 = y; }
+  else if (g_indev && !g_indev->proc.wait_until_release) {
+    if (far && !g_indev->proc.types.pointer.scroll_obj) lv_indev_wait_release(g_indev);
+    else if (!far) { int dx = x - x0, dy = y - y0; far = dx * dx + dy * dy > DP(10) * DP(10); }
+  }
 #ifdef MESH_DEBUG
   static bool was = false;
   static unsigned long t0 = 0;
@@ -454,6 +470,17 @@ void UITask::buildHome() {
     lv_obj_set_flex_grow(body, 1);
   }
 
+#ifdef MESHSYD_HOST
+  {   // the node's picture (Settings > Node > Picture), above the clock
+    const uint8_t* me = the_mesh.selfPubKey();
+    if (meshsyd_has_picture(me)) {
+      int sz = SH() < 300 ? 56 : 88;
+      lv_obj_t* pw = row(left, sz + 6, 0);
+      lv_obj_set_flex_align(pw, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+      avatar(pw, sz, _node_prefs->node_name, false, false, me);
+    }
+  }
+#endif
   // clock
   lv_obj_t* clk = col(left, lv_pct(100), LV_SIZE_CONTENT, 2);
   lv_obj_set_flex_align(clk, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -710,7 +737,7 @@ void UITask::chatList(lv_obj_t* parent) {
     if (c.unread || sel) { lv_obj_set_style_bg_color(r, lv_color_hex(sel ? C_CARD2 : C_CARD), 0); lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0); }
     pressable(r, C_CARD2);
     lv_obj_add_event_cb(r, conv_click_cb, LV_EVENT_CLICKED, (void*)(intptr_t)order[i]);
-    avatar(r, 28, c.name, false, c.is_channel);
+    avatar(r, 28, c.name, false, c.is_channel, c.is_channel ? nullptr : c.pub_prefix);
     lv_obj_t* tc = col(r, 1, LV_SIZE_CONTENT, 1);
     lv_obj_set_flex_grow(tc, 1);
     lv_obj_t* l1 = row(tc, LV_SIZE_CONTENT, 6);
@@ -770,7 +797,7 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
   lv_obj_set_style_pad_right(hd, DPS(8), 0);
   if (back) icon_btn(hd, I_LEFT, 30, 30, 0, C_TXT, nav_cb, (void*)(intptr_t)CydScreen::Chats);
   else lv_obj_set_style_pad_left(hd, DPS(10), 0);
-  avatar(hd, 24, c.name, false, c.is_channel);
+  avatar(hd, 24, c.name, false, c.is_channel, c.is_channel ? nullptr : c.pub_prefix);
   lv_obj_t* tc = col(hd, 1, LV_SIZE_CONTENT);
   lv_obj_set_flex_grow(tc, 1);
   if (c.is_channel) {
@@ -1089,8 +1116,33 @@ static lv_obj_t* make_keyboard(lv_obj_t* root, bool hex = false) {
   return kb;
 }
 
+#ifdef MESHSYD_HOST
+// Hold the text field: Paste, Copy all, Cut all (LVGL has no text selection here; touch screens have no
+// Ctrl+V, and some keyboards, like the Fire's, no clipboard button).
+static void field_menu() {
+  if (!g_ta || g_modal) return;
+  const char* t = lv_textarea_get_text(g_ta);
+  bool has = t && *t && !lv_textarea_get_password_mode(g_ta);
+  static const char* const names[] = { "Paste", "Copy all", "Cut all" };
+  choice_modal("Text", has ? "Paste from the clipboard, or copy the whole field." : "Paste from the clipboard.",
+               names, has ? 3 : 1, [](lv_event_t* e) {
+    int k = (int)(intptr_t)lv_event_get_user_data(e);
+    close_modal();
+    if (k == 0) { meshsyd_paste(); return; }
+    if (const char* t = g_ui->textValue()) {
+      meshsyd_copy(t);
+      if (k == 2) g_ui->textClear();
+      g_ui->toast(k == 2 ? "Cut" : "Copied");
+    }
+  });
+}
+#endif
+
 static lv_obj_t* make_textarea(lv_obj_t* p, lv_coord_t h, const char* initial, int max_len) {
   lv_obj_t* ta = lv_textarea_create(p);
+#ifdef MESHSYD_HOST
+  lv_obj_add_event_cb(ta, [](lv_event_t* e) { field_menu(); }, LV_EVENT_LONG_PRESSED, nullptr);
+#endif
   lv_obj_set_height(ta, DPS(h));
   lv_obj_set_flex_grow(ta, 1);
   lv_obj_set_style_bg_color(ta, lv_color_hex(C_CARD), 0);
@@ -1253,6 +1305,18 @@ void UITask::buildContacts() {
   int total = the_mesh.getNumContacts();
   lv_obj_t* tb = title_bar(root, "Contacts");
   icon_btn(tb, I_TOWER, 30, 26, C_CARD2, C_ACCENT, [](lv_event_t* e) { share_me_modal(); }, nullptr);
+#ifdef MESHSYD_HOST
+  if (meshsyd_can_scan_qr())   // a camera: scan their QR code, or type the key
+    icon_btn(tb, I_PLUS, 30, 26, C_CARD2, C_ACCENT, [](lv_event_t* e) {
+      static const char* const names[] = { "Scan QR code", "Enter the key" };
+      choice_modal("Add contact", "Scan the QR code their MeshCore app shows (Share contact), or type the key.", names, 2,
+                   [](lv_event_t* e) {
+        close_modal();
+        if ((intptr_t)lv_event_get_user_data(e) == 0) meshsyd_scan_qr(); else g_ui->show(CydScreen::ContactName);
+      });
+    }, nullptr);
+  else
+#endif
   icon_btn(tb, I_PLUS, 30, 26, C_CARD2, C_ACCENT, nav_cb, (void*)(intptr_t)CydScreen::ContactName);
 
   // segmented filter
@@ -1337,7 +1401,7 @@ void UITask::buildContacts() {
     pressable(r, C_CARD);
     lv_obj_add_event_cb(r, contact_click_cb, LV_EVENT_CLICKED, (void*)(intptr_t)idx[i]);
     bool person = ci.type == ADV_TYPE_CHAT;
-    avatar(r, 26, ci.name, !person, false);
+    avatar(r, 26, ci.name, !person, false, ci.id.pub_key);
     lv_obj_t* tc = col(r, 1, LV_SIZE_CONTENT);
     lv_obj_set_flex_grow(tc, 1);
     bool fav = ci.flags & 0x01;
@@ -1395,7 +1459,13 @@ void UITask::buildContactDetail() {
 
   bool person = ci.type == ADV_TYPE_CHAT;
   lv_obj_t* top = row(body, 52, 10);
-  avatar(top, 48, ci.name, !person, false);
+  lv_obj_t* av = avatar(top, 48, ci.name, !person, false, ci.id.pub_key);
+#ifdef MESHSYD_HOST
+  if (meshsyd_can_pick_picture()) {   // tap the avatar: set / change / remove its picture
+    lv_obj_add_flag(av, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(av, [](lv_event_t* e) { picture_modal(g_ui->detailKey()); }, LV_EVENT_CLICKED, nullptr);
+  }
+#endif
   lv_obj_t* tc = col(top, 1, LV_SIZE_CONTENT, 2);
   lv_obj_set_flex_grow(tc, 1);
   lv_obj_t* nm = label(tc, ci.name, &F16B, C_TXT);
@@ -1659,7 +1729,7 @@ void UITask::buildNeighbors() {
     char nm[40];
     if (c && c->name[0]) snprintf(nm, sizeof(nm), "%s", c->name);
     else snprintf(nm, sizeof(nm), "%02X%02X%02X%02X\xE2\x80\xA6", nb.pub[0], nb.pub[1], nb.pub[2], nb.pub[3]);
-    avatar(r, 22, nm, !c || c->type != ADV_TYPE_CHAT, false);
+    avatar(r, 22, nm, !c || c->type != ADV_TYPE_CHAT, false, nb.pub);
     lv_obj_t* nl = label(r, nm, &F12, c ? C_TXT : C_TXT2);
     one_line(nl);
     lv_obj_set_flex_grow(nl, 1);
@@ -1900,7 +1970,7 @@ void UITask::buildPathEdit() {
     lv_obj_set_style_border_color(row_, lv_color_hex(C_DIVIDER), 0);
     pressable(row_, C_CARD);
     lv_obj_add_event_cb(row_, pe_add_cb, LV_EVENT_CLICKED, (void*)(intptr_t)idx[i]);
-    avatar(row_, 22, r.name, true, false);
+    avatar(row_, 22, r.name, true, false, r.id.pub_key);
     lv_obj_t* nm = label(row_, r.name, &F12, (r.flags & 0x01) ? C_AMBER_TXT : C_TXT);
     one_line(nm);
     lv_obj_set_flex_grow(nm, 1);
@@ -2053,7 +2123,7 @@ void UITask::buildSharePick() {
     lv_obj_set_style_border_color(r, lv_color_hex(C_DIVIDER), 0);
     pressable(r, C_CARD);
     lv_obj_add_event_cb(r, share_pick_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
-    avatar(r, 26, ci.name, false, false);
+    avatar(r, 26, ci.name, false, false, ci.id.pub_key);
     lv_obj_t* nm = label(r, ci.name, &F12B, C_TXT);
     one_line(nm);
     lv_obj_set_flex_grow(nm, 1);
@@ -2130,6 +2200,21 @@ static void choice_modal(const char* title, const char* note, const char* const*
     label(b, names[i], &F12B, i ? C_TXT : C_ACC_INK);
   }
 }
+
+#ifdef MESHSYD_HOST
+// A node's picture: choose one (the platform's picker), or remove it.
+static uint8_t g_pic_key[4];
+static void picture_modal(const uint8_t* key4) {
+  memcpy(g_pic_key, key4, 4);
+  bool has = meshsyd_has_picture(key4);
+  static const char* const names[] = { "Choose a picture", "Remove the picture" };
+  choice_modal("Picture", "Shown instead of the initial, in this app only. Nobody else sees it.", names, has ? 2 : 1,
+               [](lv_event_t* e) {
+    close_modal();
+    if ((intptr_t)lv_event_get_user_data(e) == 0) meshsyd_pick_picture(g_pic_key); else meshsyd_remove_picture(g_pic_key);
+  });
+}
+#endif
 
 // Hold Send in a DM: the route for this one message.
 static void route_modal() {
@@ -2238,13 +2323,29 @@ static void msg_menu(int slot) {
   char note[64];
   snprintf(note, sizeof(note), "\"%.36s%s\"", m->text, strlen(m->text) > 36 ? "\xE2\x80\xA6" : "");
   // channel messages from others: Reply first
-  static const char* const names[] = { "Reply", "Details", "Delete" };
-  bool reply = g_ui->canReply(slot);
-  choice_modal("Message", note, names + (reply ? 0 : 1), reply ? 3 : 2, [](lv_event_t* e) {
+  // actions: 0 Reply, 1 Copy text (host), 2 Details, 3 Delete; g_menu_acts maps the buttons shown to them
+  static const char* const all[] = { "Reply", "Copy text", "Details", "Delete" };
+  static const char* names[4];
+  static int acts[4];
+  int n = 0;
+  if (g_ui->canReply(slot)) acts[n++] = 0;
+#ifdef MESHSYD_HOST
+  acts[n++] = 1;
+#endif
+  acts[n++] = 2; acts[n++] = 3;
+  for (int i = 0; i < n; i++) names[i] = all[acts[i]];
+  choice_modal("Message", note, names, n, [](lv_event_t* e) {
     close_modal();
-    int k = (int)(intptr_t)lv_event_get_user_data(e) + (g_ui->canReply(g_menu_slot) ? 0 : 1);
+    int k = acts[(int)(intptr_t)lv_event_get_user_data(e)];
     if (k == 0) { g_ui->replyTo(g_menu_slot); return; }
-    if (k == 1) { g_ui->showMsgInfo(g_menu_slot); return; }
+#ifdef MESHSYD_HOST
+    if (k == 1) {
+      const CydMsg* m = g_ui->msgAt(g_menu_slot);
+      if (m && m->ts == g_del_ts) { meshsyd_copy(m->text); g_ui->toast("Copied"); } else g_ui->toast("Message already gone");
+      return;
+    }
+#endif
+    if (k == 2) { g_ui->showMsgInfo(g_menu_slot); return; }
     if (!g_ui->deleteMsg(g_menu_slot, g_del_ts)) g_ui->toast("Message already gone");
     g_ui->show(CydScreen::Conversation);
   });
@@ -2717,7 +2818,7 @@ void UITask::begin(DisplayDriver* disp, SensorManager* sensors, NodePrefs* node_
   indev_drv.type = LV_INDEV_TYPE_POINTER;
   indev_drv.read_cb = touch_cb;
   indev_drv.scroll_limit = DP(6);   // start scrolling sooner on the resistive panel
-  lv_indev_drv_register(&indev_drv);
+  g_indev = lv_indev_drv_register(&indev_drv);
 
   user_btn.begin();
   applyBrightness();
@@ -3086,7 +3187,17 @@ void UITask::buildNodeInfo() {
   sub_header(root, "Node", CydScreen::Settings);
   lv_obj_t* body = scroll_body(root);
   lv_obj_t* g1 = group_box(body);
-  settings_row(g1, I_USER, C_ACCENT, "Name", _node_prefs->node_name, true, [](lv_event_t* e) { g_ui->show(CydScreen::EditName); });
+#ifdef MESHSYD_HOST
+  bool pick = meshsyd_can_pick_picture();
+#else
+  bool pick = false;
+#endif
+  settings_row(g1, I_USER, C_ACCENT, "Name", _node_prefs->node_name, !pick, [](lv_event_t* e) { g_ui->show(CydScreen::EditName); });
+#ifdef MESHSYD_HOST
+  if (pick)
+    settings_row(g1, I_USER, C_GREEN, "Picture", meshsyd_has_picture(the_mesh.selfPubKey()) ? "Set" : "None", true,
+                 [](lv_event_t* e) { picture_modal(the_mesh.selfPubKey()); });
+#endif
 
   lv_obj_t* g2 = group_box(body);
   lv_obj_t* kc = col(g2, lv_pct(100), LV_SIZE_CONTENT, 3);
