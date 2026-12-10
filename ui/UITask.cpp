@@ -361,7 +361,7 @@ void UITask::buildHome() {
   lv_obj_t* sb = row(root, 20, 5);
   lv_obj_set_style_pad_hor(sb, DPS(8), 0);
   lv_obj_t* nml = label(sb, _node_prefs->node_name, &F12B, C_TXT);
-  lv_label_set_long_mode(nml, LV_LABEL_LONG_DOT);
+  one_line(nml);
   lv_obj_set_style_max_width(nml, DPS(SW() - (repeatOn() ? 150 : 90) - (regionName()[0] ? 60 : 0) - (offline() ? 60 : 0)), 0);
   if (offline()) {   // a node's saved data, no link: read-only
     lv_obj_t* oc = row(sb, 16, 3);
@@ -378,7 +378,7 @@ void UITask::buildHome() {
     label(sb, I_TOWER, &icons_14, C_ACCENT);
     lv_obj_t* rl = label(sb, regionName(), &F10, C_ACCENT);
     lv_obj_set_style_text_font(rl, &inter_10, 0);
-    lv_label_set_long_mode(rl, LV_LABEL_LONG_DOT);
+    one_line(rl);
     lv_obj_set_style_max_width(rl, DPS(64), 0);
   }
   if (repeatOn()) {   // client repeat on: a small green chip, with the count forwarded (firmware)
@@ -537,7 +537,7 @@ void UITask::buildHome() {
     }
     lv_obj_t* wl = label(tc, who, &F10, 0xC9A45A);
     lv_obj_set_style_text_font(wl, &inter_10, 0);
-    lv_label_set_long_mode(wl, LV_LABEL_LONG_DOT);
+    one_line(wl);
     lv_obj_set_width(wl, lv_pct(100));
     label(card, I_RIGHT, &icons_14, C_AMBER_TXT);
   }
@@ -632,7 +632,7 @@ void UITask::buildHome() {
     lv_obj_t* al = label(adv, as + strlen("Last advert "), &F10, C_ACC_INK);   // "19:42 · flood · heard 3 repeats"
     lv_obj_set_style_text_font(al, &inter_10, 0);
     lv_obj_set_style_text_opa(al, LV_OPA_80, 0);
-    lv_label_set_long_mode(al, LV_LABEL_LONG_DOT);
+    one_line(al);
     lv_obj_set_style_max_width(al, lv_pct(100), 0);
   } else {
     label(adv, I_TOWER, &icons_14, C_ACC_INK);
@@ -715,8 +715,9 @@ void UITask::chatList(lv_obj_t* parent) {
     lv_obj_set_flex_grow(tc, 1);
     lv_obj_t* l1 = row(tc, LV_SIZE_CONTENT, 6);
     lv_obj_t* nm = label(l1, c.name, &F12B, c.muted ? C_TXT3 : C_TXT);
-    lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
+    one_line(nm);
     lv_obj_set_flex_grow(nm, 1);
+    lv_obj_set_height(nm, lv_font_get_line_height(&F12B));   // one line: "…" needs a fixed height
     if (c.muted) { lv_obj_t* mu = label(l1, "muted", &F10, C_TXT3); lv_obj_set_style_text_font(mu, &inter_10, 0); }
     char w[12]; fmt_when(c.last_ts, w, sizeof(w));
     lv_obj_t* wl = label(l1, w, &F10, c.unread ? C_AMBER_TXT : C_TXT3);
@@ -724,8 +725,9 @@ void UITask::chatList(lv_obj_t* parent) {
     lv_obj_t* l2 = row(tc, LV_SIZE_CONTENT, 6);
     lv_obj_t* last = label(l2, c.last[0] ? c.last : (c.is_channel ? "Channel" : "No messages"), &F12, C_TXT2);
     lv_obj_set_style_text_font(last, &inter_10, 0);
-    lv_label_set_long_mode(last, LV_LABEL_LONG_DOT);
+    one_line(last);
     lv_obj_set_flex_grow(last, 1);
+    lv_obj_set_height(last, lv_font_get_line_height(&inter_10));   // one line, "…" (long or multi-line messages)
     int missed = convMissed(order[i]);
     if (missed) {   // the feed brought messages our radio missed
       char mt[16]; snprintf(mt, sizeof(mt), "%d missed", missed);
@@ -776,7 +778,7 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
     lv_obj_add_event_cb(tc, [](lv_event_t* e) { g_ui->openChannelInfo(); }, LV_EVENT_CLICKED, nullptr);
   }
   lv_obj_t* nm = label(tc, c.name, &F12B, C_TXT);
-  lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
+  one_line(nm);
   lv_obj_set_width(nm, lv_pct(100));
   lv_obj_set_height(nm, lv_font_get_line_height(&F12B));
   char sub[40];
@@ -788,7 +790,7 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
   }
   lv_obj_t* sl = label(tc, sub, &F10, c.is_channel ? C_TXT2 : C_GREEN);
   lv_obj_set_style_text_font(sl, &inter_10, 0);
-  lv_label_set_long_mode(sl, LV_LABEL_LONG_DOT);
+  one_line(sl);
   lv_obj_set_width(sl, lv_pct(100));
   lv_obj_set_height(sl, lv_font_get_line_height(&inter_10));   // one line: "…" needs a fixed height
   if (convMsgCount(_open_conv)) {
@@ -935,7 +937,7 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
   lv_obj_add_event_cb(fake, nav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)CydScreen::Compose);
   char ph[48]; snprintf(ph, sizeof(ph), "Message %s\xE2\x80\xA6", c.name);
   lv_obj_t* pl = label(fake, ph, &F12, C_TXT3);
-  lv_label_set_long_mode(pl, LV_LABEL_LONG_DOT);
+  one_line(pl);
   lv_obj_set_flex_grow(pl, 1);
   icon_btn(ib, I_SEND, 36, 30, C_ACCENT, C_ACC_INK, nav_cb, (void*)(intptr_t)CydScreen::Compose, 15);
 
@@ -1129,7 +1131,7 @@ void UITask::buildCompose() {
   if (_reply_to[0]) snprintf(to, sizeof(to), "Reply to  %s", _reply_to);
   else snprintf(to, sizeof(to), "To  %s", c.name);
   lv_obj_t* tl = label(hd, to, &F12B, C_TXT);
-  lv_label_set_long_mode(tl, LV_LABEL_LONG_DOT);
+  one_line(tl);
   lv_obj_set_flex_grow(tl, 1);
   g_count = label(hd, "0 / 140", &F10, C_TXT3);
   lv_obj_set_style_text_font(g_count, &inter_10, 0);
@@ -1161,7 +1163,7 @@ static void input_screen(const char* title, const char* initial, int max_len, bo
   lv_obj_set_style_pad_right(hd, DPS(8), 0);
   icon_btn(hd, I_CLOSE, 28, 24, 0, C_TXT2, nav_cb, (void*)(intptr_t)back);
   lv_obj_t* tl = label(hd, title, &F12B, C_TXT);
-  lv_label_set_long_mode(tl, LV_LABEL_LONG_DOT);
+  one_line(tl);
   lv_obj_set_flex_grow(tl, 1);
   g_count = nullptr;
   lv_obj_t* area = col(root, lv_pct(100), 1, 6);
@@ -1285,7 +1287,7 @@ void UITask::buildContacts() {
     lv_obj_add_event_cb(sr, [](lv_event_t* e) { g_ui->setContactSearch(""); }, LV_EVENT_CLICKED, nullptr);
     char q[48]; snprintf(q, sizeof(q), "Matching \xE2\x80\x9C%s\xE2\x80\x9D", _ct_search);
     lv_obj_t* ql = label(sr, q, &F12, C_ACCENT);
-    lv_label_set_long_mode(ql, LV_LABEL_LONG_DOT);
+    one_line(ql);
     lv_obj_set_flex_grow(ql, 1);
     label(sr, I_CLOSE, &icons_14, C_TXT2);
   }
@@ -1340,7 +1342,7 @@ void UITask::buildContacts() {
     lv_obj_set_flex_grow(tc, 1);
     bool fav = ci.flags & 0x01;
     lv_obj_t* nm = label(tc, ci.name, &F12B, fav ? C_AMBER_TXT : C_TXT);
-    lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
+    one_line(nm);
     lv_obj_set_width(nm, lv_pct(100));
     const char* kind = ci.type == ADV_TYPE_REPEATER ? "Repeater \xC2\xB7 " : ci.type == ADV_TYPE_ROOM ? "Room \xC2\xB7 " : ci.type == ADV_TYPE_SENSOR ? "Sensor \xC2\xB7 " : "";
     char route[40], meta[56];
@@ -1348,7 +1350,7 @@ void UITask::buildContacts() {
     snprintf(meta, sizeof(meta), "%s%s%s%s", fav ? "Favourite \xC2\xB7 " : "", isIgnored(ci.id.pub_key) ? "Ignored \xC2\xB7 " : "", kind, route);
     lv_obj_t* ml = label(tc, meta, &F10, C_TXT2);
     lv_obj_set_style_text_font(ml, &inter_10, 0);
-    lv_label_set_long_mode(ml, LV_LABEL_LONG_DOT);
+    one_line(ml);
     lv_obj_set_width(ml, lv_pct(100));
     char ago[12]; fmt_ago(ci.lastmod, ago, sizeof(ago));
     lv_obj_t* al = label(r, ago, &F10, C_TXT3);
@@ -1397,7 +1399,7 @@ void UITask::buildContactDetail() {
   lv_obj_t* tc = col(top, 1, LV_SIZE_CONTENT, 2);
   lv_obj_set_flex_grow(tc, 1);
   lv_obj_t* nm = label(tc, ci.name, &F16B, C_TXT);
-  lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
+  one_line(nm);
   lv_obj_set_width(nm, lv_pct(100));
   const char* kind = ci.type == ADV_TYPE_REPEATER ? "Repeater" : ci.type == ADV_TYPE_ROOM ? "Room server" : ci.type == ADV_TYPE_SENSOR ? "Sensor" : "Person";
   label(tc, kind, &F12, C_TXT2);
@@ -1492,7 +1494,7 @@ static lv_obj_t* sub_header(lv_obj_t* root, const char* title, CydScreen back) {
   lv_obj_set_style_pad_right(hd, DPS(8), 0);
   icon_btn(hd, I_LEFT, 30, 30, 0, C_TXT, nav_cb, (void*)(intptr_t)back);
   lv_obj_t* t = label(hd, title, &F16B, C_TXT);
-  lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+  one_line(t);
   lv_obj_set_flex_grow(t, 1);
   return hd;
 }
@@ -1659,7 +1661,7 @@ void UITask::buildNeighbors() {
     else snprintf(nm, sizeof(nm), "%02X%02X%02X%02X\xE2\x80\xA6", nb.pub[0], nb.pub[1], nb.pub[2], nb.pub[3]);
     avatar(r, 22, nm, !c || c->type != ADV_TYPE_CHAT, false);
     lv_obj_t* nl = label(r, nm, &F12, c ? C_TXT : C_TXT2);
-    lv_label_set_long_mode(nl, LV_LABEL_LONG_DOT);
+    one_line(nl);
     lv_obj_set_flex_grow(nl, 1);
     char v[32], ago[12];
     uint32_t a = nb.ago;
@@ -1900,7 +1902,7 @@ void UITask::buildPathEdit() {
     lv_obj_add_event_cb(row_, pe_add_cb, LV_EVENT_CLICKED, (void*)(intptr_t)idx[i]);
     avatar(row_, 22, r.name, true, false);
     lv_obj_t* nm = label(row_, r.name, &F12, (r.flags & 0x01) ? C_AMBER_TXT : C_TXT);
-    lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
+    one_line(nm);
     lv_obj_set_flex_grow(nm, 1);
     char ago[12]; fmt_ago(r.lastmod, ago, sizeof(ago));
     lv_obj_t* al = label(row_, ago, &F10, C_TXT3);
@@ -2053,7 +2055,7 @@ void UITask::buildSharePick() {
     lv_obj_add_event_cb(r, share_pick_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
     avatar(r, 26, ci.name, false, false);
     lv_obj_t* nm = label(r, ci.name, &F12B, C_TXT);
-    lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
+    one_line(nm);
     lv_obj_set_flex_grow(nm, 1);
     label(r, I_SEND, &icons_14, C_ACCENT);
   }
@@ -2293,7 +2295,7 @@ static lv_obj_t* settings_row(lv_obj_t* group, const char* icon, uint32_t icon_b
     lv_coord_t room = lv_obj_get_content_width(r) - lv_obj_get_width(ic) - tz.x - 2 * gap -
                       (chev ? lv_obj_get_width(chev) + gap : 0);
     if (lv_obj_get_width(v) > room && room > 0) {
-      lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
+      one_line(v);
       lv_obj_set_size(v, room, lv_font_get_line_height(&inter_12));
     }
   }
@@ -2763,6 +2765,7 @@ void UITask::applyKeyboardMode() {
   if (g_ta && !g_modal) rebuildKeepText();   // add/remove the on-screen keyboard
 }
 bool UITask::textInputActive() const { return g_ta != nullptr; }
+int UITask::textInputKind() const { return _screen == CydScreen::Compose ? 1 : 0; }
 bool UITask::deviceKeyboard() const { return g_dev_kb; }
 void UITask::setHardwareKeyboard(bool present) { g_hw_kb = present; applyKeyboardMode(); }
 void UITask::setDisconnectHandler(void (*cb)()) { g_disconnect_cb = cb; if (_screen == CydScreen::Home) _dirty = true; }
@@ -2903,6 +2906,11 @@ void UITask::buildFeedSettings() {
   settings_row(g1, I_TOWER, C_AMBER, "Act as observer", meshsyd_feed_observing() ? "On" : "Off", false, [](lv_event_t* e) {
     meshsyd_feed_set_observe(!meshsyd_feed_observing()); g_ui->show(CydScreen::FeedSettings);
   }, false);
+#ifdef __ANDROID__
+  settings_row(g1, I_SUN, 0xB392F0, "Stay awake", meshsyd_feed_awake() ? "On" : "Off", false, [](lv_event_t* e) {
+    meshsyd_feed_set_awake(!meshsyd_feed_awake()); g_ui->show(CydScreen::FeedSettings);
+  }, false);
+#endif
   lv_obj_t* g2 = group_box(body);
   settings_row(g2, I_TOWER, C_GREEN, "Server", srv[0] ? srv : "not set", false, [](lv_event_t* e) { g_ui->feedEdit(0); });
   settings_row(g2, I_USER, C_GREEN, "User", us[0] ? us : "none", false, [](lv_event_t* e) { g_ui->feedEdit(1); });
@@ -2916,7 +2924,12 @@ void UITask::buildFeedSettings() {
                             "radio missed show dimmed in their chats; messages that observers heard show it in their "
                             "details. Nothing from the feed is sent on the mesh.\n\nAct as observer: also publish every packet "
                             "our radio hears to meshcore/<IATA>/<node key>/packets, like other observers (brokers "
-                            "often allow that even without read access). Uses this server and login.", &F10, C_TXT3);
+                            "often allow that even without read access). Uses this server and login."
+#ifdef __ANDROID__
+                            "\n\nStay awake: while connected with the feed on, keep the tablet's CPU and Wi-Fi running "
+                            "with the screen off, so the feed doesn't drop when it sleeps (uses more battery)."
+#endif
+                            , &F10, C_TXT3);
   lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
   lv_obj_set_width(h, lv_pct(100));
   lv_obj_set_style_text_font(h, &inter_10, 0);

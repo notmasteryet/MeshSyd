@@ -44,6 +44,7 @@ void MqttFeed::load() {
     else if (k == "pass") c.pass = v;
     else if (k == "iata") { c.iata.clear(); for (char ch : v) if (isalnum((unsigned char)ch) || ch == '-' || ch == '_') c.iata += ch; if (c.iata.empty()) c.iata = "OKC"; }
     else if (k == "obs") c.observe = v == "1";
+    else if (k == "awake") c.awake = v != "0";
   }
   { std::lock_guard<std::mutex> lk(_m); _cfg = c; }
   restart();
@@ -52,7 +53,7 @@ void MqttFeed::load() {
 void MqttFeed::save() {
   FeedConfig c = config();
   std::string body = "on=" + std::string(c.on ? "1" : "0") + "\nserver=" + c.server + "\nuser=" + c.user +
-                     "\npass=" + c.pass + "\niata=" + c.iata + "\nobs=" + (c.observe ? "1" : "0") + "\n";
+                     "\npass=" + c.pass + "\niata=" + c.iata + "\nobs=" + (c.observe ? "1" : "0") + "\nawake=" + (c.awake ? "1" : "0") + "\n";
   // holds the broker password: created 0600 (not chmod'ed after writing), and tightened if it already existed
   int fd = ::open(confPath().c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
   if (fd < 0) return;
@@ -64,9 +65,15 @@ void MqttFeed::save() {
 FeedConfig MqttFeed::config() { std::lock_guard<std::mutex> lk(_m); return _cfg; }
 
 void MqttFeed::setConfig(const FeedConfig& c) {
-  { std::lock_guard<std::mutex> lk(_m); _cfg = c; }
+  bool same;   // only "stay awake" changed: no reconnect
+  {
+    std::lock_guard<std::mutex> lk(_m);
+    same = _cfg.on == c.on && _cfg.server == c.server && _cfg.user == c.user && _cfg.pass == c.pass &&
+           _cfg.iata == c.iata && _cfg.observe == c.observe;
+    _cfg = c;
+  }
   save();
-  restart();
+  if (!same) restart();
 }
 
 std::string MqttFeed::status() { std::lock_guard<std::mutex> lk(_m); return _status; }
@@ -422,6 +429,12 @@ void meshsyd_feed_set(int field, const char* v) {
   MqttFeed::get().setConfig(c);
 }
 bool meshsyd_feed_on() { return MqttFeed::get().config().on; }
+bool meshsyd_feed_awake() { return MqttFeed::get().config().awake; }
+void meshsyd_feed_set_awake(bool on) {
+  meshsyd::FeedConfig c = MqttFeed::get().config();
+  c.awake = on;
+  MqttFeed::get().setConfig(c);
+}
 bool meshsyd_feed_observing() { return MqttFeed::get().config().observe; }
 void meshsyd_feed_set_observe(bool on) {
   meshsyd::FeedConfig c = MqttFeed::get().config();

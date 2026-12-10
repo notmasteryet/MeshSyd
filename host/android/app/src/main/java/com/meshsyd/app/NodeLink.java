@@ -45,6 +45,18 @@ public final class NodeLink {
         if (a != null) a.runOnUiThread(() -> a.restartToConnect(why));
     }
 
+    /** The text field about to open (native, "1" a message, "0" any other): the keyboard's input type. */
+    public static void imeKind(String k) {
+        MeshSydActivity a = activity;
+        if (a != null) a.runOnUiThread(() -> org.libsdl.app.MeshSydEdit.setKind(a, "1".equals(k) ? 1 : 0));
+    }
+
+    /** "Stay awake" (native, "1"/"0"): hold or release the CPU and Wi-Fi locks. */
+    public static void keepAwake(String on) {
+        MeshSydActivity a = activity;
+        if (a != null) Awake.set(a.getApplicationContext(), "1".equals(on));
+    }
+
     /** A message arrived (native thread): notify when the app isn't on screen. */
     public static void notifyMessage(String conv, String text) {
         MeshSydActivity a = activity;

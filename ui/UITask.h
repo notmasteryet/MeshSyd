@@ -36,6 +36,8 @@ int  meshsyd_feed_state();   // 0 off, 1 connecting, 2 up, 3 error (retrying)
 void meshsyd_feed_enable(bool on);
 bool meshsyd_feed_observing();          // publish what our radio hears (meshcore/<IATA>/<key>/packets)
 void meshsyd_feed_set_observe(bool on);
+bool meshsyd_feed_awake();               // Android: stay awake while connected with the feed on
+void meshsyd_feed_set_awake(bool on);
 #endif
 
 // A value sampled at a regular interval, kept so a tiny graph can use a logarithmic time axis: tier k
@@ -444,6 +446,7 @@ public:
   // open, and shows/hides the system keyboard (IME) as textInputActive() / deviceKeyboard() say.
   enum TextKey { TK_BACKSPACE = 1, TK_ENTER, TK_LEFT, TK_RIGHT, TK_DELETE, TK_HOME, TK_END };
   bool textInputActive() const;            // a text field is open
+  int textInputKind() const;               // 1 a message (sentence capitals), 0 another field (passwords, commands...)
   bool deviceKeyboard() const;             // typing goes through the device keyboard (no on-screen one)
   void textInput(const char* utf8);
   void textKey(int key);

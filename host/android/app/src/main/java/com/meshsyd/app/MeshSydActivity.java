@@ -248,6 +248,7 @@ public class MeshSydActivity extends SDLActivity {
 
     /** NodeLink.restart (native): Home > Disconnect, or the link dropped. */
     void restartToConnect(String why) {
+        Awake.set(this, false);
         LinkService.stop(this);
         BleLink.stop(this);
         UsbLink.stop(this);
@@ -517,6 +518,7 @@ public class MeshSydActivity extends SDLActivity {
 
     @Override
     protected void onDestroy() {
+        Awake.set(this, false);
         LinkService.stop(this);
         stopScan();
         UsbLink.stop(this);

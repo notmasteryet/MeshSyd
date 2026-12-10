@@ -226,6 +226,10 @@ struct Script {
 
 #ifndef __ANDROID__
 void meshsyd_notify(const char*, const char*) {}   // desktop: no system notifications (yet)
+static void meshsyd_keep_awake(bool) {}            // desktop: the computer's own power settings
+#else
+void meshsyd_keep_awake(bool on);                  // android_glue.cpp: CPU + Wi-Fi locks
+void meshsyd_ime_kind(int kind);                   // android_glue.cpp: the keyboard's input type
 #endif
 #ifdef __ANDROID__
 // android/app/src/main/cpp/android_glue.cpp
@@ -272,6 +276,10 @@ static void syncTextInput(SDL_Window* win, SDL_Renderer* ren) {
   want = want && ui_task.deviceKeyboard();
 #endif
   bool again = ui_task.takeKeyboardRequest();
+#ifdef __ANDROID__
+  static int kind = -1;   // message (sentence capitals) or another field (none): before the keyboard shows
+  if (want && ui_task.textInputKind() != kind) { kind = ui_task.textInputKind(); meshsyd_ime_kind(kind); }
+#endif
   if (want != on) { on = want; if (on) SDL_StartTextInput(); else SDL_StopTextInput(); }
   else if (on && again) SDL_StartTextInput();
 #ifdef __ANDROID__
@@ -521,6 +529,19 @@ static int run(int argc, char** argv) {
         SDL_RenderCopy(ren, g_tex, nullptr, &g_dst);
       }
       SDL_RenderPresent(ren);
+    }
+    {   // "Stay awake" (MQTT feed settings): connected to a node with the feed on
+      static uint32_t next_awake = 0; static int awake = -1;
+      if (now >= next_awake) {
+        next_awake = now + 1000;
+        meshsyd::FeedConfig fc = meshsyd::MqttFeed::get().config();
+        int want = !the_mesh.uiOffline() && fc.on && !fc.server.empty() && fc.awake;
+        if (want != awake) {
+          awake = want;
+          meshsyd_keep_awake(want);
+          fprintf(stderr, "MeshSyd: %s\n", want ? "staying awake (MQTT feed)" : "not holding the device awake");
+        }
+      }
     }
     if (background) {   // a sign of life in the log while another app is on screen
       static uint32_t next_beat = 0;

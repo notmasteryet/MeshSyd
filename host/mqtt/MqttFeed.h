@@ -29,7 +29,8 @@ struct FeedConfig {
   std::string server;   // host[:port] (1883), mqtts://host[:port] (8883), wss://host[:port][/path] (443, /mqtt)
   std::string user, pass;
   std::string iata = "OKC";
-  bool observe = false;   // also publish what our radio hears, as an observer (meshcore/<IATA>/<our key>/packets)
+  bool observe = false;
+  bool awake = true;      // Android: keep the CPU and Wi-Fi awake while connected with the feed on (main_sdl)   // also publish what our radio hears, as an observer (meshcore/<IATA>/<our key>/packets)
 };
 
 // Who we publish as (the connected node): set by MyMesh while connected

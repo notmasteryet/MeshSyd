@@ -182,6 +182,12 @@ static inline lv_obj_t* label(lv_obj_t* p, const char* txt, const lv_font_t* f, 
   lv_obj_set_style_text_color(l, lv_color_hex(color), 0);
   return l;
 }
+// One line ending in "…" when too long. LV_LABEL_LONG_DOT alone wraps a content-height label onto more lines;
+// it needs a fixed height. Call after the label's font is set.
+static inline void one_line(lv_obj_t* l) {
+  lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+  lv_obj_set_height(l, lv_font_get_line_height(lv_obj_get_style_text_font(l, LV_PART_MAIN)));
+}
 
 static inline lv_obj_t* spacer(lv_obj_t* p) {
   lv_obj_t* s = box(p, 1, 1, 0, 0, false);
