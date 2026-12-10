@@ -234,6 +234,10 @@ void MqttFeed::restart() {
   FeedConfig c = config();
   { std::lock_guard<std::mutex> lk(_m); _obs_status.clear(); }
   if (!c.on || c.server.empty()) { setStatus("Off", g); return; }
+#ifdef __EMSCRIPTEN__
+  setStatus("Not in the browser yet", g);   // web build: no threads or sockets (later: the browser's WebSocket)
+  return;
+#endif
   _count = 0; _sent = 0;
   { std::lock_guard<std::mutex> lk(_m); _out.clear(); }
   _t = std::thread([this, c, g]() { run(c, g, false); });

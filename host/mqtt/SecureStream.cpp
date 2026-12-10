@@ -1,4 +1,13 @@
 #include "SecureStream.h"
+#ifdef __EMSCRIPTEN__
+// Web build: no raw sockets or TLS in the browser. The feed will use the browser's own WebSocket later.
+namespace meshsyd {
+Transport* openFeedTransport(const std::string&, std::string* err, int) {
+  if (err) *err = "not available in the browser yet";
+  return nullptr;
+}
+}
+#else
 #include <chrono>
 #include <cstring>
 #include <random>
@@ -288,3 +297,4 @@ Transport* openFeedTransport(const std::string& url, std::string* err, int timeo
 }
 
 }  // namespace meshsyd
+#endif  // __EMSCRIPTEN__

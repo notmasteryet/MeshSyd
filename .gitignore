@@ -2,3 +2,4 @@
 platformio.local.ini
 .DS_Store
 host/build/
+host/build-web/

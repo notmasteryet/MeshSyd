@@ -36,6 +36,42 @@ struct ForwardTransport : Transport {
   int read(uint8_t* b, size_t cap, int ms) override { return t ? t->read(b, cap, ms) : -1; }
 };
 static ForwardTransport g_port;
+
+#ifdef __EMSCRIPTEN__
+// ---- web build: the node link lives in JavaScript (host/web/meshsyd.js: Web Serial or Web Bluetooth). It
+// speaks the serial framing ('<' len16 payload out, '>' len16 payload in), like Android's BleLink. ----
+#include <emscripten.h>
+EM_JS(int, web_link_write, (const uint8_t* d, int n), { return Module.meshsydLinkWrite(HEAPU8.slice(d, d + n)) ? 1 : 0; });
+EM_JS(void, web_status, (int code, const char* msg), { Module.meshsydStatus(code, UTF8ToString(msg)); });
+EM_ASYNC_JS(void, web_mount_storage, (), { await Module.meshsydMount(); });
+EM_JS(int, web_coarse_pointer, (), { return matchMedia('(pointer: coarse)').matches ? 1 : 0; });
+EM_JS(int, web_view_w, (), { return window.innerWidth; });
+EM_JS(int, web_view_h, (), { return window.innerHeight; });
+EM_JS(int, web_pixel_ratio100, (), { return Math.round((window.devicePixelRatio || 1) * 100); });
+struct WebLink : Transport {
+  std::vector<uint8_t> in;
+  bool closed = false;
+  bool write(const uint8_t* d, size_t n) override { return !closed && web_link_write(d, int(n)) != 0; }
+  int read(uint8_t* b, size_t cap, int ms) override {
+    uint32_t until = SDL_GetTicks() + uint32_t(ms > 0 ? ms : 0);
+    while (in.empty() && !closed && ms > 0 && int32_t(SDL_GetTicks() - until) < 0) emscripten_sleep(4);   // yield to the browser
+    if (in.empty()) return closed ? -1 : 0;
+    size_t n = std::min(cap, in.size());
+    memcpy(b, in.data(), n);
+    in.erase(in.begin(), in.begin() + long(n));
+    return int(n);
+  }
+};
+static WebLink g_web;
+static int g_web_choice = 0;   // set by the page: 1 = a link is open, 2 = open the last node offline
+extern "C" {
+EMSCRIPTEN_KEEPALIVE void meshsyd_web_rx(const uint8_t* d, int n) {
+  if (n < 0) { g_web.closed = true; return; }
+  g_web.in.insert(g_web.in.end(), d, d + n);
+}
+EMSCRIPTEN_KEEPALIVE void meshsyd_web_choose(int c) { g_web.closed = false; g_web.in.clear(); g_web_choice = c; }
+}
+#endif
 static Client g_client(g_port);
 MyMesh the_mesh(g_client);
 HostDisplay display;
@@ -114,12 +150,20 @@ static int g_ime_inset = 0;
 int meshsyd_ime_inset();   // android_glue.cpp, from the activity's visible frame
 #endif
 
+#ifdef __EMSCRIPTEN__
+static float g_web_css = 2;   // CSS pixels per CYD pixel (chosen at start, see run())
+#endif
+
 static void layoutPanel(SDL_Window* win, SDL_Renderer* ren) {
   int ow, oh, ww, wh;
   SDL_GetRendererOutputSize(ren, &ow, &oh);
   if (g_ime_inset > 0 && g_ime_inset < oh * 3 / 4) oh -= g_ime_inset;   // keep at least a quarter
   SDL_GetWindowSize(win, &ww, &wh);
   g_px_per_pt = ww > 0 ? float(ow) / float(ww) : 1.0f;
+#ifdef __EMSCRIPTEN__
+  // the page can move to a screen with another pixel ratio (or zoom): the fonts stay, the upscale follows
+  if (g_density > 0) g_k = std::max(1, int(std::lround(g_web_css * g_px_per_pt)) / g_density);
+#endif
   int pw = W, ph = H;
   setPanelSize(ow / g_k, oh / g_k);
   if (W != pw || H != ph || !g_tex) {
@@ -148,6 +192,17 @@ static void windowToPanel(int x, int y) {
   g_mx = lx < 0 ? 0 : lx >= W ? W - 1 : lx;
   g_my = ly < 0 ? 0 : ly >= H ? H - 1 : ly;
 }
+
+#ifdef __EMSCRIPTEN__
+static SDL_Window* g_win = nullptr; static SDL_Renderer* g_ren = nullptr;
+extern "C" EMSCRIPTEN_KEEPALIVE void meshsyd_web_debug() {   // from the console: Module._meshsyd_web_debug()
+  int ww = 0, wh = 0, ow = 0, oh = 0;
+  if (g_win) SDL_GetWindowSize(g_win, &ww, &wh);
+  if (g_ren) SDL_GetRendererOutputSize(g_ren, &ow, &oh);
+  fprintf(stderr, "web: window %dx%d output %dx%d panel %dx%d k %d density %d dst %d,%d %dx%d px/pt %.2f mouse %d,%d down %d\n",
+          ww, wh, ow, oh, W, H, g_k, g_density, g_dst.x, g_dst.y, g_dst.w, g_dst.h, g_px_per_pt, g_mx, g_my, g_mouse_down);
+}
+#endif
 
 static bool saveShot(const char* path) {
   SDL_Surface* src = SDL_CreateRGBSurfaceWithFormatFrom(g_fb.data(), W, H, 16, W * 2, SDL_PIXELFORMAT_RGB565);
@@ -224,6 +279,9 @@ struct Script {
   }
 };
 
+#ifdef __EMSCRIPTEN__
+static const char* kAppName = "meshsyd-web";
+#endif
 #ifndef __ANDROID__
 void meshsyd_notify(const char*, const char*) {}   // desktop: no system notifications (yet)
 static void meshsyd_keep_awake(bool) {}            // desktop: the computer's own power settings
@@ -250,7 +308,7 @@ bool androidTakeLink(std::string* url);   // a meshcore:// link the activity was
   for (;;) SDL_Delay(1000);
 }
 static const char* kAppName = "meshsyd-android";
-#else
+#elif !defined(__EMSCRIPTEN__)
 static const char* kAppName = "meshsyd-desktop";
 #endif
 
@@ -260,6 +318,9 @@ static int fail(const std::string& msg) {
   SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "MeshSyd", msg.c_str(), nullptr);
   fflush(stderr);
   _exit(1);   // fresh process next time (LVGL/UI are singletons); no static destructors while the USB/log threads run
+#endif
+#ifdef __EMSCRIPTEN__
+  web_status(3, msg.c_str());   // the page offers Reload (LVGL/UI are singletons)
 #endif
   return 1;
 }
@@ -317,6 +378,10 @@ static int run(int argc, char** argv) {
   std::string err;
   std::string label = argv[1];
   // saved state (history, MeshSyd prefs, node snapshot) per node: <base>/<first 4 bytes of its public key>
+#ifdef __EMSCRIPTEN__
+  setenv("MESHSYD_HOME", "/meshsyd", 0);   // IndexedDB-backed (host/web/meshsyd.js)
+  web_mount_storage();
+#endif
   static std::string base = getenv("MESHSYD_HOME") ? getenv("MESHSYD_HOME") : std::string(getenv("HOME") ? getenv("HOME") : ".") + "/.meshsyd";
   std::string offline_id;   // offline: browse a node's saved data, no link ("offline" = the last node)
   if (!strncmp(argv[1], "offline", 7) && (argv[1][7] == 0 || argv[1][7] == ':')) {
@@ -340,6 +405,26 @@ static int run(int argc, char** argv) {
     }
   }
 #endif
+#ifdef __EMSCRIPTEN__
+  else if (!strcmp(argv[1], "web")) {   // the page's connect buttons: USB (Web Serial), Bluetooth, or offline
+    for (;;) {
+      web_status(0, "");   // show the connect screen
+      g_web_choice = 0;
+      while (!g_web_choice) emscripten_sleep(50);
+      if (g_web_choice == 2) {   // the last node, read-only
+        FILE* f = fopen((base + "/last").c_str(), "r"); char b[16] = ""; if (f) { if (!fgets(b, sizeof(b), f)) b[0] = 0; fclose(f); }
+        offline_id = std::string(b).substr(0, 8);
+        if (!offline_id.empty() && the_mesh.startOffline(base + "/" + offline_id, &g_prefs, &err)) break;
+        offline_id.clear(); web_status(2, err.empty() ? "No saved node yet." : err.c_str()); continue;
+      }
+      g_port.t = &g_web;
+      web_status(1, "Connecting to the node\xE2\x80\xA6");
+      if (the_mesh.start(kAppName, &g_prefs, &err)) break;
+      web_status(2, err.c_str());   // back to the connect screen with the reason (the page closes the link)
+      g_port.t = nullptr;
+    }
+  }
+#endif
   else {
     g_port.t = openTransport(argv[1], &err);   // /dev/... = USB serial, host:port = TCP (WiFi companion, fake node)
     if (!g_port.t) return fail(err);
@@ -359,6 +444,9 @@ static int run(int argc, char** argv) {
 #ifdef __ANDROID__
     if (!strcmp(argv[1], "link")) androidConnected(g_prefs.node_name, id, the_mesh.uiOffline());
 #endif
+#ifdef __EMSCRIPTEN__
+    web_status(4, g_prefs.node_name);   // running: hide the connect screen
+#endif
   }
   fprintf(stderr, "MeshSyd: %s %s, %d contacts\n", the_mesh.uiOffline() ? "offline:" : "connected to", g_prefs.node_name, the_mesh.getNumContacts());
 
@@ -373,13 +461,20 @@ static int run(int argc, char** argv) {
     SDL_DisplayMode dm;
     if (SDL_Init(SDL_INIT_VIDEO) == 0 && SDL_GetDesktopDisplayMode(0, &dm) == 0) g_scale = std::max(1, (std::min(dm.w, dm.h) + 200) / 400);
   }
+#elif defined(__EMSCRIPTEN__)
+  const Uint32 win_flags = SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_RESIZABLE;
+  int view_w = web_view_w(), view_h = web_view_h();
 #else
   const Uint32 win_flags = SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_RESIZABLE;
 #endif
   if (SDL_Init(headless ? SDL_INIT_TIMER : SDL_INIT_VIDEO) != 0) return fail(std::string("SDL: ") + SDL_GetError());
   if (!headless) {
     std::string title = std::string("MeshSyd \xE2\x80\x94 ") + g_prefs.node_name;
+#ifdef __EMSCRIPTEN__
+    win = SDL_CreateWindow(title.c_str(), 0, 0, view_w, view_h, win_flags);   // the canvas fills the page
+#else
     win = SDL_CreateWindow(title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, W * g_scale, H * g_scale, win_flags);
+#endif
 #ifndef __ANDROID__
     if (SDL_Surface* ic = SDL_LoadBMP_RW(SDL_RWFromConstMem(meshsyd_icon_bmp, sizeof(meshsyd_icon_bmp)), 1)) {
       SDL_SetWindowIcon(win, ic);   // docs/icon_source.png, 64x64
@@ -391,13 +486,23 @@ static int run(int argc, char** argv) {
       int ow = 0, oh = 0, ww = 1, wh = 1;
       SDL_GetRendererOutputSize(ren, &ow, &oh);
       SDL_GetWindowSize(win, &ww, &wh);
+#ifdef __EMSCRIPTEN__
+      // CSS pixels per CYD pixel: 2 with a mouse (like the desktop app's default); on touch screens the
+      // shorter side holds about 240 CYD pixels (a phone ~1.6). Times the device pixel ratio.
+      g_web_css = web_coarse_pointer() ? std::max(1.0f, std::min(view_w, view_h) / 240.0f) : 2.0f;
+      pickDensity(std::max(1, int(std::lround(g_web_css * float(ow) / float(ww)))));
+#else
       pickDensity(g_scale * std::max(1, int(std::lround(float(ow) / float(ww)))));
+#endif
     }
 #ifdef __ANDROID__
     SDL_EnableScreenSaver();   // let the tablet sleep on its own timeout
 #endif
     layoutPanel(win, ren);
   }
+#ifdef __EMSCRIPTEN__
+  g_win = win; g_ren = ren;
+#endif
 
   the_mesh.setListener(&ui_task);
   meshsyd::MqttFeed::get().load();   // starts if it was on
@@ -408,7 +513,9 @@ static int run(int argc, char** argv) {
   if (!strcmp(argv[1], "link")) ui_task.setDisconnectHandler([] { restartToConnect(""); });
 #endif
   ui_task.resize(W, H);
-#ifndef __ANDROID__
+#if defined(__EMSCRIPTEN__)
+  ui_task.setHardwareKeyboard(!web_coarse_pointer());   // touch screens: the on-screen keyboard (no browser IME yet)
+#elif !defined(__ANDROID__)
   ui_task.setHardwareKeyboard(true);   // desktop: type on the computer's keyboard (Settings > Keyboard)
 #else
   ui_task.setHardwareKeyboard(false);  // Android: the system keyboard unless Settings says On-screen
@@ -423,6 +530,21 @@ static int run(int argc, char** argv) {
   uint32_t last_present = 0;
   while (!quit) {
     if (!script.tick(SDL_GetTicks())) quit = true;
+#ifdef __EMSCRIPTEN__
+    {   // SDL resizes the canvas itself on the browser's resize event (also zoom / pixel ratio: the canvas'
+      // CSS size is the page, index.html). A safety net for the layout: relayout a moment after any change.
+      static uint32_t relayout_at = 0; static int last_w = 0, last_h = 0, last_ratio = 0;
+      int vw = web_view_w(), vh = web_view_h(), ratio = web_pixel_ratio100();
+      if (vw != last_w || vh != last_h || ratio != last_ratio) {
+        if (last_ratio) relayout_at = SDL_GetTicks() + 100;
+        last_w = vw; last_h = vh; last_ratio = ratio;
+      }
+      if (relayout_at && int32_t(SDL_GetTicks() - relayout_at) >= 0) {
+        relayout_at = 0;
+        layoutPanel(win, ren); ui_task.resize(W, H); g_fb_dirty = true;
+      }
+    }
+#endif
     SDL_Event e;
     while (!headless && SDL_PollEvent(&e)) {
       switch (e.type) {
@@ -489,6 +611,10 @@ static int run(int argc, char** argv) {
       restartToConnect("The node disconnected.");
 #endif
       fprintf(stderr, "MeshSyd: node disconnected\n");
+#ifdef __EMSCRIPTEN__
+      the_mesh.saveState();
+      web_status(3, "The node disconnected.");
+#endif
       quit = true;
     }
     ui_task.loop();
@@ -547,7 +673,11 @@ static int run(int argc, char** argv) {
       static uint32_t next_beat = 0;
       if (now >= next_beat) { next_beat = now + 60000; fprintf(stderr, "MeshSyd: running in the background\n"); }
     }
+#ifdef __EMSCRIPTEN__
+    emscripten_sleep(background ? 20 : 4);   // yields to the browser (ASYNCIFY): events, the link, drawing
+#else
     SDL_Delay(background ? 20 : 4);
+#endif
   }
   the_mesh.saveState();   // the node snapshot for offline browsing, with the last changes
   meshsyd::MqttFeed::get().shutdown();

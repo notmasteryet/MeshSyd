@@ -11,7 +11,7 @@ add_compile_options(-Wall -Wextra)
 add_library(meshsyd_companion STATIC companion/Framer.cpp companion/Client.cpp)
 target_include_directories(meshsyd_companion PUBLIC companion)
 
-if(UNIX)
+if(UNIX AND NOT EMSCRIPTEN)
   add_library(meshsyd_posix STATIC platform/posix/SerialPort.cpp platform/posix/TcpSocket.cpp)
   target_link_libraries(meshsyd_posix PUBLIC meshsyd_companion)
   add_executable(meshsyd-cli tools/meshsyd_cli.cpp)
@@ -25,8 +25,11 @@ add_test(NAME client COMMAND test_client)
 
 # ---- Desktop app: MeshSyd's LVGL UI (CYD view) on SDL2, talking to a node over USB ----
 option(MESHSYD_DESKTOP "Build the SDL2 desktop app" ON)
-find_package(SDL2 QUIET)
-if(MESHSYD_DESKTOP AND SDL2_FOUND AND UNIX)
+if(NOT EMSCRIPTEN)
+  find_package(SDL2 QUIET)
+endif()
+# EMSCRIPTEN: the same app as a web page (emcmake cmake -B build-web; host/web/ holds the page and the link)
+if(EMSCRIPTEN OR (MESHSYD_DESKTOP AND SDL2_FOUND AND UNIX))
   include(FetchContent)
   # sources only (SOURCE_SUBDIR that doesn't exist = don't add LVGL's own CMake); built below with ui/lv_conf.h
   FetchContent_Declare(lvgl URL https://github.com/lvgl/lvgl/archive/refs/tags/v8.3.11.tar.gz
@@ -43,7 +46,8 @@ if(MESHSYD_DESKTOP AND SDL2_FOUND AND UNIX)
   target_compile_options(lvgl_meshsyd PRIVATE -w)
 
   # CYD fonts + 2x/3x fonts and the density module (ui/fonts/hd: desktop/Android only)
-  # TLS for the MQTT feed (mqtts://, wss://): mbedTLS, built here (same on Android)
+  # TLS for the MQTT feed (mqtts://, wss://): mbedTLS, built here (same on Android). Web: only its crypto
+  # (SHA-256, base64); the browser does TLS itself.
   set(ENABLE_PROGRAMS OFF CACHE BOOL "" FORCE)
   set(ENABLE_TESTING OFF CACHE BOOL "" FORCE)
   set(MBEDTLS_FATAL_WARNINGS OFF CACHE BOOL "" FORCE)
@@ -64,7 +68,26 @@ if(MESHSYD_DESKTOP AND SDL2_FOUND AND UNIX)
   target_compile_definitions(meshsyd-desktop PRIVATE MESHSYD_HOST CYD_LVGL MESHSYD_DPI MESHSYD_MAX_W=4096 PIN_LED_R=4 PIN_LED_G=17 PIN_LED_B=16)
   set_source_files_properties(${MESHSYD_UI}/MeshSydCore.cpp ${MESHSYD_UI}/UITask.cpp PROPERTIES COMPILE_OPTIONS "-Wno-unused-parameter;-Wno-missing-field-initializers;-Wno-sign-compare")
   target_compile_options(meshsyd-desktop PRIVATE -Wno-unused-parameter)
-  target_link_libraries(meshsyd-desktop meshsyd_posix lvgl_meshsyd SDL2::SDL2 mbedtls mbedx509 mbedcrypto)
+  if(EMSCRIPTEN)
+    # meshsyd-web.html/.js/.wasm; the page shell and the link (Web Serial, Web Bluetooth) are in web/
+    set_target_properties(meshsyd-desktop PROPERTIES OUTPUT_NAME meshsyd-web SUFFIX ".js")
+    target_compile_options(meshsyd-desktop PRIVATE -sUSE_SDL=2)
+    target_compile_options(lvgl_meshsyd PRIVATE -sUSE_SDL=2)
+    target_link_libraries(meshsyd-desktop meshsyd_companion lvgl_meshsyd mbedcrypto)
+    target_sources(meshsyd-desktop PRIVATE platform/posix/TcpSocket.cpp platform/posix/SerialPort.cpp)
+    target_link_options(meshsyd-desktop PRIVATE -sUSE_SDL=2 -sASYNCIFY -sASYNCIFY_STACK_SIZE=262144
+      -sALLOW_MEMORY_GROWTH -sSTACK_SIZE=1048576 -sINVOKE_RUN=0 -sMODULARIZE=0 -lidbfs.js
+      -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_meshsyd_web_rx,_meshsyd_web_choose,_meshsyd_web_debug
+      -sEXPORTED_RUNTIME_METHODS=callMain,FS,HEAPU8,UTF8ToString
+      -sENVIRONMENT=web)
+    # build-web/site: the page, ready to serve (python3 -m http.server -d build-web/site)
+    add_custom_command(TARGET meshsyd-desktop POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/web ${CMAKE_BINARY_DIR}/site
+      COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE_DIR:meshsyd-desktop>/meshsyd-web.js
+              $<TARGET_FILE_DIR:meshsyd-desktop>/meshsyd-web.wasm ${CMAKE_BINARY_DIR}/site/)
+  else()
+    target_link_libraries(meshsyd-desktop meshsyd_posix lvgl_meshsyd SDL2::SDL2 mbedtls mbedx509 mbedcrypto)
+  endif()
 elseif(MESHSYD_DESKTOP)
   message(STATUS "SDL2 not found: skipping meshsyd-desktop")
 endif()

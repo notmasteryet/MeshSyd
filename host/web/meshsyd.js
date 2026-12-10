@@ -1,0 +1,179 @@
+// MeshSyd web: the page around the wasm app (meshsyd-web.js, built from host/app/main_sdl.cpp).
+// The node link is here: Web Serial (USB) or Web Bluetooth (Nordic UART, like the Android app's BleLink).
+// The app speaks the serial companion framing: '<' len16 payload to the node, '>' len16 payload from it.
+// Saved data (history, prefs, node snapshots) lives in /meshsyd, kept in IndexedDB.
+'use strict';
+
+var Module = window.Module = {
+  canvas: document.getElementById('canvas'),
+  print: (t) => console.log(t),
+  printErr: (t) => console.log(t),
+  onRuntimeInitialized() { Module.callMain(['web']); },
+};
+
+const NUS = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+const NUS_RX = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';   // app -> node (write)
+const NUS_TX = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';   // node -> app (notify)
+
+const $ = (id) => document.getElementById(id);
+let link = null;   // { send(bytes), close() }
+
+function toApp(bytes) {   // bytes from the node, in the serial framing
+  const p = Module._malloc(bytes.length);
+  HEAPU8.set(bytes, p);
+  Module._meshsyd_web_rx(p, bytes.length);
+  Module._free(p);
+}
+function linkClosed() {
+  if (!link) return;
+  link = null;
+  Module._meshsyd_web_rx(0, -1);
+}
+
+async function openSerial() {
+  const port = await navigator.serial.requestPort();
+  await port.open({ baudRate: 115200 });
+  const writer = port.writable.getWriter();
+  const reader = port.readable.getReader();
+  let chain = Promise.resolve();
+  const l = {
+    send(b) { chain = chain.then(() => writer.write(b)).catch((e) => { console.warn('serial write', e); }); },
+    async close() {
+      try { await reader.cancel(); } catch (e) {}
+      try { reader.releaseLock(); writer.releaseLock(); await port.close(); } catch (e) {}
+    },
+  };
+  (async () => {
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (value && value.length) toApp(value);
+      }
+    } catch (e) { console.warn('serial read', e); }
+    if (link === l) linkClosed();
+  })();
+  return l;
+}
+
+// Developer / Wi-Fi link: a WebSocket that carries the serial framing as is (host/tools/ws_bridge.py in
+// front of tools/fake_node.py --tcp, or of a Wi-Fi companion node). Page URL: ?ws=localhost:8765
+function openWs(target) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket((/^wss?:/.test(target) ? '' : 'ws://') + target);
+    ws.binaryType = 'arraybuffer';
+    const l = { send(b) { ws.send(b); }, close() { ws.close(); } };
+    ws.onopen = () => resolve(l);
+    ws.onerror = () => reject(new Error('could not reach ' + target));
+    ws.onmessage = (ev) => toApp(new Uint8Array(ev.data));
+    ws.onclose = () => { if (link === l) linkClosed(); };
+  });
+}
+
+async function openBle() {
+  const dev = await navigator.bluetooth.requestDevice({
+    filters: [{ services: [NUS] }, { namePrefix: 'MeshCore' }],
+    optionalServices: [NUS],
+  });
+  setMsg('Connecting to ' + (dev.name || 'the node') + '…');
+  const gatt = await dev.gatt.connect();
+  const svc = await gatt.getPrimaryService(NUS);
+  const rx = await svc.getCharacteristic(NUS_RX);
+  const tx = await svc.getCharacteristic(NUS_TX);
+  let l = null;
+  tx.addEventListener('characteristicvaluechanged', (ev) => {
+    const v = new Uint8Array(ev.target.value.buffer, ev.target.value.byteOffset, ev.target.value.byteLength);
+    if (!v.length) return;
+    const f = new Uint8Array(v.length + 3);   // one notification = one frame: to the serial framing
+    f[0] = 0x3e; f[1] = v.length & 0xff; f[2] = v.length >> 8;
+    f.set(v, 3);
+    toApp(f);
+  });
+  await tx.startNotifications();   // the node asks for its PIN here if not paired yet
+  dev.addEventListener('gattserverdisconnected', () => { if (link === l) linkClosed(); });
+  let pending = new Uint8Array(0);
+  let chain = Promise.resolve();
+  l = {
+    send(b) {   // the app's '<' stream -> one GATT write per frame, in order
+      const all = new Uint8Array(pending.length + b.length);
+      all.set(pending); all.set(b, pending.length);
+      let i = 0;
+      while (all.length - i >= 3) {
+        if (all[i] !== 0x3c) { i++; continue; }
+        const n = all[i + 1] | (all[i + 2] << 8);
+        if (all.length - i - 3 < n) break;
+        const frame = all.slice(i + 3, i + 3 + n);
+        chain = chain.then(() => rx.writeValueWithResponse(frame)).catch((e) => console.warn('ble write', e));
+        i += 3 + n;
+      }
+      pending = all.slice(i);
+    },
+    async close() { try { gatt.disconnect(); } catch (e) {} },
+  };
+  return l;
+}
+
+const WS = new URLSearchParams(location.search).get('ws');
+function setMsg(t, err) { $('msg').textContent = t || ''; $('msg').className = err ? 'err' : ''; }
+function buttons(on) {
+  $('bt-ws').style.display = WS ? 'block' : 'none';
+  $('bt-ws').disabled = !on;
+  $('bt-usb').disabled = !on || !('serial' in navigator);
+  $('bt-ble').disabled = !on || !('bluetooth' in navigator);
+  $('bt-off').disabled = !on;
+}
+
+async function connect(kind) {
+  buttons(false);
+  setMsg(kind === 'usb' ? 'Pick the node’s USB port…' : 'Pick the node…');
+  try {
+    link = kind === 'usb' ? await openSerial() : kind === 'ws' ? await openWs(WS) : await openBle();
+    Module._meshsyd_web_choose(1);
+  } catch (e) {
+    link = null;
+    setMsg(e && e.name === 'NotFoundError' ? '' : String(e && e.message || e), true);
+    buttons(true);
+  }
+}
+
+// ---- called by the app (EM_JS in main_sdl.cpp) ----
+Module.meshsydLinkWrite = (bytes) => { if (!link) return false; link.send(bytes); return true; };
+Module.meshsydStatus = (code, msg) => {
+  // 0 connect screen · 1 connecting · 2 failed, back to the connect screen · 3 stopped (reload) · 4 running
+  if (code === 0) { $('connect').style.display = 'flex'; buttons(true); if ($('msg').className !== 'err') setMsg(''); }
+  if (code === 1) setMsg(msg);
+  if (code === 2) { const l = link; link = null; if (l) l.close(); setMsg(msg, true); buttons(true); }
+  if (code === 3) {
+    syncNow();
+    $('connect').style.display = 'flex'; buttons(false);
+    $('bt-reload').style.display = 'block';
+    setMsg(msg, true);
+  }
+  if (code === 4) { $('connect').style.display = 'none'; document.title = 'MeshSyd — ' + msg; $('canvas').focus(); }
+};
+let syncing = false, mounted = false;
+function syncNow() {
+  if (!mounted || syncing) return;
+  syncing = true;
+  FS.syncfs(false, (e) => { syncing = false; if (e) console.warn('save', e); });
+}
+Module.meshsydMount = () => new Promise((resolve) => {
+  FS.mkdir('/meshsyd');
+  FS.mount(IDBFS, {}, '/meshsyd');
+  FS.syncfs(true, (e) => {
+    if (e) console.warn('load', e);
+    mounted = true;
+    setInterval(syncNow, 5000);
+    resolve();
+  });
+});
+$('bt-usb').onclick = () => connect('usb');
+$('bt-ble').onclick = () => connect('ble');
+$('bt-ws').onclick = () => connect('ws');
+$('bt-off').onclick = () => { buttons(false); setMsg('Opening…'); Module._meshsyd_web_choose(2); };
+$('bt-reload').onclick = () => location.reload();
+if (!('serial' in navigator) && !('bluetooth' in navigator))
+  $('note').textContent = 'This browser can’t reach a node over USB or Bluetooth. Use Chrome or Edge on a computer or Android.';
+addEventListener('pagehide', syncNow);
+document.addEventListener('visibilitychange', () => { if (document.hidden) syncNow(); });
+

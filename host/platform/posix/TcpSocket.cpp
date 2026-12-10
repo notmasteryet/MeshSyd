@@ -1,4 +1,5 @@
 #include "TcpSocket.h"
+#include <cstdlib>
 #include "SerialPort.h"
 #include <cerrno>
 #include <cstring>

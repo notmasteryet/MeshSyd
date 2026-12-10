@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0d1117">
+<title>MeshSyd</title>
+<link rel="icon" href="icon.png">
+<style>
+  html, body { margin: 0; height: 100%; background: #0d1117; overflow: hidden; color: #e6edf3;
+    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  /* SDL sets the canvas' pixel size; its CSS size always follows the page (SDL leaves a stale inline one) */
+  canvas { position: fixed; left: 0; top: 0; width: 100% !important; height: 100% !important;
+    display: block; touch-action: none; outline: none; }
+  #connect { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #0d1117; }
+  #box { width: min(360px, 90vw); text-align: center; }
+  #box img { width: 72px; height: 72px; border-radius: 16px; }
+  #box h1 { font-size: 24px; margin: 8px 0 2px; }
+  #box .sub { color: #8b949e; font-size: 14px; margin-bottom: 20px; }
+  #box button { display: block; width: 100%; margin: 10px 0; padding: 14px; font-size: 16px; border: 0;
+    border-radius: 12px; background: #1f6feb; color: #fff; cursor: pointer; }
+  #box button.alt { background: #21262d; color: #e6edf3; }
+  #box button:disabled { opacity: .4; cursor: default; }
+  #msg { min-height: 1.4em; margin-top: 14px; color: #8b949e; font-size: 14px; }
+  #msg.err { color: #f85149; }
+  #note { margin-top: 18px; color: #6e7681; font-size: 12px; }
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+<div id="connect">
+  <div id="box">
+    <img src="icon.png" alt="">
+    <h1>MeshSyd</h1>
+    <div class="sub">MeshCore in the browser</div>
+    <button id="bt-usb" disabled>Connect over USB</button>
+    <button id="bt-ble" disabled>Connect over Bluetooth</button>
+    <button id="bt-ws" style="display:none">Connect over WebSocket</button>
+    <button id="bt-off" class="alt" disabled>Open the last node offline</button>
+    <button id="bt-reload" class="alt" style="display:none">Reload</button>
+    <div id="msg">Loading…</div>
+    <div id="note"></div>
+  </div>
+</div>
+<script src="meshsyd.js"></script>
+<script src="meshsyd-web.js"></script>
+</body>
+</html>

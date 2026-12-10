@@ -258,6 +258,29 @@ host/build/meshsyd-desktop /dev/ttys004 --headless --script "wait 3000; shot hom
 - `MESHSYD_TRACE_TOUCH=1` prints which LVGL object each press lands on.
 - Next: e-ink view; Pi (fbdev/DRM) is low priority.
 
+### Web (browser)
+
+The same app compiled to WebAssembly with Emscripten. It connects to a node from Chrome or Edge on a
+computer (USB through Web Serial, or Bluetooth) or on Android (Bluetooth). Safari and iOS have neither API.
+
+```bash
+git clone https://github.com/emscripten-core/emsdk.git && emsdk/emsdk install latest && emsdk/emsdk activate latest
+source emsdk/emsdk_env.sh
+emcmake cmake -S host -B host/build-web -DCMAKE_BUILD_TYPE=Release
+cmake --build host/build-web --target meshsyd-desktop -j8     # -> host/build-web/site/
+python3 -m http.server 8080 -b 127.0.0.1 -d host/build-web/site
+# open http://localhost:8080 (Web Serial/Bluetooth need localhost or HTTPS)
+# no hardware: fake node + WebSocket bridge (pip install websockets), then open http://localhost:8080/?ws=localhost:8765
+python3 host/tools/fake_node.py --tcp 5000 & python3 host/tools/ws_bridge.py --target 127.0.0.1:5000
+```
+
+- `host/web/`: the page (connect screen) and `meshsyd.js`, the link: Web Serial, Web Bluetooth (Nordic UART,
+  one GATT write per frame, like the Android app) and the `?ws=` WebSocket link, all carrying the serial framing.
+- Saved data (history, prefs, node snapshots) is in the browser's IndexedDB; "Open the last node offline"
+  browses it without a node.
+- Not in the browser yet: the MQTT feed (needs the browser's WebSocket instead of TCP/TLS threads),
+  system notifications, the clipboard. Touch screens use the on-screen keyboard.
+
 ### Android
 
 `host/android/`: the same app (SDL2 from the `host/third_party/SDL` submodule) as an APK. Connects to

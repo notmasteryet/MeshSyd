@@ -28,7 +28,12 @@ static const auto g_t0 = std::chrono::steady_clock::now();
 extern "C" uint32_t millis(void) {
   return uint32_t(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - g_t0).count());
 }
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+extern "C" void delay(uint32_t ms) { emscripten_sleep(ms); }   // yields to the browser (ASYNCIFY)
+#else
 extern "C" void delay(uint32_t ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
+#endif
 static std::mt19937& rng() { static std::mt19937 g{ std::random_device{}() }; return g; }
 extern "C" uint32_t esp_random(void) { return rng()(); }
 extern "C" void esp_fill_random(void* buf, size_t len) {
