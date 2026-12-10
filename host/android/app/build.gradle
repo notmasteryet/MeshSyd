@@ -12,8 +12,8 @@ android {
         applicationId 'com.meshsyd.app'
         minSdk 24          // Fire OS 7 (API 28) / 8 (API 30) and up
         targetSdk 34
-        versionCode 6
-        versionName '0.4.2'
+        versionCode 7
+        versionName '0.5'
         // Fire HD 8 (12th gen) is arm64. Release builds can add 'armeabi-v7a' (older Fires) and 'x86_64' (emulator).
         ndk { abiFilters(*(project.findProperty('meshsydAbis') ?: 'arm64-v8a').split(',')) }
         externalNativeBuild { cmake { arguments '-DANDROID_STL=c++_shared' } }
