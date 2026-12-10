@@ -1,5 +1,5 @@
 // MQTT packet feed (host builds): subscribes to a MeshCore observer topic (meshcore/<IATA>/+/packets) on a
-// plain-TCP MQTT 3.1.1 broker and hands the raw packets to the main loop. The app decodes channel text for
+// MQTT 3.1.1 broker (plain TCP, TLS, or WebSocket over TLS: wss://) and hands the raw packets to the main loop. The app decodes channel text for
 // channels it has and shows messages its radio missed, dimmed (MyMesh::loop -> UITask).
 // Nothing from the feed is ever transmitted on the mesh.
 #pragma once
@@ -15,7 +15,7 @@ namespace meshsyd {
 
 struct FeedConfig {
   bool on = false;
-  std::string server;   // host[:port] (port 1883 if omitted)
+  std::string server;   // host[:port] (1883), mqtts://host[:port] (8883), wss://host[:port][/path] (443, /mqtt)
   std::string user, pass;
   std::string iata = "OKC";
 };

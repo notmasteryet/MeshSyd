@@ -23,6 +23,13 @@ target_compile_definitions(lvgl_meshsyd PUBLIC LV_CONF_INCLUDE_SIMPLE MESHSYD_QR
 target_include_directories(lvgl_meshsyd PUBLIC ${COMPAT} ${UI} ${lvgl_SOURCE_DIR})
 target_compile_options(lvgl_meshsyd PRIVATE -w)
 
+# TLS for the MQTT feed (mqtts://, wss://)
+set(ENABLE_PROGRAMS OFF CACHE BOOL "" FORCE)
+set(ENABLE_TESTING OFF CACHE BOOL "" FORCE)
+set(MBEDTLS_FATAL_WARNINGS OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(mbedtls URL https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.2/mbedtls-3.6.2.tar.bz2)
+FetchContent_MakeAvailable(mbedtls)
+
 file(GLOB FONTS ${UI}/fonts/*.c ${UI}/fonts/hd/*.c ${UI}/fonts/hd/*.cpp)   # hd: 2x/3x fonts + density
 # SDLActivity loads the last library in getLibraries(): "main"
 add_library(main SHARED
@@ -30,6 +37,7 @@ add_library(main SHARED
     ${CMAKE_CURRENT_SOURCE_DIR}/src/main/cpp/android_glue.cpp
     ${COMPAT}/HostMesh.cpp
     ${HOST}/mqtt/MqttFeed.cpp
+    ${HOST}/mqtt/SecureStream.cpp
     ${HOST}/companion/Client.cpp
     ${HOST}/companion/Framer.cpp
     ${HOST}/platform/posix/SerialPort.cpp
@@ -40,4 +48,4 @@ add_library(main SHARED
 target_include_directories(main BEFORE PRIVATE ${COMPAT} ${UI} ${HOST}/companion ${HOST}/platform/posix ${HOST}/mqtt)
 target_compile_definitions(main PRIVATE MESHSYD_HOST CYD_LVGL MESHSYD_DPI MESHSYD_MAX_W=4096 PIN_LED_R=4 PIN_LED_G=17 PIN_LED_B=16)
 target_compile_options(main PRIVATE -Wno-unused-parameter)
-target_link_libraries(main SDL2 lvgl_meshsyd log android)
+target_link_libraries(main SDL2 lvgl_meshsyd mbedtls mbedx509 mbedcrypto log android)

@@ -43,11 +43,19 @@ if(MESHSYD_DESKTOP AND SDL2_FOUND AND UNIX)
   target_compile_options(lvgl_meshsyd PRIVATE -w)
 
   # CYD fonts + 2x/3x fonts and the density module (ui/fonts/hd: desktop/Android only)
+  # TLS for the MQTT feed (mqtts://, wss://): mbedTLS, built here (same on Android)
+  set(ENABLE_PROGRAMS OFF CACHE BOOL "" FORCE)
+  set(ENABLE_TESTING OFF CACHE BOOL "" FORCE)
+  set(MBEDTLS_FATAL_WARNINGS OFF CACHE BOOL "" FORCE)
+  FetchContent_Declare(mbedtls URL https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.2/mbedtls-3.6.2.tar.bz2)
+  FetchContent_MakeAvailable(mbedtls)
+
   file(GLOB MESHSYD_FONTS ${MESHSYD_UI}/fonts/*.c ${MESHSYD_UI}/fonts/hd/*.c ${MESHSYD_UI}/fonts/hd/*.cpp)
   add_executable(meshsyd-desktop
     app/main_sdl.cpp
     compat/HostMesh.cpp
     mqtt/MqttFeed.cpp
+    mqtt/SecureStream.cpp
     ${MESHSYD_UI}/MeshSydCore.cpp
     ${MESHSYD_UI}/UITask.cpp
     ${MESHSYD_FONTS})
@@ -56,7 +64,7 @@ if(MESHSYD_DESKTOP AND SDL2_FOUND AND UNIX)
   target_compile_definitions(meshsyd-desktop PRIVATE MESHSYD_HOST CYD_LVGL MESHSYD_DPI MESHSYD_MAX_W=4096 PIN_LED_R=4 PIN_LED_G=17 PIN_LED_B=16)
   set_source_files_properties(${MESHSYD_UI}/MeshSydCore.cpp ${MESHSYD_UI}/UITask.cpp PROPERTIES COMPILE_OPTIONS "-Wno-unused-parameter;-Wno-missing-field-initializers;-Wno-sign-compare")
   target_compile_options(meshsyd-desktop PRIVATE -Wno-unused-parameter)
-  target_link_libraries(meshsyd-desktop meshsyd_posix lvgl_meshsyd SDL2::SDL2)
+  target_link_libraries(meshsyd-desktop meshsyd_posix lvgl_meshsyd SDL2::SDL2 mbedtls mbedx509 mbedcrypto)
 elseif(MESHSYD_DESKTOP)
   message(STATUS "SDL2 not found: skipping meshsyd-desktop")
 endif()

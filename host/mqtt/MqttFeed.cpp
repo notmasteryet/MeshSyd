@@ -1,5 +1,7 @@
 #include "MqttFeed.h"
 #include "TcpSocket.h"
+#include "SecureStream.h"
+#include <memory>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -129,13 +131,10 @@ std::string jsonString(const std::string& js, const char* key) {
 }
 
 bool MqttFeed::session(const FeedConfig& c, uint32_t gen) {
-  std::string host = c.server; int port = 1883;
-  size_t colon = host.rfind(':');
-  if (host.rfind("mqtt://", 0) == 0) host = host.substr(7), colon = host.rfind(':');
-  if (colon != std::string::npos) { port = atoi(host.c_str() + colon + 1); host = host.substr(0, colon); }
-  TcpSocket s;
-  std::string err;
-  if (!s.open(host, port, &err, 8000)) { setStatus("Error: " + (err.empty() ? "can't connect" : err), gen); return false; }
+  std::string err;   // plain MQTT, TLS (mqtts://) or WebSocket (ws://, wss://): see openFeedTransport
+  std::unique_ptr<Transport> sp(openFeedTransport(c.server, &err, 8000));
+  if (!sp) { setStatus("Error: " + (err.empty() ? "can't connect" : err), gen); return false; }
+  Transport& s = *sp;
 
   std::mt19937 rng((uint32_t)std::chrono::steady_clock::now().time_since_epoch().count());
   char cid[24]; snprintf(cid, sizeof(cid), "meshsyd-%06x", (unsigned)(rng() & 0xFFFFFF));

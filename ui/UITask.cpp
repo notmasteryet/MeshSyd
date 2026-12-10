@@ -1219,7 +1219,7 @@ void UITask::buildFeedInput() {
 #ifdef MESHSYD_HOST
   static const char* T[] = { "MQTT server", "MQTT user", "MQTT password", "IATA (region code)" };
   static const char* HINT[] = {
-    "host or host:port (plain MQTT, port 1883 if omitted). The app subscribes to meshcore/<IATA>/+/packets: what "
+    "host[:port] (plain MQTT, 1883), mqtts://host[:port] (TLS, 8883) or wss://host[:port][/path] (WebSocket over TLS, 443, /mqtt). The app subscribes to meshcore/<IATA>/+/packets: what "
     "other observers heard. Channel messages our radio missed show dimmed in their chats. Nothing is sent on the mesh.",
     "", "", "Observers publish under meshcore/<IATA>/..., e.g. OKC." };
   int f = feedField();
