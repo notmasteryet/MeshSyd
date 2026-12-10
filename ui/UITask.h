@@ -34,6 +34,8 @@ void meshsyd_feed_set(int field, const char* v);
 bool meshsyd_feed_on();
 int  meshsyd_feed_state();   // 0 off, 1 connecting, 2 up, 3 error (retrying)
 void meshsyd_feed_enable(bool on);
+bool meshsyd_feed_observing();          // publish what our radio hears (meshcore/<IATA>/<key>/packets)
+void meshsyd_feed_set_observe(bool on);
 #endif
 
 // A value sampled at a regular interval, kept so a tiny graph can use a logarithmic time axis: tier k

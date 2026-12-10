@@ -2900,6 +2900,9 @@ void UITask::buildFeedSettings() {
     if (!s[0]) { g_ui->feedEdit(0); return; }
     meshsyd_feed_enable(!meshsyd_feed_on()); g_ui->show(CydScreen::FeedSettings);
   }, false);
+  settings_row(g1, I_TOWER, C_AMBER, "Act as observer", meshsyd_feed_observing() ? "On" : "Off", false, [](lv_event_t* e) {
+    meshsyd_feed_set_observe(!meshsyd_feed_observing()); g_ui->show(CydScreen::FeedSettings);
+  }, false);
   lv_obj_t* g2 = group_box(body);
   settings_row(g2, I_TOWER, C_GREEN, "Server", srv[0] ? srv : "not set", false, [](lv_event_t* e) { g_ui->feedEdit(0); });
   settings_row(g2, I_USER, C_GREEN, "User", us[0] ? us : "none", false, [](lv_event_t* e) { g_ui->feedEdit(1); });
@@ -2911,7 +2914,9 @@ void UITask::buildFeedSettings() {
   lv_obj_set_width(g_feed_lbl, lv_pct(100));
   lv_obj_t* h = label(body, "Packets other observers heard, from meshcore/<IATA>/+/packets. Channel messages our "
                             "radio missed show dimmed in their chats; messages that observers heard show it in their "
-                            "details. Nothing from the feed is sent on the mesh.", &F10, C_TXT3);
+                            "details. Nothing from the feed is sent on the mesh.\n\nAct as observer: also publish every packet "
+                            "our radio hears to meshcore/<IATA>/<node key>/packets, like other observers (brokers "
+                            "often allow that even without read access). Uses this server and login.", &F10, C_TXT3);
   lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
   lv_obj_set_width(h, lv_pct(100));
   lv_obj_set_style_text_font(h, &inter_10, 0);

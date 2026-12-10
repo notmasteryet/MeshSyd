@@ -541,6 +541,16 @@ void MyMesh::loop() {
     return;
   }
   if (now >= _next_snap) { _next_snap = now + 30000; saveSnapshot(); }   // first right after connecting
+  if (_connected && _prefs && now >= _next_ident) {   // who the MQTT observer publishes as
+    _next_ident = now + 5000;
+    meshsyd::ObsIdentity id;
+    static const char* HX = "0123456789ABCDEF";
+    for (int k = 0; k < PUB_KEY_SIZE; k++) { id.id += HX[_self_pub[k] >> 4]; id.id += HX[_self_pub[k] & 15]; }
+    id.name = _prefs->node_name; id.model = uiDeviceName(); id.fw = uiFwVersion();
+    char r[48]; snprintf(r, sizeof(r), "%g,%g,%u,%u", _prefs->freq, _prefs->bw, _prefs->sf, _prefs->cr);
+    id.radio = r;
+    meshsyd::MqttFeed::get().setIdentity(id);
+  }
   if (_connected && now >= _next_stats) {
     _next_stats = now + 2000;
     _c.getRadioStats([this](const RadioStats* s, int e) { if (!e && s) { _noise = s->noise_floor; _rssi = float(s->last_rssi); } });
@@ -725,6 +735,8 @@ void MyMesh::echoStart(const uint8_t* payload, size_t len, const uint8_t* prefix
 
 // A packet from the MQTT feed (heard by another observer): channel text on a channel we have goes to the UI
 // marked remote; it shows it dimmed unless our radio got it too. Nothing here is transmitted.
+// Feed packets are display-only. Never transmit, re-flood, ACK or re-publish them, or pass them to
+// MqttFeed::observe(): with "Act as observer" on, that could loop between the broker and the mesh (MqttFeed.h).
 void MyMesh::onFeedPacket(const uint8_t* raw, size_t len, const std::string& origin) {
   // Anyone who can publish to the broker controls these bytes: nothing longer than a real packet (and the
   // decrypt buffer below is sized for that).
@@ -792,6 +804,8 @@ void MyMesh::onFeedPacket(const uint8_t* raw, size_t len, const std::string& ori
 // A packet the node heard (raw): one of ours coming back from a repeater?
 void MyMesh::onRawRx(int8_t snr4, int8_t rssi, const uint8_t* raw, size_t len) {
   if (len < 2) return;
+  // the ONLY source of observer publications: what our radio heard on the air (never feed packets: MqttFeed.h)
+  meshsyd::MqttFeed::get().observe(raw, len, snr4, rssi);   // no-op unless "Act as observer" is on
   uint8_t hdr = raw[0], route = hdr & 3, type = (hdr >> 2) & 15;
   size_t i = 1;
   if (route == 0 || route == 3) i += 4;   // transport codes

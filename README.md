@@ -276,3 +276,17 @@ adb shell am start -n com.meshsyd.app/.MeshSydActivity --es target 127.0.0.1:500
 
 Only arm64 is built by default (`-PmeshsydAbis=arm64-v8a,armeabi-v7a,x86_64` for more). Back = Home screen.
 Logs: `adb logcat -s MeshSyd`.
+
+## License
+
+MeshSyd is released under the [MIT License](LICENSE). `companion/` is derived from MeshCore's companion firmware
+(MIT, Scott Powell / rippleradios.com).
+
+Built with, each under its own license:
+- [MeshCore](https://github.com/meshcore-dev/MeshCore) (submodule `meshcore/`): MIT
+- [LVGL](https://lvgl.io) 8.3: MIT
+- [RadioLib](https://github.com/jgromes/RadioLib) and the other firmware libraries pulled by PlatformIO: MIT and similar
+- Arduino core for ESP32 (firmware builds): LGPL-2.1
+- [SDL2](https://libsdl.org) (desktop/Android): zlib
+- [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) 3.6 (MQTT feed over TLS, desktop/Android): Apache-2.0
+- Fonts: Inter and Font Awesome 5 Free, SIL Open Font License 1.1 (see "Fonts")

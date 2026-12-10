@@ -206,4 +206,5 @@ private:
   // payload hashes seen (several observers send the same packet) and payload+observer hashes (each observer once)
   uint32_t _feed_seen[32] = {}, _feed_seen_o[64] = {}; uint8_t _feed_next = 0, _feed_next_o = 0;
   uint8_t _self_pub[PUB_KEY_SIZE] = {};
+  uint32_t _next_ident = 0;   // MQTT observer identity refresh
 };

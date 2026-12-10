@@ -240,6 +240,7 @@ bool androidTakeLink(std::string* url);   // a meshcore:// link the activity was
 [[noreturn]] static void restartToConnect(const std::string& why) {
   fprintf(stderr, "MeshSyd: back to the connection screen%s%s\n", why.empty() ? "" : ": ", why.c_str());
   the_mesh.saveState();   // the node snapshot for offline browsing, with the last changes
+  meshsyd::MqttFeed::get().shutdown();   // observer: "offline" before the process goes
   fflush(stderr);
   androidRestart(why);
   for (;;) SDL_Delay(1000);
@@ -528,6 +529,7 @@ static int run(int argc, char** argv) {
     SDL_Delay(background ? 20 : 4);
   }
   the_mesh.saveState();   // the node snapshot for offline browsing, with the last changes
+  meshsyd::MqttFeed::get().shutdown();
   if (g_big) SDL_DestroyTexture(g_big);
   if (g_tex) SDL_DestroyTexture(g_tex);
   if (ren) SDL_DestroyRenderer(ren);
