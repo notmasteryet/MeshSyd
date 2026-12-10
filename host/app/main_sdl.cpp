@@ -204,6 +204,35 @@ extern "C" EMSCRIPTEN_KEEPALIVE void meshsyd_web_debug() {   // from the console
 }
 #endif
 
+// Mouse wheel / trackpad: scroll the scrollable object under the pointer (popups on the top layer first).
+// SDL's value already follows the system's direction setting (natural scrolling): positive = towards the
+// start, which is lv_obj_scroll_by's positive direction. Units: the browser sends 100 CSS px per step
+// (SDL's emscripten port), macOS line-sized steps.
+static float g_wheel_rest = 0;   // sub-pixel remainder, so slow trackpad scrolls still move
+static void wheelScroll(float steps) {
+#ifdef __EMSCRIPTEN__
+  const float pts_per_step = 100;
+#else
+  const float pts_per_step = 16;
+#endif
+  float px = steps * pts_per_step * g_px_per_pt / float(g_k) + g_wheel_rest;
+  int dy = int(px);
+  g_wheel_rest = px - float(dy);
+  if (dy == 0) return;
+  lv_point_t pt{ lv_coord_t(g_mx), lv_coord_t(g_my) };
+  lv_obj_t* o = lv_indev_search_obj(lv_layer_top(), &pt);
+  if (!o) o = lv_indev_search_obj(lv_scr_act(), &pt);
+  for (; o; o = lv_obj_get_parent(o)) {
+    if (!lv_obj_has_flag(o, LV_OBJ_FLAG_SCROLLABLE)) continue;
+    if (dy > 0 ? lv_obj_get_scroll_top(o) > 0 : lv_obj_get_scroll_bottom(o) > 0) {
+      lv_obj_scroll_by(o, 0, dy, LV_ANIM_OFF);
+      g_fb_dirty = true;
+      return;
+    }
+  }
+  g_wheel_rest = 0;   // nothing to scroll here
+}
+
 static bool saveShot(const char* path) {
   SDL_Surface* src = SDL_CreateRGBSurfaceWithFormatFrom(g_fb.data(), W, H, 16, W * 2, SDL_PIXELFORMAT_RGB565);
   if (!src) return false;
@@ -567,6 +596,9 @@ static int run(int argc, char** argv) {
           if (e.type == SDL_MOUSEBUTTONUP && e.button.button == SDL_BUTTON_LEFT) g_mouse_down = false;
           break;
         }
+        case SDL_MOUSEWHEEL:   // trackpad two-finger scroll, mouse wheel
+          if (e.wheel.preciseY != 0) wheelScroll(e.wheel.preciseY);
+          break;
         case SDL_TEXTINPUT:   // typed text from a physical keyboard or the system keyboard (IME)
           if (ui_task.textInputActive()) ui_task.textInput(e.text.text);
           break;
