@@ -2454,6 +2454,9 @@ void UITask::buildSettings() {
                [](lv_event_t* e) { g_ui->radioEditStart(); g_ui->show(CydScreen::RadioSettings); });
   char rg[34]; snprintf(rg, sizeof(rg), "%s", regionName()[0] ? regionName() : "None");
   settings_row(g1, I_TOWER, C_ACCENT, "Region", rg, false, [](lv_event_t* e) { g_ui->show(CydScreen::RegionName); });
+  char phs[12]; snprintf(phs, sizeof(phs), "%u byte%s", the_mesh.uiPathHashSize(), the_mesh.uiPathHashSize() == 1 ? "" : "s");
+  settings_row(g1, I_HASH, C_GREEN, "Path hash size", phs, false,
+               [](lv_event_t* e) { g_ui->cyclePathHashSize(); g_ui->show(CydScreen::Settings); }, false);
   char bt[24];
   if (!isBluetoothEnabled()) snprintf(bt, sizeof(bt), "Off");
   else if (hasConnection()) snprintf(bt, sizeof(bt), "Connected");

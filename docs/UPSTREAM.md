@@ -57,6 +57,7 @@ Now MeshSyd's diff of `companion/` from `67ed7a2`; the events are `ui/MeshSydEve
 - `a857ec45`: `uiSetRadio()` / `uiSetTxPower()` / `uiMaxTxPower()` (as CMD_SET_RADIO_PARAMS /
   CMD_SET_RADIO_TX_POWER, repeat unchanged), `uiExportKey()` / `uiImportKey()` (as CMD_EXPORT/IMPORT_PRIVATE_KEY,
   reloads contacts), `selfPubKey()`.
+- MeshSyd `companion/` (2026-12-10): `uiSetPathHashSize()` (as CMD_SET_PATH_HASH_MODE: 1..3 bytes per hop).
 - The on-device key export/import obeys `ENABLE_PRIVATE_KEY_EXPORT/IMPORT` like the app commands (since the
   2026-12-09 review fixes; before, it ignored them).
 - To do before a PR: probably split into (a) listener events, (b) ui*() command mirrors, (c) settings

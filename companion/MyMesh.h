@@ -204,6 +204,7 @@ public:
   // Client repeat (forward other nodes' packets), as the app sets it with CMD_SET_RADIO_PARAMS.
   // Refused (false) on frequencies outside the client-repeat list, like the app's command.
   bool uiSetRepeat(bool en);
+  bool uiSetPathHashSize(uint8_t bytes);   // 1..3: bytes per hop in our floods' paths (CMD_SET_PATH_HASH_MODE)
   // Default flood scope (region): floods carry a transport code from key = sha256("#name")[0..16];
   // repeaters with a region map forward only floods of regions they allow. Empty name = none.
   bool uiSetDefaultScope(const char* name);

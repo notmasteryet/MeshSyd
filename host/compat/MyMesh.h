@@ -122,6 +122,7 @@ public:
   int  uiSendStatusReq(const uint8_t* pub_key, uint32_t& est_timeout);
   int  uiSendRequest(const uint8_t* pub_key, const uint8_t* data, uint8_t len, uint32_t& tag, uint32_t& est_timeout);
   bool uiSetRepeat(bool en);                      // the node refuses outside its client-repeat frequencies
+  bool uiSetPathHashSize(uint8_t bytes);          // 1..3: bytes per hop in our floods' paths
   bool uiSetRadio(float freq, float bw, uint8_t sf, uint8_t cr);   // keeps repeat if the node allows it there
   bool uiSetTxPower(int8_t dbm);
   int8_t uiMaxTxPower() const { return _max_tx; }

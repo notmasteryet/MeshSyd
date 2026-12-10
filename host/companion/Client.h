@@ -153,6 +153,8 @@ public:
   bool poll(int timeout_ms);
   bool idle() const { return !_inflight && _queue.empty(); }
   const DeviceInfo& device() const { return _dev; }
+  void setPathHashMode(uint8_t mode, DoneCb cb);   // bytes per hop in our floods' paths - 1 (0..2)
+  void notePathHashMode(uint8_t mode) { _dev.path_hash_mode = mode; }   // after the node accepted it
   int commandTimeoutMs = 5000;
 
 private:

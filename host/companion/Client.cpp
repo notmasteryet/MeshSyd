@@ -423,6 +423,13 @@ void Client::setChannel(uint8_t idx, const std::string& name, const uint8_t secr
   enqueue(std::move(p));
 }
 
+void Client::setPathHashMode(uint8_t mode, DoneCb cb) {
+  Pending p;
+  p.payload = { CMD_SET_PATH_HASH_MODE, 0, mode };
+  expectOk(p, cb);
+  enqueue(std::move(p));
+}
+
 void Client::setAdvertName(const std::string& name, DoneCb cb) {
   Pending p;
   p.payload = { CMD_SET_ADVERT_NAME };

@@ -2843,6 +2843,13 @@ int MyMesh::uiImportKey(const uint8_t key[64]) {
   return 1;
 }
 
+bool MyMesh::uiSetPathHashSize(uint8_t bytes) {
+  if (bytes < 1 || bytes > 3) return false;
+  _prefs.path_hash_mode = bytes - 1;
+  savePrefs();
+  return true;
+}
+
 bool MyMesh::uiSetRepeat(bool en) {
   if (en && !uiRepeatAllowed()) return false;
   _prefs.setRepeatEn(en);

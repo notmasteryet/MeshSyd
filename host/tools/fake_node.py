@@ -83,7 +83,7 @@ def handle(cmd, out, later):
     c = cmd[0]
     if os.environ.get('FAKE_NODE_LOG'): print(f'cmd {c} len {len(cmd)} path_len {cmd[34] if c == 9 and len(cmd) > 34 else "-"}', file=sys.stderr, flush=True)
     if c == 22:   # DEVICE_QUERY
-        out(bytes([13, 8, 100, 8]) + struct.pack("<I", 0) + s("3 Dec 2026", 12) + s("Fake node", 40) + s("v1.18.0", 20) + bytes(2))
+        out(bytes([13, 8, 100, 8]) + struct.pack("<I", 0) + s("3 Dec 2026", 12) + s("Fake node", 40) + s("v1.18.0", 20) + bytes([0, SELF.get("phm", 0)]))
     elif c == 1:  # APP_START
         out(bytes([5, 1, RADIO["tx"] & 255, 22]) + SELF["key"][32:] + struct.pack("<ii", 35_470_000, -97_520_000) + bytes(4)
             + struct.pack("<II", RADIO["freq"], RADIO["bw"]) + bytes([RADIO["sf"], RADIO["cr"]]) + b"Desk Pocket")
@@ -111,6 +111,9 @@ def handle(cmd, out, later):
     elif c == 40:   # custom vars: a node with a GPS (FAKE_GPS=0: off, unset: none)
         g = os.environ.get("FAKE_GPS")
         out(bytes([21]) + (f"gps:{g},gps_interval:900".encode() if g is not None else b""))
+    elif c == 61 and len(cmd) >= 3 and cmd[1] == 0:   # SET_PATH_HASH_MODE
+        if cmd[2] < 3: SELF["phm"] = cmd[2]; out(bytes([0]))
+        else: out(bytes([1, 2]))
     elif c == 41:   # SET_CUSTOM_VAR "name:value": gps on/off
         k, _, v = bytes(cmd[1:]).decode(errors="replace").partition(":")
         if k == "gps" and os.environ.get("FAKE_GPS") is not None: os.environ["FAKE_GPS"] = v; out(bytes([0]))

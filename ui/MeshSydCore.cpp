@@ -1101,7 +1101,7 @@ static uint8_t trace_flags(uint8_t thsz) { return thsz == 1 ? 0 : thsz == 2 ? 1 
 
 // ---- route editor ----
 void UITask::traceOpen() {
-  if (!_pe_trace) { _pe_n = 0; _pe_hsz = 1; _trace_result[0] = 0; }   // reopening keeps the last route
+  if (!_pe_trace) { _pe_n = 0; _pe_hsz = trace_hsz(the_mesh.uiPathHashSize()); _trace_result[0] = 0; }   // trace IDs: 1, 2, 4 or 8 bytes   // reopening keeps the last route
   _pe_trace = true;
   show(CydScreen::PathEdit);
 }
@@ -1134,7 +1134,7 @@ void UITask::pathEditOpen() {
   ContactInfo* ci = the_mesh.lookupContactByPubKey(_detail_pub, 32);
   if (!ci) return;
   _pe_trace = false;
-  _pe_n = 0; _pe_hsz = 1;
+  _pe_n = 0; _pe_hsz = the_mesh.uiPathHashSize();   // a new route: the node's hop ID size
   if (ci->out_path_len != OUT_PATH_UNKNOWN) {
     _pe_hsz = (ci->out_path_len >> 6) + 1;
     uint8_t hops = ci->out_path_len & 63;
@@ -1350,6 +1350,17 @@ void UITask::openChannelInfo() {
   _info_chan = _convs[_open_conv].chan_idx;
   _leave_armed = false;
   show(CydScreen::ChannelInfo);
+}
+
+// Bytes per hop in the paths of our floods (MeshCore's path hash mode): 1 -> 2 -> 3 -> 1. Bigger IDs tell
+// repeaters apart in busy meshes; every repeater on the way must support them (MeshCore 1.14+).
+void UITask::cyclePathHashSize() {
+  if (noLink()) return;
+  uint8_t next = uint8_t(the_mesh.uiPathHashSize() % 3 + 1);
+  if (!the_mesh.uiSetPathHashSize(next)) { toast("Could not change the path hash size"); return; }
+  char t[40]; snprintf(t, sizeof(t), "Path hash size: %u byte%s", next, next == 1 ? "" : "s");
+  toast(t);
+  _dirty = true;
 }
 
 void UITask::toggleGps() {

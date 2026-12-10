@@ -1658,6 +1658,8 @@ void UITask::buildSettings() {
   settings_row(list, I_BT, C_AMBER, "Bluetooth", bt, [](lv_event_t* e) { g_ui->toggleBluetooth(); });
   char rg[34]; snprintf(rg, sizeof(rg), "%s", regionName()[0] ? regionName() : "None");
   settings_row(list, I_TOWER, C_ACCENT, "Region", rg, [](lv_event_t* e) { g_ui->show(CydScreen::RegionName); });
+  char phs[12]; snprintf(phs, sizeof(phs), "%u byte%s", the_mesh.uiPathHashSize(), the_mesh.uiPathHashSize() == 1 ? "" : "s");
+  settings_row(list, I_HASH, C_GREEN, "Path hash", phs, [](lv_event_t* e) { g_ui->cyclePathHashSize(); g_ui->show(CydScreen::Settings); });
   settings_row(list, I_SYNC, C_GREEN, "Repeat", repeatOn() ? "On" : "Off",
                [](lv_event_t* e) { g_ui->toggleRepeat(); g_ui->show(CydScreen::Settings); });
   int bi = 0;

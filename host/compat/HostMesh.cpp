@@ -904,6 +904,13 @@ bool MyMesh::uiSetDefaultScope(const char* name) {
   return ok;
 }
 
+bool MyMesh::uiSetPathHashSize(uint8_t bytes) {
+  if (_offline || bytes < 1 || bytes > 3) return false;
+  if (!waitOk([&](Client::DoneCb cb) { _c.setPathHashMode(uint8_t(bytes - 1), cb); })) return false;
+  _c.notePathHashMode(uint8_t(bytes - 1));
+  return true;
+}
+
 bool MyMesh::uiSetRepeat(bool en) {
   if (!_prefs) return false;
   bool ok = waitOk([&](Client::DoneCb cb) {

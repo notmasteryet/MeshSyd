@@ -484,7 +484,8 @@ public:
   void addChannel(const uint8_t* secret, bool generated);
   void openChannelInfo();
   void leaveChannel();
-  void toggleGps();   // host: the node's GPS on/off (nodes that have one)
+  void toggleGps();
+  void cyclePathHashSize();   // 1 -> 2 -> 3 bytes per hop in our floods' paths   // host: the node's GPS on/off (nodes that have one)
   void toggleMute(int conv);   // channels (any conversation works)
   int  infoChanConv() { return _info_chan < 0 ? -1 : findOrAddChannelConv(_info_chan, nullptr); }
   bool convMuted(int conv) const { return conv >= 0 && conv < CYD_MAX_CONVS && _convs[conv].muted; }
