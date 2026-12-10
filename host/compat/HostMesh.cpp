@@ -30,7 +30,7 @@ extern "C" uint32_t millis(void) {
 }
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
-extern "C" void delay(uint32_t ms) { emscripten_sleep(ms); }   // yields to the browser (ASYNCIFY)
+extern "C" void delay(uint32_t ms) { emscripten_sleep(ms); }   // yields to the browser (JSPI)
 #else
 extern "C" void delay(uint32_t ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
 #endif

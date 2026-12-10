@@ -452,6 +452,8 @@ public:
   bool deviceKeyboard() const;             // typing goes through the device keyboard (no on-screen one)
   void textInput(const char* utf8);
   void textKey(int key);
+  const char* textValue() const;          // the open field's text (copy / cut: no selection in LVGL here)
+  void textClear();                        // cut
   void setHardwareKeyboard(bool present);  // a physical keyboard exists (desktop) or was just used (Android)
   bool takeKeyboardRequest();              // the text field was tapped: show the system keyboard again
   void applyKeyboardMode();                // after prefs().kb_mode changes

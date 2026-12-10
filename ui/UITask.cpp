@@ -2511,7 +2511,7 @@ void UITask::buildSettings() {
 #endif
 
   lv_obj_t* g3 = group_box(body);
-#ifndef __ANDROID__   // Android: the system's screen timeout applies
+#ifndef MESHSYD_HOST   // the apps: the system's screen timeout applies
   settings_row(g3, I_LOCK, 0xB392F0, "Screen off", SCREEN_OFF_TXT[_prefs.screen_off_idx], false, [](lv_event_t* e) {
     g_ui->prefs().screen_off_idx = (g_ui->prefs().screen_off_idx + 1) % 5;
     g_ui->prefsChanged();
@@ -2774,6 +2774,13 @@ void UITask::textInput(const char* utf8) {
   if (!g_ta || g_modal) return;
   onTouchActivity();
   lv_textarea_add_text(g_ta, utf8);   // max length, one-line and accepted chars apply
+  update_count();
+}
+const char* UITask::textValue() const { return g_ta && !g_modal ? lv_textarea_get_text(g_ta) : nullptr; }
+void UITask::textClear() {
+  if (!g_ta || g_modal) return;
+  onTouchActivity();
+  lv_textarea_set_text(g_ta, "");
   update_count();
 }
 void UITask::textKey(int key) {

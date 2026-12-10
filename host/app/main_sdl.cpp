@@ -608,6 +608,15 @@ static int run(int argc, char** argv) {
           // letter keys arrive as key events only from a physical keyboard (the IME sends text)
           if (k >= SDLK_a && k <= SDLK_z && !ui_task.deviceKeyboard()) ui_task.setHardwareKeyboard(true);
 #endif
+#ifndef __EMSCRIPTEN__   // (the browser: the page's copy/cut/paste events, web/meshsyd.js)
+          if (ui_task.textInputActive() && (e.key.keysym.mod & (KMOD_GUI | KMOD_CTRL))) {   // clipboard
+            if (k == SDLK_v) { if (char* c = SDL_GetClipboardText()) { ui_task.textInput(c); SDL_free(c); } break; }
+            if (k == SDLK_c || k == SDLK_x) {
+              if (const char* t = ui_task.textValue()) { SDL_SetClipboardText(t); if (k == SDLK_x) ui_task.textClear(); }
+              break;
+            }
+          }
+#endif
           if (ui_task.textInputActive()) {   // editing keys; text itself comes as SDL_TEXTINPUT
             int tk = k == SDLK_BACKSPACE ? UITask::TK_BACKSPACE : k == SDLK_RETURN || k == SDLK_KP_ENTER ? UITask::TK_ENTER :
                      k == SDLK_LEFT ? UITask::TK_LEFT : k == SDLK_RIGHT ? UITask::TK_RIGHT : k == SDLK_DELETE ? UITask::TK_DELETE :
@@ -706,7 +715,7 @@ static int run(int argc, char** argv) {
       if (now >= next_beat) { next_beat = now + 60000; fprintf(stderr, "MeshSyd: running in the background\n"); }
     }
 #ifdef __EMSCRIPTEN__
-    emscripten_sleep(background ? 20 : 4);   // yields to the browser (ASYNCIFY): events, the link, drawing
+    emscripten_sleep(background ? 20 : 4);   // yields to the browser (JSPI): events, the link, drawing
 #else
     SDL_Delay(background ? 20 : 4);
 #endif
@@ -721,4 +730,26 @@ static int run(int argc, char** argv) {
   return 0;
 }
 
+#ifdef __EMSCRIPTEN__
+// The browser's clipboard (SDL's is internal there). Called right after a tap on "Copy": the tap still counts
+// as the user's action, which the browser wants for writing the clipboard.
+EM_JS(void, web_clipboard_write, (const char* t), {
+  const s = UTF8ToString(t);
+  if (navigator.clipboard) navigator.clipboard.writeText(s).catch((e) => console.warn('clipboard', e));
+});
+void meshsyd_copy(const char* text) { web_clipboard_write(text ? text : ""); }
+// Copy, cut and paste in text fields: the page's copy/cut/paste events (web/meshsyd.js) call these.
+extern "C" {
+EMSCRIPTEN_KEEPALIVE void meshsyd_web_paste(const char* utf8) { if (ui_task.textInputActive() && utf8) ui_task.textInput(utf8); }
+EMSCRIPTEN_KEEPALIVE const char* meshsyd_web_copy(int cut) {   // the open field's text, or null
+  static std::string held;
+  const char* t = ui_task.textInputActive() ? ui_task.textValue() : nullptr;
+  if (!t) return nullptr;
+  held = t;
+  if (cut) ui_task.textClear();
+  return held.c_str();
+}
+}
+#else
 void meshsyd_copy(const char* text) { SDL_SetClipboardText(text ? text : ""); }
+#endif

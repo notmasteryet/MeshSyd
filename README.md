@@ -260,8 +260,10 @@ host/build/meshsyd-desktop /dev/ttys004 --headless --script "wait 3000; shot hom
 
 ### Web (browser)
 
-The same app compiled to WebAssembly with Emscripten. It connects to a node from Chrome or Edge on a
-computer (USB through Web Serial, or Bluetooth) or on Android (Bluetooth). Safari and iOS have neither API.
+The same app compiled to WebAssembly with Emscripten, published at https://notmasteryet.github.io/MeshSyd/
+(.github/workflows/pages.yml). It connects to a node from Chrome or Edge on a computer (USB through Web Serial,
+or Bluetooth), on Android (Bluetooth), or from Firefox (USB). It needs WebAssembly JSPI: Chrome/Edge 137+,
+Firefox 153+. Safari and iOS have no Web Serial or Web Bluetooth.
 
 ```bash
 git clone https://github.com/emscripten-core/emsdk.git && emsdk/emsdk install latest && emsdk/emsdk activate latest
@@ -278,8 +280,10 @@ python3 host/tools/fake_node.py --tcp 5000 & python3 host/tools/ws_bridge.py --t
   one GATT write per frame, like the Android app) and the `?ws=` WebSocket link, all carrying the serial framing.
 - Saved data (history, prefs, node snapshots) is in the browser's IndexedDB; "Open the last node offline"
   browses it without a node.
-- Not in the browser yet: the MQTT feed (needs the browser's WebSocket instead of TCP/TLS threads),
-  system notifications, the clipboard. Touch screens use the on-screen keyboard.
+- MQTT feed and observer: `wss://` brokers only (the browser's WebSocket; an https page can't open plain
+  `ws://` except to localhost, and no raw TCP). The connections run as JSPI tasks instead of threads
+  (`host/mqtt/Coop.cpp`, each with its own C stack); the protocol code is the desktop's.
+- Not in the browser yet: system notifications, the clipboard. Touch screens use the on-screen keyboard.
 
 ### Android
 

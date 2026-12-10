@@ -1,12 +1,109 @@
 #include "SecureStream.h"
 #ifdef __EMSCRIPTEN__
-// Web build: no raw sockets or TLS in the browser. The feed will use the browser's own WebSocket later.
+// Web build: the browser's own WebSocket (it does TLS). Only ws:// and wss:// exist there, and an https page may
+// only open wss:// (or ws://localhost). Reads and the connect wait yield to the main loop (Coop.h).
+#include "Coop.h"
+#include <emscripten.h>
+#include <algorithm>
+#include <cstring>
+#include <map>
+#include <vector>
+
 namespace meshsyd {
-Transport* openFeedTransport(const std::string&, std::string* err, int) {
-  if (err) *err = "not available in the browser yet";
-  return nullptr;
+namespace {
+struct WsState { std::vector<uint8_t> in; int state = 0; std::string err; };   // state: 0 opening, 1 open, -1 closed
+std::map<int, WsState> g_ws;
 }
+
+EM_JS(int, ws_open_js, (const char* url), {
+  const M = Module;
+  M.meshsydWs = M.meshsydWs || { next: 1, all: {} };
+  const id = M.meshsydWs.next++;
+  const ev = (state, bytes, text) => {
+    let p = 0, n = 0;
+    if (bytes && bytes.length) { n = bytes.length; p = _malloc(n); HEAPU8.set(bytes, p); }
+    let t = 0;
+    if (text) { const e = new TextEncoder().encode(text + '\0'); t = _malloc(e.length); HEAPU8.set(e, t); }
+    M._meshsyd_ws_event(id, state, p, n, t);
+    if (p) _free(p);
+    if (t) _free(t);
+  };
+  let ws;
+  try { ws = new WebSocket(UTF8ToString(url), ['mqtt']); }
+  catch (e) { setTimeout(() => ev(-1, null, String(e && e.message || e)), 0); return id; }
+  ws.binaryType = 'arraybuffer';
+  ws.onopen = () => ev(1, null, null);
+  ws.onmessage = (m) => ev(0, new Uint8Array(m.data), null);
+  ws.onerror = () => ev(-1, null, 'connection failed');
+  ws.onclose = (c) => { ev(-1, null, c.reason || ('closed (' + c.code + ')')); delete M.meshsydWs.all[id]; };
+  M.meshsydWs.all[id] = ws;
+  return id;
+});
+EM_JS(int, ws_send_js, (int id, const uint8_t* d, int n), {
+  const ws = Module.meshsydWs && Module.meshsydWs.all[id];
+  if (!ws || ws.readyState !== 1) return 0;
+  ws.send(HEAPU8.slice(d, d + n));
+  return 1;
+});
+EM_JS(void, ws_close_js, (int id), {
+  const ws = Module.meshsydWs && Module.meshsydWs.all[id];
+  if (ws) { try { ws.close(); } catch (e) {} delete Module.meshsydWs.all[id]; }
+});
+
+extern "C" EMSCRIPTEN_KEEPALIVE void meshsyd_ws_event(int id, int state, const uint8_t* d, int n, const char* text) {
+  auto it = g_ws.find(id);
+  if (it == g_ws.end()) return;   // closed on our side already
+  WsState& w = it->second;
+  if (n > 0) w.in.insert(w.in.end(), d, d + n);
+  if (state == 1 && w.state == 0) w.state = 1;
+  if (state < 0) { w.state = -1; if (w.err.empty() && text) w.err = text; }
 }
+
+class BrowserWs : public Transport {
+public:
+  explicit BrowserWs(int id) : _id(id) {}
+  ~BrowserWs() override { ws_close_js(_id); g_ws.erase(_id); }
+  bool write(const uint8_t* d, size_t n) override { return ws_send_js(_id, d, int(n)) != 0; }
+  int read(uint8_t* b, size_t cap, int ms) override {
+    double end = emscripten_get_now() + ms;
+    for (;;) {
+      WsState& w = g_ws[_id];
+      if (!w.in.empty()) {
+        size_t n = std::min(cap, w.in.size());
+        memcpy(b, w.in.data(), n);
+        w.in.erase(w.in.begin(), w.in.begin() + long(n));
+        return int(n);
+      }
+      if (w.state < 0) return -1;
+      if (ms <= 0 || emscripten_get_now() >= end) return 0;
+      coopYield();
+    }
+  }
+private:
+  int _id;
+};
+
+Transport* openFeedTransport(const std::string& url, std::string* err, int timeout_ms) {
+  std::string u = url;
+  if (u.rfind("wss://", 0) != 0 && u.rfind("ws://", 0) != 0) {
+    if (err) *err = "the browser needs wss:// (MQTT over WebSocket)";
+    return nullptr;
+  }
+  size_t host = u.find("://") + 3;
+  if (u.find('/', host) == std::string::npos) u += "/mqtt";   // the usual path, as on desktop
+  int id = ws_open_js(u.c_str());
+  g_ws[id];   // registers it: events for unknown ids are ignored
+  BrowserWs* t = new BrowserWs(id);
+  double end = emscripten_get_now() + timeout_ms;
+  while (g_ws[id].state == 0 && emscripten_get_now() < end) coopYield();
+  if (g_ws[id].state != 1) {
+    if (err) *err = g_ws[id].state == 0 ? "timed out" : (g_ws[id].err.empty() ? "can't connect" : g_ws[id].err);
+    delete t;
+    return nullptr;
+  }
+  return t;
+}
+}  // namespace meshsyd
 #else
 #include <chrono>
 #include <cstring>

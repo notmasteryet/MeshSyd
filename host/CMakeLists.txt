@@ -60,6 +60,7 @@ if(EMSCRIPTEN OR (MESHSYD_DESKTOP AND SDL2_FOUND AND UNIX))
     compat/HostMesh.cpp
     mqtt/MqttFeed.cpp
     mqtt/SecureStream.cpp
+    mqtt/Coop.cpp
     ${MESHSYD_UI}/MeshSydCore.cpp
     ${MESHSYD_UI}/UITask.cpp
     ${MESHSYD_FONTS})
@@ -75,9 +76,11 @@ if(EMSCRIPTEN OR (MESHSYD_DESKTOP AND SDL2_FOUND AND UNIX))
     target_compile_options(lvgl_meshsyd PRIVATE -sUSE_SDL=2)
     target_link_libraries(meshsyd-desktop meshsyd_companion lvgl_meshsyd mbedcrypto)
     target_sources(meshsyd-desktop PRIVATE platform/posix/TcpSocket.cpp platform/posix/SerialPort.cpp)
-    target_link_options(meshsyd-desktop PRIVATE -sUSE_SDL=2 -sASYNCIFY -sASYNCIFY_STACK_SIZE=262144
+    # JSPI (WebAssembly JS Promise Integration: Chrome/Edge 137+, Firefox 153+): main and the MQTT feed's tasks
+    # (mqtt/Coop.cpp) suspend while the browser runs; meshsyd_coop_run starts a task.
+    target_link_options(meshsyd-desktop PRIVATE -sUSE_SDL=2 -sJSPI -sJSPI_EXPORTS=meshsyd_coop_run
       -sALLOW_MEMORY_GROWTH -sSTACK_SIZE=1048576 -sINVOKE_RUN=0 -sMODULARIZE=0 -lidbfs.js
-      -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_meshsyd_web_rx,_meshsyd_web_choose,_meshsyd_web_debug
+      -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_meshsyd_web_rx,_meshsyd_web_choose,_meshsyd_web_debug,_meshsyd_ws_event,_meshsyd_coop_run,_meshsyd_web_paste,_meshsyd_web_copy
       -sEXPORTED_RUNTIME_METHODS=callMain,FS,HEAPU8,UTF8ToString
       -sENVIRONMENT=web)
     # build-web/site: the page, ready to serve (python3 -m http.server -d build-web/site)

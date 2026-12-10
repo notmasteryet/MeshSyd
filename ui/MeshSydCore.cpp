@@ -163,8 +163,8 @@ void UITask::applyBrightness() {
 }
 
 unsigned long UITask::screenOffMillis() const {
-#ifdef __ANDROID__
-  return 0;   // the phone/tablet sleeps by its own settings; the app doesn't go dark by itself
+#ifdef MESHSYD_HOST
+  return 0;   // Android, desktop, browser: the device sleeps by its own settings; the app doesn't go dark by itself
 #else
   return SCREEN_OFF_MS[_prefs.screen_off_idx];
 #endif

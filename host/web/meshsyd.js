@@ -174,6 +174,36 @@ $('bt-off').onclick = () => { buttons(false); setMsg('Opening…'); Module._mesh
 $('bt-reload').onclick = () => location.reload();
 if (!('serial' in navigator) && !('bluetooth' in navigator))
   $('note').textContent = 'This browser can’t reach a node over USB or Bluetooth. Use Chrome or Edge on a computer or Android.';
+// Clipboard in text fields. SDL swallows Cmd/Ctrl+C/X/V (it cancels the key's default), so those keys skip it
+// and the browser's own copy/cut/paste events follow, with the clipboard data and no permission prompt.
+// The app takes them only while a text field is open (copy/cut: the whole field; LVGL has no selection here).
+addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && ['c', 'x', 'v'].includes(e.key.toLowerCase())) e.stopImmediatePropagation();
+}, true);
+document.addEventListener('paste', (e) => {
+  const t = e.clipboardData && e.clipboardData.getData('text/plain');
+  if (!t || !Module._meshsyd_web_paste) return;
+  e.preventDefault();
+  const n = new TextEncoder().encode(t + '\0'), p = Module._malloc(n.length);
+  HEAPU8.set(n, p); Module._meshsyd_web_paste(p); Module._free(p);
+});
+for (const kind of ['copy', 'cut']) {
+  document.addEventListener(kind, (e) => {
+    if (!Module._meshsyd_web_copy) return;
+    const p = Module._meshsyd_web_copy(kind === 'cut' ? 1 : 0);
+    if (!p) return;
+    e.clipboardData.setData('text/plain', UTF8ToString(p));
+    e.preventDefault();
+  });
+}
 addEventListener('pagehide', syncNow);
-document.addEventListener('visibilitychange', () => { if (document.hidden) syncNow(); });
 
+// The app needs WebAssembly JS Promise Integration (JSPI): Chrome/Edge 137+, Firefox 153+.
+if (typeof WebAssembly.Suspending !== 'function') {
+  setMsg('This browser is too old for MeshSyd. Use Chrome or Edge (137 or newer) or Firefox (153 or newer).', true);
+} else {
+  const sc = document.createElement('script');
+  sc.src = 'meshsyd-web.js';
+  sc.onerror = () => setMsg('Could not load the app.', true);
+  document.body.appendChild(sc);
+}

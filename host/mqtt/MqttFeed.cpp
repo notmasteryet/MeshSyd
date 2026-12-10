@@ -15,8 +15,21 @@
 #include <mbedtls/sha256.h>
 #include "meshsyd_ui.h"   // MESHSYD_VERSION
 #include <unistd.h>
+#include "Coop.h"
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 
 namespace meshsyd {
+
+// Sleep in a connection's thread (native) or task (web: yields to the main loop, see Coop.h).
+static void napMs(int ms) {
+#ifdef __EMSCRIPTEN__
+  coopSleep(ms);
+#else
+  std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+#endif
+}
 
 static std::string confPath() {   // app-wide (not per node): set by main_sdl
   const char* f = getenv("MESHSYD_FEED_CONF");
@@ -234,14 +247,16 @@ void MqttFeed::restart() {
   FeedConfig c = config();
   { std::lock_guard<std::mutex> lk(_m); _obs_status.clear(); }
   if (!c.on || c.server.empty()) { setStatus("Off", g); return; }
-#ifdef __EMSCRIPTEN__
-  setStatus("Not in the browser yet", g);   // web build: no threads or sockets (later: the browser's WebSocket)
-  return;
-#endif
   _count = 0; _sent = 0;
   { std::lock_guard<std::mutex> lk(_m); _out.clear(); }
+#ifdef __EMSCRIPTEN__
+  // web: JSPI tasks instead of threads (Coop.h); the same run() / session() code
+  coopSpawn([this, c, g]() { run(c, g, false); });
+  if (c.observe && c.obs_node_key) coopSpawn([this, c, g]() { run(c, g, true); });
+#else
   _t = std::thread([this, c, g]() { run(c, g, false); });
   if (c.observe && c.obs_node_key) _t2 = std::thread([this, c, g]() { run(c, g, true); });
+#endif
 }
 
 void MqttFeed::run(FeedConfig c, uint32_t gen, bool obs) {
@@ -252,7 +267,7 @@ void MqttFeed::run(FeedConfig c, uint32_t gen, bool obs) {
     int r = session(c, gen, obs);
     if (r == 2) continue;          // node key changed / token renewal: reconnect now
     if (r == 1) backoff = 5;       // it was up a while: retry soon
-    for (int i = 0; i < backoff * 10 && _gen == gen; i++) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    for (int i = 0; i < backoff * 10 && _gen == gen; i++) napMs(100);
     if (backoff < 60) backoff *= 2;
   }
   --_running;
@@ -265,7 +280,11 @@ void MqttFeed::shutdown() {
   if (_t.joinable()) _t.detach();
   if (_t2.joinable()) _t2.detach();
   if (!announced) return;   // nothing to say goodbye for: don't hold up the exit
+#ifdef __EMSCRIPTEN__
+  for (int i = 0; i < 30 && _running > 0; i++) emscripten_sleep(50);   // the tasks say goodbye
+#else
   for (int i = 0; i < 30 && _running > 0; i++) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+#endif
 }
 
 // ---- MQTT 3.1.1, QoS 0, just enough to subscribe ----
@@ -309,7 +328,7 @@ int MqttFeed::session(const FeedConfig& c, uint32_t gen, bool obs) {
       if (id.id.empty()) st("waiting for the node");
       else if (nodeToken(id.id, &pass)) { user = "v1_" + id.id; std::lock_guard<std::mutex> lk(_m); tok_exp = _tok_exp; break; }
       else st(terr.empty() ? "signing in with the node key" : "Error: " + terr);
-      std::this_thread::sleep_for(std::chrono::milliseconds(300));
+      napMs(300);
     }
   }
   std::string err;   // plain MQTT, TLS (mqtts://) or WebSocket (ws://, wss://): see openFeedTransport
