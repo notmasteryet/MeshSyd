@@ -2906,6 +2906,10 @@ void UITask::buildFeedSettings() {
   settings_row(g1, I_TOWER, C_AMBER, "Act as observer", meshsyd_feed_observing() ? "On" : "Off", false, [](lv_event_t* e) {
     meshsyd_feed_set_observe(!meshsyd_feed_observing()); g_ui->show(CydScreen::FeedSettings);
   }, false);
+  if (meshsyd_feed_observing())
+    settings_row(g1, I_LOCK, C_AMBER, "Observer login", meshsyd_feed_obs_node_key() ? "Node key" : "Feed login", false, [](lv_event_t* e) {
+      meshsyd_feed_set_obs_node_key(!meshsyd_feed_obs_node_key()); g_ui->show(CydScreen::FeedSettings);
+    }, false);
 #ifdef __ANDROID__
   settings_row(g1, I_SUN, 0xB392F0, "Stay awake", meshsyd_feed_awake() ? "On" : "Off", false, [](lv_event_t* e) {
     meshsyd_feed_set_awake(!meshsyd_feed_awake()); g_ui->show(CydScreen::FeedSettings);
@@ -2924,7 +2928,9 @@ void UITask::buildFeedSettings() {
                             "radio missed show dimmed in their chats; messages that observers heard show it in their "
                             "details. Nothing from the feed is sent on the mesh.\n\nAct as observer: also publish every packet "
                             "our radio hears to meshcore/<IATA>/<node key>/packets, like other observers (brokers "
-                            "often allow that even without read access). Uses this server and login."
+                            "often allow that even without read access). Observer login: Node key = its own connection, logged in "
+                            "with the node's key like MeshCore observers (the node signs a token; public brokers want "
+                            "this); Feed login = publish with the user and password above."
 #ifdef __ANDROID__
                             "\n\nStay awake: while connected with the feed on, keep the tablet's CPU and Wi-Fi running "
                             "with the screen off, so the feed doesn't drop when it sleeps (uses more battery)."

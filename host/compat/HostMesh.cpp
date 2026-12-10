@@ -14,6 +14,8 @@
 #include <helpers/CompanionNodePrefs.h>
 #include "target.h"
 #include "MqttFeed.h"
+#include <mbedtls/base64.h>
+#include "meshsyd_ui.h"   // MESHSYD_VERSION
 
 using namespace meshsyd;
 
@@ -550,6 +552,30 @@ void MyMesh::loop() {
     char r[48]; snprintf(r, sizeof(r), "%g,%g,%u,%u", _prefs->freq, _prefs->bw, _prefs->sf, _prefs->cr);
     id.radio = r;
     meshsyd::MqttFeed::get().setIdentity(id);
+  }
+  // MQTT observer, node-key login: the node signs a MeshCore observer token (JWT: header.payload.signature-hex,
+  // as MeshCore-observer's JWTHelper), so the private key never leaves the node. Valid 24 h; renewed by the feed.
+  std::string tk_key, tk_aud;
+  if (_connected && !_signing && meshsyd::MqttFeed::get().tokenWanted(&tk_key, &tk_aud)) {
+    static const char* HDR = "eyJhbGciOiJFZDI1NTE5IiwidHlwIjoiSldUIn0";   // {"alg":"Ed25519","typ":"JWT"}
+    uint32_t iat = uint32_t(time(nullptr)), exp = iat + 86400;
+    std::string pl = "{\"publicKey\":\"" + tk_key + "\",\"aud\":\"" + tk_aud + "\",\"iat\":" + std::to_string(iat) +
+                     ",\"exp\":" + std::to_string(exp) + ",\"client\":\"meshsyd/" MESHSYD_VERSION "\"}";
+    unsigned char b64[512]; size_t bl = 0;
+    mbedtls_base64_encode(b64, sizeof(b64), &bl, (const unsigned char*)pl.data(), pl.size());
+    std::string p64((const char*)b64, bl);
+    for (auto& ch : p64) ch = ch == '+' ? '-' : ch == '/' ? '_' : ch;
+    while (!p64.empty() && p64.back() == '=') p64.pop_back();
+    std::string signing = std::string(HDR) + "." + p64;
+    _signing = true;
+    _c.sign(std::vector<uint8_t>(signing.begin(), signing.end()), [this, signing, tk_key, exp](const std::array<uint8_t, 64>* sg, int err) {
+      _signing = false;
+      if (!sg) { meshsyd::MqttFeed::get().tokenFailed("the node didn't sign (" + std::to_string(err) + ")"); return; }
+      static const char* HX = "0123456789ABCDEF";
+      std::string t = signing + ".";
+      for (uint8_t b : *sg) { t += HX[b >> 4]; t += HX[b & 15]; }
+      meshsyd::MqttFeed::get().setToken(tk_key, t, exp);
+    });
   }
   if (_connected && now >= _next_stats) {
     _next_stats = now + 2000;

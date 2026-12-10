@@ -36,6 +36,8 @@ int  meshsyd_feed_state();   // 0 off, 1 connecting, 2 up, 3 error (retrying)
 void meshsyd_feed_enable(bool on);
 bool meshsyd_feed_observing();          // publish what our radio hears (meshcore/<IATA>/<key>/packets)
 void meshsyd_feed_set_observe(bool on);
+bool meshsyd_feed_obs_node_key();       // observer login: the node's key (own connection) or the feed's login
+void meshsyd_feed_set_obs_node_key(bool on);
 bool meshsyd_feed_awake();               // Android: stay awake while connected with the feed on
 void meshsyd_feed_set_awake(bool on);
 #endif

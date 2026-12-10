@@ -114,6 +114,13 @@ def handle(cmd, out, later):
     elif c == 61 and len(cmd) >= 3 and cmd[1] == 0:   # SET_PATH_HASH_MODE
         if cmd[2] < 3: SELF["phm"] = cmd[2]; out(bytes([0]))
         else: out(bytes([1, 2]))
+    elif c == 33:   # SIGN_START
+        SELF["sign"] = b""; out(bytes([19, 0]) + struct.pack("<I", 8192))
+    elif c == 34:   # SIGN_DATA
+        SELF["sign"] = SELF.get("sign", b"") + bytes(cmd[1:]); out(bytes([0]))
+    elif c == 35:   # SIGN_FINISH: not a real Ed25519 signature (the fake has no real key)
+        import hashlib
+        h = hashlib.sha512(SELF.get("sign", b"")).digest(); out(bytes([20]) + h)
     elif c == 41:   # SET_CUSTOM_VAR "name:value": gps on/off
         k, _, v = bytes(cmd[1:]).decode(errors="replace").partition(":")
         if k == "gps" and os.environ.get("FAKE_GPS") is not None: os.environ["FAKE_GPS"] = v; out(bytes([0]))

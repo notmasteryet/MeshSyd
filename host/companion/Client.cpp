@@ -534,6 +534,35 @@ void Client::exportPrivateKey(Cb<std::array<uint8_t, 64>> cb) {
   enqueue(std::move(p));
 }
 
+void Client::sign(const std::vector<uint8_t>& data, Cb<std::array<uint8_t, 64>> cb) {
+  auto failed = std::make_shared<bool>(false);
+  auto fail1 = [cb, failed](int e) { if (!*failed) { *failed = true; cb(nullptr, e); } };
+  Pending st;
+  st.payload = { CMD_SIGN_START };
+  st.onResp = [fail1](const uint8_t* f, size_t n) { if (f[0] != RESP_SIGN_START || n < 6) fail1(ERR_ILLEGAL_ARG); return true; };
+  st.onFail = fail1;
+  enqueue(std::move(st));
+  for (size_t o = 0; o < data.size(); o += 120) {   // chunks that fit a BLE frame
+    Pending d;
+    d.payload = { CMD_SIGN_DATA };
+    d.payload.insert(d.payload.end(), data.begin() + o, data.begin() + std::min(data.size(), o + 120));
+    expectOk(d, [fail1](int e) { if (e) fail1(e); });
+    enqueue(std::move(d));
+  }
+  Pending fin;
+  fin.payload = { CMD_SIGN_FINISH };
+  fin.onResp = [cb, failed, fail1](const uint8_t* f, size_t n) {
+    if (*failed) return true;
+    if (f[0] != RESP_SIGNATURE || n < 65) { fail1(ERR_ILLEGAL_ARG); return true; }
+    std::array<uint8_t, 64> sg; memcpy(sg.data(), f + 1, 64);
+    *failed = true;   // (done)
+    cb(&sg, 0);
+    return true;
+  };
+  fin.onFail = fail1;
+  enqueue(std::move(fin));
+}
+
 void Client::importPrivateKey(const uint8_t key[64], DoneCb cb) {
   Pending p;
   p.payload = { CMD_IMPORT_PRIVATE_KEY };

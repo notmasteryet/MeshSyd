@@ -131,6 +131,9 @@ public:
   // Identity key, 64 bytes. Firmware built without ENABLE_PRIVATE_KEY_EXPORT/IMPORT answers RESP_DISABLED:
   // err = ERR_UNSUPPORTED_CMD.
   void exportPrivateKey(Cb<std::array<uint8_t, 64>> cb);
+  // The node signs 'data' with its identity key (Ed25519, as MeshCore's Identity::sign): CMD_SIGN_START/DATA/FINISH.
+  // The key never leaves the node. Used for the MQTT observer's login token.
+  void sign(const std::vector<uint8_t>& data, Cb<std::array<uint8_t, 64>> cb);
   void importPrivateKey(const uint8_t key[64], DoneCb cb);
   void sendCli(const uint8_t pub_prefix6[6], const std::string& cmd, Cb<SentInfo> cb);   // reply: InMessage with TXT_CLI_DATA
   void sendTrace(uint32_t tag, uint32_t auth, uint8_t flags, const uint8_t* path, size_t path_len, Cb<SentInfo> cb);

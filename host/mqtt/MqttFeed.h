@@ -29,8 +29,11 @@ struct FeedConfig {
   std::string server;   // host[:port] (1883), mqtts://host[:port] (8883), wss://host[:port][/path] (443, /mqtt)
   std::string user, pass;
   std::string iata = "OKC";
-  bool observe = false;
-  bool awake = true;      // Android: keep the CPU and Wi-Fi awake while connected with the feed on (main_sdl)   // also publish what our radio hears, as an observer (meshcore/<IATA>/<our key>/packets)
+  bool observe = false;   // also publish what our radio hears, as an observer (meshcore/<IATA>/<our key>/packets)
+  // observer login: true = its own connection, logged in with the node's key (v1_<KEY> + a JWT the node signs,
+  // like MeshCore observers; public brokers want this); false = publish on the feed's connection and login
+  bool obs_node_key = true;
+  bool awake = true;      // Android: keep the CPU and Wi-Fi awake while connected with the feed on (main_sdl)
 };
 
 // Who we publish as (the connected node): set by MyMesh while connected
@@ -54,30 +57,42 @@ public:
   void setIdentity(const ObsIdentity& id);   // the node we observe for (empty id: none, e.g. offline)
   // a packet our radio heard (raw as received, SNR x4, RSSI dBm): published if observing
   void observe(const uint8_t* raw, size_t len, int8_t snr4, int8_t rssi);
+  // Node-key login (main thread): the observer connection asks for a token for 'key' and audience 'aud'
+  // (the broker's host); MyMesh has the node sign it and hands it back (exp: Unix time).
+  bool tokenWanted(std::string* key, std::string* aud);
+  void setToken(const std::string& key, const std::string& token, uint32_t exp);
+  void tokenFailed(const std::string& why);
   ~MqttFeed();
 
 private:
   void save();
   void restart();
-  void run(FeedConfig c, uint32_t gen);
-  int session(const FeedConfig& c, uint32_t gen);   // 0 failed, 1 was up a while, 2 reconnect now
-  void setStatus(const std::string& s, uint32_t gen);   // ignored from a stale (detached) thread
+  // obs: the observer's own connection (node-key login, publishes only); else the feed's (subscribes, and
+  // publishes too when observing with the feed login)
+  void run(FeedConfig c, uint32_t gen, bool obs);
+  int session(const FeedConfig& c, uint32_t gen, bool obs);   // 0 failed, 1 was up a while, 2 reconnect now
+  void setStatus(const std::string& s, uint32_t gen, bool obs = false);   // ignored from a stale (detached) thread
+  bool nodeToken(const std::string& key, std::string* token);   // a valid token for 'key' (or asks for one)
 
   std::mutex _m;
   FeedConfig _cfg;
   std::string _status = "Off";
+  std::string _obs_status;            // the observer connection's, when it has its own
+  std::string _tok, _tok_key, _tok_aud, _tok_err;   // node-key login token (JWT) and for whom / what
+  uint32_t _tok_exp = 0;
+  bool _tok_want = false;
   std::deque<FeedPacket> _q;
   std::deque<std::pair<std::string, std::string>> _out;   // observer packets to publish: (node key, JSON)
   ObsIdentity _id;
   std::string _announced;             // status topic we last said "online" on (shutdown says goodbye)
   uint32_t _announced_gen = 0;        //   by which session generation
   bool _closing = false;              // app exit (shutdown): sessions always say goodbye
-  std::thread _t;
+  std::thread _t, _t2;                // feed connection, observer connection (node-key login)
   std::atomic<uint32_t> _gen{0};      // bumped to stop the running thread
   std::atomic<uint32_t> _count{0};
   std::atomic<uint32_t> _sent{0};
-  std::atomic<uint32_t> _ended{0};    // generation whose thread has finished
-  std::string liveStatus(const FeedConfig& c, bool read_denied);
+  std::atomic<int> _running{0};       // connection threads still running (shutdown waits for their goodbye)
+  std::string liveStatus(const FeedConfig& c, bool read_denied, int role);   // role 0 feed only, 1 obs only, 2 both
 };
 
 // JSON helpers (observer packet messages): the string value of "key", or "".
