@@ -115,7 +115,7 @@ static bool wheel_active();
 static void wheel_turn(int steps);
 static void wheel_press();
 static void wheel_hold();
-static void clear_chat_modal(int conv);
+static void clear_chat_modal(int conv, bool from_list = false);
 static void flood_advert_modal();
 static void route_modal(const char* text);
 static uint8_t g_route = CYD_ROUTE_AUTO;   // route for the next typed message (set by route_modal)
@@ -754,7 +754,7 @@ void UITask::buildChats() {
     lv_obj_set_style_radius(r, DPS(8), 0);
     if (c.unread) { lv_obj_set_style_bg_color(r, lv_color_hex(C_CARD), 0); lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0); }
     focusable(r, conv_click_cb, (void*)(intptr_t)order[i]);
-    on_hold(r, [](lv_event_t* e) { clear_chat_modal((int)(intptr_t)lv_event_get_user_data(e)); }, (void*)(intptr_t)order[i]);
+    on_hold(r, [](lv_event_t* e) { clear_chat_modal((int)(intptr_t)lv_event_get_user_data(e), true); }, (void*)(intptr_t)order[i]);
     avatar(r, 24, c.name, false, c.is_channel);
     lv_obj_t* tc = col(r, 1, LV_SIZE_CONTENT, 0);
     lv_obj_set_flex_grow(tc, 1);
@@ -796,13 +796,16 @@ void UITask::buildConversation() {
   lv_obj_set_style_pad_bottom(list, DPS(4), 0);
   scroll_list(list);
 
-  int start = (_msg_head + CYD_MAX_MSGS - _msg_count) % CYD_MAX_MSGS;
   int shown = 0;
   const lv_coord_t BW = SW() - 106;   // max bubble text width (214 on the pocket)
-  for (int i = 0; i < _msg_count; i++) {
-    int slot = (start + i) % CYD_MAX_MSGS;
-    const CydMsg& m = _msgs[slot];
-    if (m.conv != _open_conv) continue;
+  const int VIEW = 40;                // newest messages shown (older ones stay in the archive)
+  int hs[VIEW];
+  int nh = convView(_open_conv, VIEW, hs, nullptr);
+  for (int i = 0; i < nh; i++) {
+    int slot = hs[i];
+    const CydMsg* mp = msgAt(slot);
+    if (!mp) continue;
+    const CydMsg m = *mp;   // an archived message is a copy that the next msgAt() replaces
     shown++;
     lv_obj_t* wrap = row(list, LV_SIZE_CONTENT, 0);
     lv_obj_set_flex_align(wrap, m.out ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
@@ -819,8 +822,10 @@ void UITask::buildConversation() {
     lv_obj_set_style_pad_hor(b, DPS(6), 0);
     lv_obj_set_style_pad_ver(b, DPS(2), 0);
     bool invite = !m.out && !c.is_channel && strncmp(m.text, INVITE_PREFIX, strlen(INVITE_PREFIX)) == 0;
-    if (invite) focusable(b, [](lv_event_t* e) { g_ui->joinChannelFromText((const char*)lv_event_get_user_data(e)); },
-                          (void*)m.text, F_RING);
+    if (invite) focusable(b, [](lv_event_t* e) {
+                            const CydMsg* im = g_ui->msgAt((int)(intptr_t)lv_event_get_user_data(e));
+                            if (im) g_ui->joinChannelFromText(im->text); },
+                          (void*)(intptr_t)slot, F_RING);
     else focusable(b, [](lv_event_t* e) { msg_menu((int)(intptr_t)lv_event_get_user_data(e)); },
                    (void*)(intptr_t)slot, F_RING);   // focus scrolls the history; press: Details / Delete
     on_hold(b, [](lv_event_t* e) { msg_menu((int)(intptr_t)lv_event_get_user_data(e)); }, (void*)(intptr_t)slot);
@@ -1475,9 +1480,9 @@ static void msg_menu(int slot) {
   lv_obj_t* r = row(card, 32, 6);
   bool reply = g_ui->canReply(slot);
   lv_coord_t bw = reply ? 66 : 100;
-  lv_obj_t* rep = reply ? btn(r, "Reply", bw, 30, C_ACCENT, C_ACC_INK, [](lv_event_t* e) { close_modal(); g_ui->replyTo(g_menu_slot); }) : nullptr;
+  lv_obj_t* rep = reply ? btn(r, "Reply", bw, 30, C_ACCENT, C_ACC_INK, [](lv_event_t* e) { close_modal(); int k = g_ui->findMsg(g_menu_slot, g_del_ts); if (k >= 0) g_ui->replyTo(k); }) : nullptr;
   lv_obj_t* det = btn(r, "Details", bw, 30, reply ? C_CARD2 : C_ACCENT, reply ? C_TXT : C_ACC_INK,
-                      [](lv_event_t* e) { close_modal(); g_ui->showMsgInfo(g_menu_slot); });
+                      [](lv_event_t* e) { close_modal(); int k = g_ui->findMsg(g_menu_slot, g_del_ts); if (k >= 0) g_ui->showMsgInfo(k); });
   if (rep) det = rep;   // focus Reply first
   btn(r, "Delete", bw, 30, 0x5A1F1F, C_RED, [](lv_event_t* e) {
     close_modal();
@@ -1488,21 +1493,27 @@ static void msg_menu(int slot) {
 }
 
 // From the conversation (Clear) or the chat list (hold a chat).
-static void clear_chat_modal(int k) {
+// from_list: the chat list's hold, where a contact's chat is deleted (the contact stays); else (and for
+// channels) its messages are cleared
+static void clear_chat_modal(int k, bool from_list) {
   if (k < 0) return;
-  lv_obj_t* card = modal_card("Clear chat?", 230);
-  char note[96];
+  bool ch = g_ui->conv(k).is_channel || !from_list;   // ch: clear the messages only
+  lv_obj_t* card = modal_card(ch ? "Clear chat?" : "Delete chat?", 230);
+  char note[112];
   int n = g_ui->convMsgCount(k);
-  snprintf(note, sizeof(note), "Deletes %d message%s %s %s from this device.", n, n == 1 ? "" : "s",
-           g_ui->conv(k).is_channel ? "on" : "with", g_ui->conv(k).name);
+  snprintf(note, sizeof(note), ch ? "Deletes %d message%s in %s from this device."
+                                  : "Deletes the chat and %d message%s with %s. The contact stays.", n, n == 1 ? "" : "s",
+           g_ui->conv(k).name);
   lv_obj_t* nl = small(card, note, C_TXT2);
   lv_label_set_long_mode(nl, LV_LABEL_LONG_WRAP);
   lv_obj_set_width(nl, lv_pct(100));
-  confirm_row(card, "Clear", [](lv_event_t* e) {
+  confirm_row(card, ch ? "Clear" : "Delete", [](lv_event_t* e) {
     close_modal();
-    g_ui->clearConversation((int)(intptr_t)lv_event_get_user_data(e));
-    g_ui->toast("Chat cleared");
-    g_ui->show(g_ui->screen());
+    int k = (int)(intptr_t)lv_event_get_user_data(e);
+    bool del = g_ui->screen() != CydScreen::Conversation && !g_ui->conv(k).is_channel;
+    if (del) g_ui->deleteChat(k); else g_ui->clearConversation(k);
+    g_ui->toast(del ? "Chat deleted" : "Chat cleared");
+    g_ui->show(g_ui->screen() == CydScreen::Conversation && g_ui->openConvIdx() < 0 ? CydScreen::Chats : g_ui->screen());
   }, (void*)(intptr_t)k);
 }
 

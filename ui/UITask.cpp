@@ -671,6 +671,35 @@ void UITask::buildHome() {
 
 static void conv_click_cb(lv_event_t* e) { g_ui->openConversation((int)(intptr_t)lv_event_get_user_data(e)); }
 
+// Hold a chat in the list: Mute / Unmute, Delete chat (contacts) or Clear messages (channels).
+static int g_chat_sel = -1;
+static void chat_menu(int k) {
+  if (k < 0 || k >= CYD_MAX_CONVS || !g_ui->conv(k).used) return;
+  g_chat_sel = k;
+  const CydConv& c = g_ui->conv(k);
+  static const char* names[2];
+  names[0] = c.muted ? "Unmute" : "Mute";
+  names[1] = c.is_channel ? "Clear messages" : "Delete chat";
+  choice_modal(c.name, c.is_channel ? "Channel chat" : "Chat (the contact stays)", names, 2, [](lv_event_t* e) {
+    close_modal();
+    int k = g_chat_sel;
+    if ((int)(intptr_t)lv_event_get_user_data(e) == 0) { g_ui->toggleMute(k); g_ui->show(g_ui->screen()); return; }
+    const CydConv& c = g_ui->conv(k);
+    int n = g_ui->convMsgCount(k);
+    static char note[128];
+    snprintf(note, sizeof(note), c.is_channel ? "Deletes %d message%s on %s from this device."
+                                              : "Deletes the chat and %d message%s with %s from this device. The contact stays.",
+             n, n == 1 ? "" : "s", c.name);
+    confirm_modal(c.is_channel ? "Clear messages?" : "Delete chat?", note, c.is_channel ? "Clear" : "Delete", [](lv_event_t* e) {
+      close_modal();
+      bool ch = g_ui->conv(g_chat_sel).is_channel;
+      g_ui->deleteChat(g_chat_sel);
+      g_ui->toast(ch ? "Messages cleared" : "Chat deleted");
+      g_ui->show(g_ui->screen() == CydScreen::Conversation && g_ui->openConvIdx() < 0 ? CydScreen::Chats : g_ui->screen());
+    }, nullptr, true);
+  });
+}
+
 // Split view: [chat list | pane] above the tab bar. Returns the right pane; *left gets the left one.
 static lv_obj_t* split_panes(lv_obj_t* root, lv_obj_t** left) {
   lv_obj_t* body = row(root, 1, 0);
@@ -736,7 +765,10 @@ void UITask::chatList(lv_obj_t* parent) {
     bool sel = order[i] == _open_conv && _screen == CydScreen::Conversation;   // split view: the open one
     if (c.unread || sel) { lv_obj_set_style_bg_color(r, lv_color_hex(sel ? C_CARD2 : C_CARD), 0); lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0); }
     pressable(r, C_CARD2);
-    lv_obj_add_event_cb(r, conv_click_cb, LV_EVENT_CLICKED, (void*)(intptr_t)order[i]);
+    lv_obj_add_event_cb(r, conv_click_cb, LV_EVENT_SHORT_CLICKED, (void*)(intptr_t)order[i]);   // hold: chat_menu
+    hold_mark(r);
+    lv_obj_add_event_cb(r, [](lv_event_t* e) { chat_menu((int)(intptr_t)lv_event_get_user_data(e)); },
+                        LV_EVENT_LONG_PRESSED, (void*)(intptr_t)order[i]);
     avatar(r, 28, c.name, false, c.is_channel, c.is_channel ? nullptr : c.pub_prefix);
     lv_obj_t* tc = col(r, 1, LV_SIZE_CONTENT, 1);
     lv_obj_set_flex_grow(tc, 1);
@@ -782,6 +814,8 @@ void UITask::buildConversation() {
   g_conv_w = 0;
   tab_bar(root, CydScreen::Chats, totalUnread());
 }
+
+static bool g_keep_top = false;   // next conversation build: stay at the top (older messages just added)
 
 void UITask::conversationPane(lv_obj_t* parent, bool back) {
   const CydConv& c = _convs[_open_conv];
@@ -844,12 +878,32 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
   lv_obj_clear_flag(fill, LV_OBJ_FLAG_SCROLLABLE);
 
   lv_obj_t* last = nullptr;
-  int start = (_msg_head + CYD_MAX_MSGS - _msg_count) % CYD_MAX_MSGS;
   int shown = 0;
-  for (int i = 0; i < _msg_count; i++) {
-    int slot = (start + i) % CYD_MAX_MSGS;
-    const CydMsg& m = _msgs[slot];
-    if (m.conv != _open_conv) continue;
+  // the newest messages only (rebuilt on each new one); "Show older" adds a page, read from the archive
+#ifdef MESHSYD_HOST
+  const int PAGE = 150;
+#else
+  const int PAGE = 40;
+#endif
+  if (_view_conv != _open_conv) { _view_conv = _open_conv; _view_max = PAGE; }
+  bool more = false;
+  int* hs = (int*)malloc(sizeof(int) * _view_max);
+  int nh = hs ? convView(_open_conv, _view_max, hs, &more) : 0;
+  if (more) {
+    lv_obj_t* ob = row(list, 26, 0);
+    lv_obj_set_width(ob, lv_pct(100));
+    lv_obj_set_flex_align(ob, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_t* l = label(ob, "Show older messages", &F12, C_ACCENT);
+    (void)l;
+    pressable(ob, C_CARD2);
+    lv_obj_add_event_cb(ob, [](lv_event_t* e) { g_ui->_view_max += (int)(intptr_t)lv_event_get_user_data(e); g_keep_top = true;
+                                                g_ui->show(CydScreen::Conversation); }, LV_EVENT_CLICKED, (void*)(intptr_t)PAGE);
+  }
+  for (int i = 0; i < nh; i++) {
+    int slot = hs[i];
+    const CydMsg* mp = msgAt(slot);
+    if (!mp) continue;
+    const CydMsg m = *mp;   // an archived message is a copy that the next msgAt() replaces
     shown++;
     lv_obj_t* b = col(list, LV_SIZE_CONTENT, LV_SIZE_CONTENT, 2);
     const bool missed = !m.out && m.route == 3;   // only via the MQTT feed: dimmed, an outline instead of a fill
@@ -922,8 +976,10 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
       lv_obj_set_style_radius(jb, DPS(8), 0);
       lv_obj_set_style_pad_hor(jb, DPS(12), 0);
       pressable(jb, 0x8AD8FF);
-      lv_obj_add_event_cb(jb, [](lv_event_t* e) { g_ui->joinChannelFromText((const char*)lv_event_get_user_data(e)); },
-                          LV_EVENT_CLICKED, (void*)m.text);
+      lv_obj_add_event_cb(jb, [](lv_event_t* e) {
+                            const CydMsg* im = g_ui->msgAt((int)(intptr_t)lv_event_get_user_data(e));
+                            if (im) g_ui->joinChannelFromText(im->text); },
+                          LV_EVENT_CLICKED, (void*)(intptr_t)slot);
       label(jb, I_PLUS, &icons_14, C_ACC_INK);
       label(jb, "Join channel", &F12B, C_ACC_INK);
     }
@@ -938,6 +994,7 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
       last = wrap;
     } else last = b;
   }
+  free(hs);
   if (!shown) {
     lv_obj_t* e = label(list, c.is_channel ? "No messages on this channel yet" : "Say hello \xE2\x80\x94 messages appear here", &F12, C_TXT3);
     lv_obj_set_width(e, lv_pct(100));
@@ -968,7 +1025,8 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
   lv_obj_set_flex_grow(pl, 1);
   icon_btn(ib, I_SEND, 36, 30, C_ACCENT, C_ACC_INK, nav_cb, (void*)(intptr_t)CydScreen::Compose, 15);
 
-  if (last) { lv_obj_update_layout(list); lv_obj_scroll_to_view(last, LV_ANIM_OFF); }
+  if (g_keep_top) { g_keep_top = false; lv_obj_update_layout(list); lv_obj_scroll_to_y(list, 0, LV_ANIM_OFF); }   // "Show older"
+  else if (last) { lv_obj_update_layout(list); lv_obj_scroll_to_view(last, LV_ANIM_OFF); }
 }
 
 // ---- keyboard (shared by Compose and EditName) ----
@@ -2337,13 +2395,12 @@ static void msg_menu(int slot) {
   choice_modal("Message", note, names, n, [](lv_event_t* e) {
     close_modal();
     int k = acts[(int)(intptr_t)lv_event_get_user_data(e)];
+    int slot = g_ui->findMsg(g_menu_slot, g_del_ts);   // a new message may have moved it (or pushed it out)
+    if (slot < 0) { g_ui->toast("Message already gone"); return; }
+    g_menu_slot = slot;
     if (k == 0) { g_ui->replyTo(g_menu_slot); return; }
 #ifdef MESHSYD_HOST
-    if (k == 1) {
-      const CydMsg* m = g_ui->msgAt(g_menu_slot);
-      if (m && m->ts == g_del_ts) { meshsyd_copy(m->text); g_ui->toast("Copied"); } else g_ui->toast("Message already gone");
-      return;
-    }
+    if (k == 1) { meshsyd_copy(g_ui->msgAt(g_menu_slot)->text); g_ui->toast("Copied"); return; }
 #endif
     if (k == 2) { g_ui->showMsgInfo(g_menu_slot); return; }
     if (!g_ui->deleteMsg(g_menu_slot, g_del_ts)) g_ui->toast("Message already gone");

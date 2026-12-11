@@ -14,7 +14,11 @@
 class BaseChatMesh;
 
 #ifndef CYD_MAX_MSGS
-  #define CYD_MAX_MSGS 48
+  #ifdef MESHSYD_HOST
+    #define CYD_MAX_MSGS 200    // desktop/Android/web: the newest in RAM, older ones in the archive
+  #else
+    #define CYD_MAX_MSGS 48
+  #endif
 #endif
 #ifndef CYD_MAX_CONVS
   #define CYD_MAX_CONVS 24
@@ -406,11 +410,31 @@ private:
   bool feedPromote(int conv, const char* sender, const char* body, const mesh::Packet* pkt);
   int  totalUnread() const;
   void dropMsg(int slot);              // wipe one ring slot (stops its DM retry)
+  void makeRoom();                     // ring full: free the oldest slot without emptying a quiet chat
+  // archive: messages moved out of the ring, in flash (MeshSydCore.cpp)
+  uint16_t _arch_first[CYD_MAX_CONVS] = {}, _arch_last[CYD_MAX_CONVS] = {};   // chunk numbers per chat
+  uint8_t  _arch_any[CYD_MAX_CONVS] = {};
+  unsigned long _arch_recycle_ms = 0;
+  void archScan();
+  void archAppend(const CydMsg& m);
+  void archRemoveConv(int conv);
+  bool archDropOldest();
+  void archDropFirst(int conv);
+  bool archRead(int handle, CydMsg& m) const;
+  bool archMark(int handle, uint32_t ts);
+  void archRecycle();
+public:
+  int findMsg(int slot, uint32_t ts) const;   // slot of the message seen at 'slot' with 'ts' (makeRoom may move
+                                              // a message one slot newer), -1 if gone
+  // newest 'max' messages of a chat, oldest first, as msgAt() handles (archived ones >= CYD_MAX_MSGS)
+  int convView(int conv, int max, int* out, bool* more) const;
+  int  _view_max = 0, _view_conv = -1;        // how many the open chat shows ("Show older" adds more)
+private:
   void convRefreshLast(int conv);      // preview line + time from the newest message left
 
 public:
   // deleting history (this device only; nothing is sent)
-  const CydMsg* msgAt(int slot) const { return slot >= 0 && slot < CYD_MAX_MSGS ? &_msgs[slot] : nullptr; }
+  const CydMsg* msgAt(int handle) const;   // ring slot, or an archived message (a copy, valid until the next call)
   bool deleteMsg(int slot, uint32_t ts);   // ts guards against the slot having been reused meanwhile
   int  convMsgCount(int conv) const;
   void clearConversation(int conv);
@@ -511,6 +535,7 @@ public:
   void toggleGps();
   void cyclePathHashSize();   // 1 -> 2 -> 3 bytes per hop in our floods' paths   // host: the node's GPS on/off (nodes that have one)
   void toggleMute(int conv);   // channels (any conversation works)
+  void deleteChat(int conv);   // messages + the chat entry (contacts; channels: cleared only)
   int  infoChanConv() { return _info_chan < 0 ? -1 : findOrAddChannelConv(_info_chan, nullptr); }
   bool convMuted(int conv) const { return conv >= 0 && conv < CYD_MAX_CONVS && _convs[conv].muted; }
   void contactNameEntered(const char* name);

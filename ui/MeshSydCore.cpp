@@ -5,6 +5,10 @@
   #error "MESH_DEBUG prints to Serial, which carries the USB companion protocol in this build"
 #endif
 #include <SPIFFS.h>
+#include <algorithm>
+#ifdef MESHSYD_HOST
+#include <dirent.h>
+#endif
 #include <helpers/AdvertDataHelpers.h>
 #include <helpers/TxtDataHelpers.h>
 // base64.hpp is header-only (non-inline); BaseChatMesh.cpp already compiles it, so just declare what we use
@@ -128,19 +132,27 @@ void UITask::loadHistory() {
   bool ok = f.read((uint8_t*)&h, sizeof(h)) == sizeof(h) && h.magic == HIST_MAGIC &&
             (h.msg_size == sizeof(CydMsg) || h.msg_size == CYD_MSG_V2_SIZE || h.msg_size == CYD_MSG_V1_SIZE) &&
             h.conv_size == sizeof(CydConv) &&
-            h.max_msgs == CYD_MAX_MSGS && h.max_convs == CYD_MAX_CONVS &&
+            h.max_msgs >= 1 && h.max_msgs <= CYD_MAX_MSGS && h.max_convs == CYD_MAX_CONVS &&
             f.read((uint8_t*)_convs, sizeof(_convs)) == sizeof(_convs);
   if (ok) {
     memset(_msgs, 0, sizeof(CydMsg) * CYD_MAX_MSGS);
     if (h.msg_size == sizeof(CydMsg))
-      ok = f.read((uint8_t*)_msgs, sizeof(CydMsg) * CYD_MAX_MSGS) == sizeof(CydMsg) * CYD_MAX_MSGS;
+      ok = f.read((uint8_t*)_msgs, sizeof(CydMsg) * h.max_msgs) == sizeof(CydMsg) * h.max_msgs;
     else   // older file: shorter records (without 'hops' / 'sts'), the rest stays 0
-      for (int i = 0; i < CYD_MAX_MSGS && ok; i++) ok = f.read((uint8_t*)&_msgs[i], h.msg_size) == h.msg_size;
+      for (int i = 0; i < h.max_msgs && ok; i++) ok = f.read((uint8_t*)&_msgs[i], h.msg_size) == h.msg_size;
   }
   f.close();
   if (!ok) { memset(_convs, 0, sizeof(_convs)); memset(_msgs, 0, sizeof(CydMsg) * CYD_MAX_MSGS); return; }
-  _msg_head = h.head % CYD_MAX_MSGS;
-  _msg_count = h.count > CYD_MAX_MSGS ? CYD_MAX_MSGS : h.count;
+  _msg_count = h.count > h.max_msgs ? h.max_msgs : h.count;
+  if (h.max_msgs == CYD_MAX_MSGS) {
+    _msg_head = h.head % CYD_MAX_MSGS;
+  } else {   // a smaller ring (older build): oldest first from slot 0 in the bigger one
+    int start = (h.head % h.max_msgs + h.max_msgs - _msg_count) % h.max_msgs;
+    std::rotate(_msgs, _msgs + start, _msgs + h.max_msgs);
+    if (_msg_count < h.max_msgs) memset(&_msgs[_msg_count], 0, sizeof(CydMsg) * (h.max_msgs - _msg_count));
+    _msg_head = _msg_count % CYD_MAX_MSGS;
+    historyChanged();   // rewrite in the new size
+  }
   for (int i = 0; i < CYD_MAX_MSGS; i++) {           // pending states can't complete after a reboot
     if (_msgs[i].status == 1) _msgs[i].status = 4;   // was still waiting for an ACK: not confirmed
     if (_msgs[i].out) _msgs[i].tag = 0;            // received: tag 1 = a stored frequency error
@@ -264,6 +276,7 @@ int UITask::findOrAddChannelConv(int chan_idx, const char* name) {
   }
   if (free_i < 0) return -1;
   CydConv& c = _convs[free_i];
+  archRemoveConv(free_i);   // a slot reused: not the old chat's archive
   memset(&c, 0, sizeof(c));
   c.used = 1; c.is_channel = 1; c.chan_idx = chan_idx;
   strncpy(c.name, (name && name[0]) ? name : "Channel", sizeof(c.name) - 1);
@@ -283,6 +296,7 @@ int UITask::findOrAddContactConv(const ContactInfo& ci) {
   int k = free_i >= 0 ? free_i : oldest;
   if (k < 0) return -1;
   CydConv& c = _convs[k];
+  archRemoveConv(k);   // a slot reused: not the old chat's archive
   memset(&c, 0, sizeof(c));
   c.used = 1; c.is_channel = 0; c.type = ci.type;
   memcpy(c.pub_prefix, ci.id.pub_key, 6);
@@ -307,6 +321,10 @@ static void conv_set_last(CydConv& c, const CydMsg& m) {
 
 void UITask::addMsg(int conv, bool out, const char* sender, const char* text, uint32_t ts, uint32_t ack, uint8_t status, bool quiet) {
   if (conv < 0) return;
+  if (_msg_count == CYD_MAX_MSGS) {
+    makeRoom();
+    if (_msgs[_msg_head].conv < CYD_MAX_CONVS) archAppend(_msgs[_msg_head]);   // to flash, not lost
+  }
   CydMsg& m = _msgs[_msg_head];
   _msg_head = (_msg_head + 1) % CYD_MAX_MSGS;
   if (_msg_count < CYD_MAX_MSGS) _msg_count++;
@@ -338,6 +356,270 @@ void UITask::dropMsg(int slot) {
   m.conv = 0xFF;
 }
 
+// The ring is full and the next message overwrites the oldest slot (_msg_head). Rather than always moving out the
+// oldest message (with the MQTT feed a busy channel would push every quiet chat out of RAM), free a deleted slot
+// if there is one, else archive the oldest message of the chat holding the most. The messages older than it move
+// one slot newer, so the oldest slot is free and ring order stays chronological. Quiet chats keep their newest
+// messages in RAM (Details, ACKs); within each chat the archive stays older than the ring.
+void UITask::makeRoom() {
+  const int N = CYD_MAX_MSGS, start = _msg_head;
+  uint16_t cnt[CYD_MAX_CONVS] = {};
+  int victim = -1;
+  for (int i = 0; i < N; i++) {
+    uint8_t c = _msgs[(start + i) % N].conv;
+    if (c >= CYD_MAX_CONVS) { victim = i; break; }
+    cnt[c]++;
+  }
+  if (victim < 0) {
+    int hog = 0;
+    for (int c = 1; c < CYD_MAX_CONVS; c++) if (cnt[c] > cnt[hog]) hog = c;
+    for (int i = 0; i < N; i++) if (_msgs[(start + i) % N].conv == hog) { victim = i; break; }
+  }
+  if (victim <= 0) return;   // the oldest slot goes anyway (addMsg archives it)
+  CydMsg& v = _msgs[(start + victim) % N];
+  if (v.conv < CYD_MAX_CONVS) archAppend(v);
+  if (v.out && v.tag)        // stop a DM still being retried
+    for (auto& r : _retry) if (r.tag == v.tag) r.tag = 0;
+  for (int i = victim; i > 0; i--) _msgs[(start + i) % N] = _msgs[(start + i - 1) % N];
+  _msgs[start].conv = 0xFF;  // moved one newer: free, not archived again
+  if (_info_slot >= 0) {     // the message Details shows may have moved
+    int p = (_info_slot - start + N) % N;
+    if (p < victim) _info_slot = (_info_slot + 1) % N;
+  }
+}
+
+int UITask::findMsg(int slot, uint32_t ts) const {
+  if (slot >= CYD_MAX_MSGS) { const CydMsg* m = msgAt(slot); return m && m->ts == ts ? slot : -1; }
+  if (slot < 0) return -1;
+  if (_msgs[slot].conv < CYD_MAX_CONVS && _msgs[slot].ts == ts) return slot;
+  int next = (slot + 1) % CYD_MAX_MSGS;
+  if (_msgs[next].conv < CYD_MAX_CONVS && _msgs[next].ts == ts) return next;
+  return -1;
+}
+
+// ---- message archive (flash) ----
+// The RAM ring keeps the newest messages (live state: ACKs, echoes, MQTT matching). A message pushed out of it is
+// appended to its conversation's archive: chunk files of ARCH_CHUNK records, "/msaCC_SSSSS" (conversation slot,
+// chunk sequence). Whole chunks are dropped: when every message in one is over ARCH_DAYS old, or when the
+// flash runs low (oldest chunk of all first). Deleting one message marks its record (conv = 0xFF) in place.
+// Archived messages are addressed by handles >= CYD_MAX_MSGS (conversation, chunk, record), see msgAt().
+#define ARCH_CHUNK 64
+#define ARCH_DAYS 30
+#define ARCH_MAGIC 0x4D534131   // "MSA1"
+struct ArchHdr { uint32_t magic; uint16_t rec_size, conv; };
+
+static File s_arch_f;           // the chunk last read (kept open)
+static int s_arch_f_key = -1;   // conv * 65536 + seq
+static CydMsg s_arch_tmp;       // msgAt() of an archived message
+
+static void arch_path(int conv, int seq, char* p, size_t n) { snprintf(p, n, "/msa%02d_%05d", conv, seq); }
+static void arch_close() { if (s_arch_f_key >= 0) { s_arch_f.close(); s_arch_f_key = -1; } }
+static int arch_handle(int conv, int seq, int idx) { return CYD_MAX_MSGS + ((conv * 65536 + seq) * ARCH_CHUNK + idx); }
+static void arch_split(int h, int& conv, int& seq, int& idx) {
+  h -= CYD_MAX_MSGS; idx = h % ARCH_CHUNK; h /= ARCH_CHUNK; seq = h % 65536; conv = h / 65536;
+}
+static size_t fs_low() {   // free flash to keep (contacts and the ring file are rewritten whole)
+#ifdef MESHSYD_HOST
+  return 0;
+#else
+  size_t t = SPIFFS.totalBytes(), r = t / 4;
+  return r < 128 * 1024 ? 128 * 1024 : r;
+#endif
+}
+static size_t fs_free() {
+#ifdef MESHSYD_HOST
+  return SIZE_MAX;
+#else
+  size_t t = SPIFFS.totalBytes(), u = SPIFFS.usedBytes();
+  return u < t ? t - u : 0;
+#endif
+}
+
+// Open chunk (cached for reads); false if missing or written by another build (record size differs).
+static bool arch_open(int conv, int seq) {
+  int key = conv * 65536 + seq;
+  if (s_arch_f_key == key) return true;
+  arch_close();
+  char p[24]; arch_path(conv, seq, p, sizeof(p));
+  s_arch_f = SPIFFS.open(p, "r");
+  if (!s_arch_f) return false;
+  ArchHdr h;
+  if (s_arch_f.read((uint8_t*)&h, sizeof(h)) != sizeof(h) || h.magic != ARCH_MAGIC || h.rec_size != sizeof(CydMsg)) {
+    s_arch_f.close(); return false;
+  }
+  s_arch_f_key = key;
+  return true;
+}
+static int arch_recs() { size_t sz = s_arch_f.size(); return sz > sizeof(ArchHdr) ? (int)((sz - sizeof(ArchHdr)) / sizeof(CydMsg)) : 0; }
+static bool arch_rec(int idx, CydMsg& m) {
+  return s_arch_f.seek(sizeof(ArchHdr) + (size_t)idx * sizeof(CydMsg)) &&
+         s_arch_f.read((uint8_t*)&m, sizeof(m)) == sizeof(m);
+}
+
+// Which chunks exist: from the file names.
+void UITask::archScan() {
+  memset(_arch_first, 0, sizeof(_arch_first)); memset(_arch_last, 0, sizeof(_arch_last));
+  memset(_arch_any, 0, sizeof(_arch_any));
+  auto note = [this](const char* name) {
+    if (*name == '/') name++;
+    int conv, seq;
+    if (sscanf(name, "msa%2d_%5d", &conv, &seq) != 2 || conv < 0 || conv >= CYD_MAX_CONVS) return;
+    if (!_arch_any[conv]) { _arch_any[conv] = 1; _arch_first[conv] = _arch_last[conv] = seq; return; }
+    if (seq < _arch_first[conv]) _arch_first[conv] = seq;
+    if (seq > _arch_last[conv]) _arch_last[conv] = seq;
+  };
+#ifdef MESHSYD_HOST
+  std::string dir = SPIFFS.full("/");
+  if (DIR* d = opendir(dir.c_str())) {
+    while (struct dirent* e = readdir(d)) note(e->d_name);
+    closedir(d);
+  }
+#else
+  File root = SPIFFS.open("/");
+  for (File f = root.openNextFile(); f; f = root.openNextFile()) { note(f.name()); f.close(); }
+  root.close();
+#endif
+  for (int c = 0; c < CYD_MAX_CONVS; c++) if (_arch_any[c] && !_convs[c].used) archRemoveConv(c);   // stale
+}
+
+void UITask::archRemoveConv(int conv) {
+  if (conv < 0 || conv >= CYD_MAX_CONVS || !_arch_any[conv]) return;
+  arch_close();
+  char p[24];
+  for (int s = _arch_first[conv]; s <= _arch_last[conv]; s++) { arch_path(conv, s, p, sizeof(p)); SPIFFS.remove(p); }
+  _arch_any[conv] = 0;
+}
+
+// Drop the chunk whose first message is the oldest of all. False if there is none.
+bool UITask::archDropOldest() {
+  int best = -1; uint32_t best_ts = 0;
+  CydMsg m;
+  for (int c = 0; c < CYD_MAX_CONVS; c++) {
+    if (!_arch_any[c]) continue;
+    uint32_t ts = 0;   // unreadable chunk: oldest
+    if (arch_open(c, _arch_first[c]) && arch_recs() > 0 && arch_rec(0, m)) ts = m.ts;
+    if (best < 0 || ts < best_ts) { best = c; best_ts = ts; }
+  }
+  if (best < 0) return false;
+  archDropFirst(best);
+  return true;
+}
+
+void UITask::archDropFirst(int conv) {
+  arch_close();
+  char p[24]; arch_path(conv, _arch_first[conv], p, sizeof(p));
+  SPIFFS.remove(p);
+  if (_arch_first[conv] >= _arch_last[conv]) _arch_any[conv] = 0;
+  else _arch_first[conv]++;
+}
+
+void UITask::archAppend(const CydMsg& msg) {
+  int conv = msg.conv;
+  if (conv >= CYD_MAX_CONVS || !_convs[conv].used) return;
+  CydMsg m = msg;
+  if (m.status == 1) m.status = 4;   // still waiting for an ACK: it can't arrive for an archived message
+  int n = ARCH_CHUNK;                // records in the last chunk (unreadable: start a new one)
+  if (_arch_any[conv] && arch_open(conv, _arch_last[conv])) {
+    n = arch_recs();
+    CydMsg prev;   // after a restart the saved ring can still hold the message archived just before
+    if (n > 0 && arch_rec(n - 1, prev) && memcmp(&prev, &m, sizeof(m)) == 0) return;
+  }
+  for (int i = 0; i < 64 && fs_free() < fs_low() + sizeof(CydMsg) + 2048; i++)   // full: oldest chunks go
+    if (!archDropOldest()) break;
+  arch_close();
+  bool have = _arch_any[conv], fresh = !have || n >= ARCH_CHUNK;
+  int seq = have && fresh ? _arch_last[conv] + 1 : _arch_last[conv];   // none left: reuse the number
+  if (seq > 65535) return;
+  char p[24]; arch_path(conv, seq, p, sizeof(p));
+  File f = SPIFFS.open(p, fresh ? "w" : "a");
+  if (!f) return;
+  if (fresh) { ArchHdr h = { ARCH_MAGIC, (uint16_t)sizeof(CydMsg), (uint16_t)conv }; f.write((const uint8_t*)&h, sizeof(h)); }
+  f.write((const uint8_t*)&m, sizeof(m));
+  f.close();
+  if (!have) { _arch_any[conv] = 1; _arch_first[conv] = seq; }
+  _arch_last[conv] = seq;
+}
+
+bool UITask::archRead(int h, CydMsg& m) const {
+  int conv, seq, idx; arch_split(h, conv, seq, idx);
+  if (conv >= CYD_MAX_CONVS || !_arch_any[conv] || seq < _arch_first[conv] || seq > _arch_last[conv]) return false;
+  return arch_open(conv, seq) && idx < arch_recs() && arch_rec(idx, m) && m.conv == conv;
+}
+
+bool UITask::archMark(int h, uint32_t ts) {
+  CydMsg m;
+  if (!archRead(h, m) || m.ts != ts) return false;
+  int conv, seq, idx; arch_split(h, conv, seq, idx);
+  arch_close();
+  char p[24]; arch_path(conv, seq, p, sizeof(p));
+  File f = SPIFFS.open(p, "r+");
+  if (!f) return false;
+  m.conv = 0xFF;
+  bool ok = f.seek(sizeof(ArchHdr) + (size_t)idx * sizeof(CydMsg)) && f.write((const uint8_t*)&m, sizeof(m)) == sizeof(m);
+  f.close();
+  return ok;
+}
+
+// Every ARCH_DAYS: drop chunks (and ring messages) older than that. The cut-off never runs ahead of the newest
+// message, so a clock set wrongly into the future can't wipe the history; an unset clock skips it.
+void UITask::archRecycle() {
+  uint32_t now = rtc_clock.getCurrentTime();
+  if (now < 1772323200UL) return;   // 2026-03-01: clock not set
+  uint32_t newest = 0;
+  for (int i = 0; i < CYD_MAX_MSGS; i++) if (_msgs[i].conv < CYD_MAX_CONVS && _msgs[i].ts > newest) newest = _msgs[i].ts;
+  CydMsg m;
+  for (int c = 0; c < CYD_MAX_CONVS; c++)
+    if (_arch_any[c] && arch_open(c, _arch_last[c]) && arch_recs() > 0 && arch_rec(arch_recs() - 1, m) && m.ts > newest) newest = m.ts;
+  if (!newest) return;
+  uint32_t cut = (newest < now ? newest : now) - ARCH_DAYS * 86400UL;
+  for (int c = 0; c < CYD_MAX_CONVS; c++) {
+    while (_arch_any[c]) {   // a chunk goes when its newest record is past the cut-off
+      if (arch_open(c, _arch_first[c]) && arch_recs() > 0 && arch_rec(arch_recs() - 1, m) && m.ts >= cut) break;
+      archDropFirst(c);
+    }
+  }
+  bool changed = false;
+  for (int i = 0; i < CYD_MAX_MSGS; i++)
+    if (_msgs[i].conv < CYD_MAX_CONVS && _msgs[i].ts < cut && !(_msgs[i].out && _msgs[i].status == 1)) {
+      int c = _msgs[i].conv; dropMsg(i); convRefreshLast(c); changed = true;
+    }
+  if (changed) { _dirty = true; historyChanged(); }
+}
+
+// The newest 'max' messages of a conversation, oldest first: archived ones (handles) then the ring's (slots).
+int UITask::convView(int conv, int max, int* out, bool* more) const {
+  int n = 0;
+  if (more) *more = false;
+  int start = (_msg_head + CYD_MAX_MSGS - _msg_count) % CYD_MAX_MSGS;
+  for (int i = _msg_count - 1; i >= 0; i--) {
+    int slot = (start + i) % CYD_MAX_MSGS;
+    if (_msgs[slot].conv != conv) continue;
+    if (n == max) { if (more) *more = true; goto done; }
+    out[n++] = slot;
+  }
+  if (conv >= 0 && conv < CYD_MAX_CONVS && _arch_any[conv]) {
+    for (int s = _arch_last[conv]; s >= _arch_first[conv]; s--) {
+      if (!arch_open(conv, s)) continue;
+      int recs = arch_recs(), live[ARCH_CHUNK], k = 0;
+      CydMsg m;
+      for (int j = 0; j < recs && j < ARCH_CHUNK; j++) if (arch_rec(j, m) && m.conv == conv) live[k++] = j;
+      while (k > 0) {
+        if (n == max) { if (more) *more = true; goto done; }
+        out[n++] = arch_handle(conv, s, live[--k]);
+      }
+    }
+  }
+done:
+  for (int i = 0, j = n - 1; i < j; i++, j--) { int t = out[i]; out[i] = out[j]; out[j] = t; }
+  return n;
+}
+
+const CydMsg* UITask::msgAt(int h) const {
+  if (h >= 0 && h < CYD_MAX_MSGS) return &_msgs[h];
+  if (h >= CYD_MAX_MSGS && archRead(h, s_arch_tmp)) return &s_arch_tmp;
+  return nullptr;
+}
+
 void UITask::convRefreshLast(int conv) {
   CydConv& c = _convs[conv];
   int start = (_msg_head + CYD_MAX_MSGS - _msg_count) % CYD_MAX_MSGS;
@@ -345,15 +627,24 @@ void UITask::convRefreshLast(int conv) {
     const CydMsg& m = _msgs[(start + i) % CYD_MAX_MSGS];
     if (m.conv == conv) { conv_set_last(c, m); return; }
   }
+  int h;
+  if (convView(conv, 1, &h, nullptr) == 1) { const CydMsg* m = msgAt(h); if (m) { conv_set_last(c, *m); return; } }
   c.last[0] = 0;
   c.last_ts = 0;   // empty chats sort last
   c.unread = 0;
 }
 
 bool UITask::deleteMsg(int slot, uint32_t ts) {
-  if (slot < 0 || slot >= CYD_MAX_MSGS) return false;
+  slot = findMsg(slot, ts);
+  if (slot < 0) return false;
+  if (slot >= CYD_MAX_MSGS) {
+    int conv = msgAt(slot)->conv;
+    if (!archMark(slot, ts)) return false;
+    convRefreshLast(conv);
+    _dirty = true; historyChanged();
+    return true;
+  }
   CydMsg& m = _msgs[slot];
-  if (m.conv >= CYD_MAX_CONVS || m.ts != ts) return false;
   int conv = m.conv;
   dropMsg(slot);
   convRefreshLast(conv);
@@ -364,12 +655,18 @@ bool UITask::deleteMsg(int slot, uint32_t ts) {
 int UITask::convMsgCount(int conv) const {
   int n = 0;
   for (int i = 0; i < _msg_count; i++) if (_msgs[i].conv == conv) n++;
+  if (conv >= 0 && conv < CYD_MAX_CONVS && _arch_any[conv]) {
+    CydMsg m;
+    for (int s = _arch_first[conv]; s <= _arch_last[conv]; s++)
+      if (arch_open(conv, s)) for (int j = 0, r = arch_recs(); j < r; j++) if (arch_rec(j, m) && m.conv == conv) n++;
+  }
   return n;
 }
 
 void UITask::clearConversation(int conv) {
   if (conv < 0 || conv >= CYD_MAX_CONVS) return;
   for (int i = 0; i < CYD_MAX_MSGS; i++) if (_msgs[i].conv == conv) dropMsg(i);
+  archRemoveConv(conv);
   convRefreshLast(conv);
   _dirty = true; historyChanged();
 }
@@ -1385,6 +1682,19 @@ void UITask::toggleMute(int conv) {
   historyChanged();
 }
 
+// Chat list > hold > Delete chat: its messages (RAM and archive) and the entry; the contact stays, and a new
+// message from them starts a fresh chat. Channels keep their entry while we are in them (cleared only).
+void UITask::deleteChat(int conv) {
+  if (conv < 0 || conv >= CYD_MAX_CONVS || !_convs[conv].used) return;
+  clearConversation(conv);
+  if (!_convs[conv].is_channel) {
+    memset(&_convs[conv], 0, sizeof(CydConv));
+    if (_open_conv == conv) _open_conv = -1;
+  }
+  _dirty = true;
+  historyChanged();
+}
+
 void UITask::leaveChannel() {
   if (noLink()) return;
   if (!_leave_armed) { _leave_armed = true; show(CydScreen::ChannelInfo); return; }
@@ -2220,10 +2530,16 @@ void UITask::coreBegin(DisplayDriver* disp, SensorManager* sensors, NodePrefs* n
 
   _msgs = (CydMsg*)calloc(CYD_MAX_MSGS, sizeof(CydMsg));
   if (_msgs) loadHistory();
+  archScan();
+  int h;   // a preview left from messages lost before the archive (48-message ring): drop it
+  for (int c = 0; c < CYD_MAX_CONVS; c++)
+    if (_convs[c].used && _convs[c].last[0] && convView(c, 1, &h, nullptr) == 0) convRefreshLast(c);
 }
 
 void UITask::coreTick(unsigned long now) {
   if (_save_due && now > _save_due) saveHistory();
+  // archive recycling: a minute after start (the clock may be set by then), then every 6 hours
+  if (_arch_recycle_ms ? now - _arch_recycle_ms > 6UL * 3600 * 1000 : now > 60000) { _arch_recycle_ms = now; archRecycle(); }
   retryTick(now);
   if (_login_pending && now > _login_deadline) {
     _login_pending = false;

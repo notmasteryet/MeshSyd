@@ -5,6 +5,7 @@ without hardware (demos, screenshots, UI work). Prints the pty path, then serves
   python3 host/tools/fake_node.py            # prints e.g. /dev/ttys012
   host/build/meshsyd-desktop /dev/ttys012
   python3 host/tools/fake_node.py --tcp 5000 # like a WiFi companion; Android emulator: 10.0.2.2:5000
+  python3 host/tools/fake_node.py --burst 300   # also queue 300 Public messages (history overflow tests)
 
 Serves: device query, app start, contacts, channels, queued messages, time, radio stats, battery,
 DM sends (ACKed after ~1.2 s), channel sends, adverts, reset path. Frame layouts follow
@@ -32,6 +33,10 @@ QUEUE = [  # pending messages for CMD_SYNC_NEXT_MESSAGE
     bytes([17, 20, 0, 0, 1, 2, 0]) + struct.pack("<I", NOW - 240) + b"Erin: net check-in at 8pm",
     bytes([16, 40, 0, 0]) + pub(0x50)[:6] + bytes([0xFF, 0]) + struct.pack("<I", NOW - 30) + b"Lunch at noon?",
 ]
+
+if "--burst" in sys.argv:   # test: N more channel messages on Public (ring overflow / archive)
+    for k in range(int(sys.argv[sys.argv.index("--burst") + 1])):
+        QUEUE.append(bytes([17, 28, 0, 0, 0, 1, 0]) + struct.pack("<I", NOW - 100 + k // 10) + f"Zed: burst {k + 1}".encode())
 
 def overheard():
     """PUSH_LOG_RX_DATA frames: [0x88, snr*4, rssi] + raw packet (header, path_len, path, payload)."""
