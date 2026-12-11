@@ -67,7 +67,8 @@ public class MeshSydActivity extends SDLActivity {
     private Recent.Entry failedEntry;   // the node that just failed to connect (offers "Open offline")
     private boolean autoAfterPermissions;
     private final List<BluetoothDevice> nearby = new ArrayList<>();
-    private BluetoothLeScanner scanner;
+    private Object scanner;    // BluetoothLeScanner (API 21+), or the old LeScanCallback on KitKat
+    private Object scanCb;     // ScanCallback (API 21+), created on first use (the class is missing on KitKat)
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
@@ -156,7 +157,7 @@ public class MeshSydActivity extends SDLActivity {
         for (String p : btPermissions()) if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) return true;
         return false;
     }
-    private void requestBtPermissions() { requestPermissions(btPermissions(), REQ_BT); }
+    private void requestBtPermissions() { if (Build.VERSION.SDK_INT >= 23) requestPermissions(btPermissions(), REQ_BT); }
 
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
@@ -174,7 +175,14 @@ public class MeshSydActivity extends SDLActivity {
         return bm != null ? bm.getAdapter() : null;
     }
 
+    private void hideKeyboard() {   // the address field's keyboard otherwise stays over the node UI (KitKat)
+        View f = getCurrentFocus();
+        if (f != null) ((android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
+                .hideSoftInputFromWindow(f.getWindowToken(), 0);
+    }
+
     private void connect(String target) {
+        hideKeyboard();
         pending = target;
         state = State.CONNECTING;
         stopScan();
@@ -235,6 +243,7 @@ public class MeshSydActivity extends SDLActivity {
         stopScan();
         boolean offline = id != null && id.startsWith("!");
         if (!pending.isEmpty() && !offline) recent.used(pending, nodeName, id);
+        hideKeyboard();
         overlay.setVisibility(View.GONE);
         LinkService.start(this, (offline ? "Offline \u00B7 " : "Connected to ") + nodeName);
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED)
@@ -245,6 +254,7 @@ public class MeshSydActivity extends SDLActivity {
         super.onResume();
         Notifier.foreground = true;
         Notifier.cancelAll(this);
+        if (state == State.LIST) { startScan(); renderNearby(); }   // Bluetooth may have been switched on meanwhile
     }
 
     @Override protected void onPause() {
@@ -282,20 +292,34 @@ public class MeshSydActivity extends SDLActivity {
                 if (d.getType() != BluetoothDevice.DEVICE_TYPE_CLASSIC && isMeshCore(d)) addNearby(d);
         } catch (SecurityException ignored) { }
         if (scanner != null) return;
-        scanner = ba.getBluetoothLeScanner();
-        if (scanner == null) return;
-        ScanFilter f = new ScanFilter.Builder().setServiceUuid(new ParcelUuid(BleLink.NUS)).build();
-        ScanSettings s = new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build();
-        try { scanner.startScan(Collections.singletonList(f), s, scanCb); } catch (Exception e) { scanner = null; }
+        if (Build.VERSION.SDK_INT < 21) {   // KitKat: the old scan API; no UUID filter (unreliable for 128-bit)
+            BluetoothAdapter.LeScanCallback old = (d, rssi, rec) -> runOnUiThread(() -> { if (isMeshCore(d)) addNearby(d); });
+            try { if (ba.startLeScan(old)) scanner = old; } catch (Exception ignored) { }
+        } else startScan21(ba);
         if (Build.VERSION.SDK_INT < 31)
             new Handler().postDelayed(() -> { if (state == State.LIST && nearby.isEmpty()) renderNearby(); }, 6000);
     }
-    private final ScanCallback scanCb = new ScanCallback() {
-        @Override public void onScanResult(int type, ScanResult r) { runOnUiThread(() -> addNearby(r.getDevice())); }
-    };
-    private void stopScan() {
-        if (scanner != null) { try { scanner.stopScan(scanCb); } catch (Exception ignored) { } scanner = null; }
+    @android.annotation.TargetApi(21)
+    private void startScan21(BluetoothAdapter ba) {
+        BluetoothLeScanner sc = ba.getBluetoothLeScanner();
+        if (sc == null) return;
+        if (scanCb == null) scanCb = new ScanCallback() {
+            @Override public void onScanResult(int type, ScanResult r) { runOnUiThread(() -> addNearby(r.getDevice())); }
+        };
+        ScanFilter f = new ScanFilter.Builder().setServiceUuid(new ParcelUuid(BleLink.NUS)).build();
+        ScanSettings s = new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build();
+        try { sc.startScan(Collections.singletonList(f), s, (ScanCallback) scanCb); scanner = sc; } catch (Exception e) { }
     }
+    private void stopScan() {
+        if (scanner == null) return;
+        try {
+            if (Build.VERSION.SDK_INT < 21) adapter().stopLeScan((BluetoothAdapter.LeScanCallback) scanner);
+            else stopScan21();
+        } catch (Exception ignored) { }
+        scanner = null;
+    }
+    @android.annotation.TargetApi(21)
+    private void stopScan21() { ((BluetoothLeScanner) scanner).stopScan((ScanCallback) scanCb); }
     private void addNearby(BluetoothDevice d) {
         for (BluetoothDevice x : nearby) if (x.getAddress().equals(d.getAddress())) return;
         nearby.add(d);
@@ -348,7 +372,7 @@ public class MeshSydActivity extends SDLActivity {
 
     private void section(String title) {
         TextView t = text(column, title.toUpperCase(), 12, C_TXT3, true);
-        t.setLetterSpacing(0.08f);
+        if (Build.VERSION.SDK_INT >= 21) t.setLetterSpacing(0.08f);
         ((LinearLayout.LayoutParams) t.getLayoutParams()).setMargins(dp(4), dp(22), 0, dp(8));
     }
 

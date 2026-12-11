@@ -80,7 +80,8 @@ public final class BleLink {
         @Override public void onConnectionStateChange(BluetoothGatt g, int status, int state) {
             if (state == BluetoothProfile.STATE_CONNECTED) {
                 Log.i(TAG, "BLE connected, requesting MTU");
-                if (!g.requestMtu(185)) g.discoverServices();   // node allows ~176 (MAX_FRAME_SIZE)
+                // node allows ~176 (MAX_FRAME_SIZE); KitKat can't ask (stays at 23: long frames won't fit)
+                if (Build.VERSION.SDK_INT < 21 || !g.requestMtu(185)) g.discoverServices();
             } else if (state == BluetoothProfile.STATE_DISCONNECTED) {
                 fail("disconnected (status " + status + ")");
             }

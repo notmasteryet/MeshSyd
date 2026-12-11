@@ -22,7 +22,7 @@ public final class Notifier {
     private static void channel(Context c) {
         if (Build.VERSION.SDK_INT < 26) return;
         NotificationChannel ch = new NotificationChannel(CH_MSG, "Messages", NotificationManager.IMPORTANCE_HIGH);
-        c.getSystemService(NotificationManager.class).createNotificationChannel(ch);
+        ((NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE)).createNotificationChannel(ch);
     }
 
     private static int flags() {
@@ -46,16 +46,17 @@ public final class Notifier {
                 .setStyle(new Notification.BigTextStyle().bigText(text))
                 .setContentIntent(open)
                 .setAutoCancel(true)
-                .setCategory(Notification.CATEGORY_MESSAGE)
-                .setDefaults(Notification.DEFAULT_ALL)
-                .addAction(new Notification.Action.Builder(null, "Dismiss", dismiss).build());
+                .setDefaults(Notification.DEFAULT_ALL);
+        if (Build.VERSION.SDK_INT >= 21) b.setCategory(Notification.CATEGORY_MESSAGE);
+        if (Build.VERSION.SDK_INT >= 23) b.addAction(new Notification.Action.Builder(null, "Dismiss", dismiss).build());
+        else b.addAction(0, "Dismiss", dismiss);   // KitKat
         try {
-            c.getSystemService(NotificationManager.class).notify(TAG, id, b.build());
+            ((NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE)).notify(TAG, id, b.build());
         } catch (RuntimeException e) { Log.w("MeshSyd", "notify failed: " + e); }
     }
 
     static void cancelAll(Context c) {
-        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        NotificationManager nm = ((NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE));
         if (Build.VERSION.SDK_INT >= 23) {
             for (android.service.notification.StatusBarNotification s : nm.getActiveNotifications())
                 if (TAG.equals(s.getTag())) nm.cancel(TAG, s.getId());
@@ -65,7 +66,7 @@ public final class Notifier {
     /** The Dismiss button. */
     public static class Dismiss extends BroadcastReceiver {
         @Override public void onReceive(Context c, Intent i) {
-            c.getSystemService(NotificationManager.class).cancel(TAG, i.getIntExtra("id", 0));
+            ((NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE)).cancel(TAG, i.getIntExtra("id", 0));
         }
     }
 

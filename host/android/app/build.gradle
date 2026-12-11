@@ -3,19 +3,24 @@
 plugins { id 'com.android.application' }
 
 def SDL = "${rootDir}/../third_party/SDL"
+// One-off KitKat build (Galaxy Tab 4 7.0, API 19, 32-bit ARM): ./gradlew assembleDebug -PmeshsydKitKat
+// NDK r26 starts at API 21, so this needs NDK r25c; the QR scanner falls back to zxing core 3.3.0 + multidex.
+def KITKAT = project.hasProperty('meshsydKitKat')
 
 android {
     namespace 'com.meshsyd.app'
     compileSdk 34
-    ndkVersion '26.3.11579264'
+    ndkVersion KITKAT ? '25.2.9519653' : '26.3.11579264'
     defaultConfig {
         applicationId 'com.meshsyd.app'
-        minSdk 24          // Fire OS 7 (API 28) / 8 (API 30) and up
+        minSdk KITKAT ? 19 : 24   // Fire OS 7 (API 28) / 8 (API 30) and up; KitKat: the one-off build
+        if (KITKAT) { multiDexEnabled true; versionNameSuffix '-kitkat' }
+        manifestPlaceholders = [appClass: KITKAT ? 'androidx.multidex.MultiDexApplication' : 'android.app.Application']
         targetSdk 34
         versionCode 8
         versionName '0.6'
         // Fire HD 8 (12th gen) is arm64. Release builds can add 'armeabi-v7a' (older Fires) and 'x86_64' (emulator).
-        ndk { abiFilters(*(project.findProperty('meshsydAbis') ?: 'arm64-v8a').split(',')) }
+        ndk { abiFilters(*(project.findProperty('meshsydAbis') ?: (KITKAT ? 'armeabi-v7a' : 'arm64-v8a')).split(',')) }
         externalNativeBuild { cmake { arguments '-DANDROID_STL=c++_shared' } }
     }
     externalNativeBuild { cmake { path 'CMakeLists.txt'; version '3.22.1' } }
@@ -29,6 +34,12 @@ android {
 
 dependencies {
     implementation 'com.github.mik3y:usb-serial-for-android:3.8.1'
-    implementation 'com.journeyapps:zxing-android-embedded:4.3.0'   // QR scanner without Play services (Fire)
+    if (KITKAT) {   // the library's documented setup below API 24
+        implementation('com.journeyapps:zxing-android-embedded:4.3.0') { transitive = false }
+        implementation 'com.google.zxing:core:3.3.0'
+        implementation 'androidx.multidex:multidex:2.0.1'
+    } else {
+        implementation 'com.journeyapps:zxing-android-embedded:4.3.0'   // QR scanner without Play services (Fire)
+    }
     implementation 'androidx.core:core:1.12.0'   // the scanner calls ContextCompat (not in its POM)
 }

@@ -1,5 +1,6 @@
 package com.meshsyd.app;
 
+import android.os.Build;
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -90,7 +91,7 @@ final class Pictures {
             try (InputStream in = a.getContentResolver().openInputStream(uri)) { b = BitmapFactory.decodeStream(in, null, d); }
             if (b == null) return false;
             int rot = 0;
-            try (InputStream in = a.getContentResolver().openInputStream(uri)) {
+            if (Build.VERSION.SDK_INT >= 24) try (InputStream in = a.getContentResolver().openInputStream(uri)) {   // KitKat: no rotation
                 switch (new ExifInterface(in).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
                     case ExifInterface.ORIENTATION_ROTATE_90: rot = 90; break;
                     case ExifInterface.ORIENTATION_ROTATE_180: rot = 180; break;
