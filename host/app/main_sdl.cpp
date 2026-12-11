@@ -488,6 +488,7 @@ static int run(int argc, char** argv) {
     mkdir((base + "/pics").c_str(), 0700);
     setenv("MESHSYD_HOME", (base + "/" + id).c_str(), 1);
     setenv("MESHSYD_FEED_CONF", (base + "/mqtt.conf").c_str(), 1);   // the MQTT feed: one for the app
+    setenv("MESHSYD_PW", (base + "/meshsyd_pw").c_str(), 1);         // repeater/room passwords: app wide
     if (!the_mesh.uiOffline()) { FILE* f = fopen((base + "/last").c_str(), "w"); if (f) { fprintf(f, "%s\n", id); fclose(f); } }
 #ifdef __ANDROID__
     if (!strcmp(argv[1], "link")) androidConnected(g_prefs.node_name, id, the_mesh.uiOffline());

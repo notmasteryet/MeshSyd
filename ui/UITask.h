@@ -326,7 +326,12 @@ private:
   void      consoleAppend(const char* prefix, const char* text);
   // saved admin passwords (flash, /meshsyd_pw), one per node
   struct SavedPw { uint8_t pub[6]; char pw[24]; };
-  SavedPw   _pws[8];
+#ifdef MESHSYD_HOST
+  #define CYD_MAX_PWS 64   // app wide (all nodes share them), $MESHSYD_PW
+#else
+  #define CYD_MAX_PWS 8
+#endif
+  SavedPw   _pws[CYD_MAX_PWS];
   // ignored contacts (flash, /meshsyd_ign): their DMs and their-name channel messages aren't shown.
   // The radio still ACKs their DMs, so they don't keep retrying.
   struct Ignored { uint8_t pub[6]; char name[32]; };

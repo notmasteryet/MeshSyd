@@ -1770,13 +1770,43 @@ void UITask::toggleIgnore() {
   show(CydScreen::ContactDetail);
 }
 
+// Saved repeater / room server passwords. Device: /meshsyd_pw. Host: one file for the whole app ($MESHSYD_PW, set
+// in main_sdl.cpp) so a repeater's password works from every node; a node's older own /meshsyd_pw is merged in
+// once and removed.
 void UITask::loadPasswords() {
   memset(_pws, 0, sizeof(_pws));
+#ifdef MESHSYD_HOST
+  const char* gp = getenv("MESHSYD_PW");
+  if (gp) {
+    if (FILE* g = fopen(gp, "rb")) { fread(_pws, 1, sizeof(_pws), g); fclose(g); }
+    SavedPw old[8] = {};
+    File f = SPIFFS.open("/meshsyd_pw", "r");
+    if (!f) return;
+    size_t n = f.read((uint8_t*)old, sizeof(old)) / sizeof(SavedPw);
+    f.close();
+    for (size_t i = 0; i < n; i++) {
+      if (!old[i].pw[0] && !old[i].pw[1]) continue;
+      if (savedPassword(old[i].pub)) continue;   // the app-wide one wins
+      char pw[sizeof(old[i].pw)] = {};
+      memcpy(pw, old[i].pw, sizeof(pw) - 1);
+      rememberPassword(old[i].pub, pw);          // saves the app-wide file
+    }
+    savePasswords();
+    SPIFFS.remove("/meshsyd_pw");
+    return;
+  }
+#endif
   File f = SPIFFS.open("/meshsyd_pw", "r");
   if (f) { f.read((uint8_t*)_pws, sizeof(_pws)); f.close(); }
 }
 
 void UITask::savePasswords() {
+#ifdef MESHSYD_HOST
+  if (const char* gp = getenv("MESHSYD_PW")) {
+    if (FILE* g = fopen(gp, "wb")) { fwrite(_pws, 1, sizeof(_pws), g); fclose(g); }
+    return;
+  }
+#endif
   File f = SPIFFS.open("/meshsyd_pw", "w");
   if (f) { f.write((const uint8_t*)_pws, sizeof(_pws)); f.close(); }
 }
@@ -1792,7 +1822,7 @@ void UITask::rememberPassword(const uint8_t* pub, const char* pw) {
   SavedPw* slot = nullptr;
   for (auto& e : _pws) if ((e.pw[0] || e.pw[1]) && memcmp(e.pub, pub, 6) == 0) slot = &e;
   if (!slot) for (auto& e : _pws) if (!e.pw[0] && !e.pw[1]) { slot = &e; break; }
-  if (!slot) { memmove(&_pws[0], &_pws[1], sizeof(SavedPw) * 7); slot = &_pws[7]; }   // drop the oldest
+  if (!slot) { memmove(&_pws[0], &_pws[1], sizeof(SavedPw) * (CYD_MAX_PWS - 1)); slot = &_pws[CYD_MAX_PWS - 1]; }   // drop the oldest
   memset(slot, 0, sizeof(*slot));
   memcpy(slot->pub, pub, 6);
   if (pw[0]) strncpy(slot->pw, pw, sizeof(slot->pw) - 1); else slot->pw[1] = 1;
