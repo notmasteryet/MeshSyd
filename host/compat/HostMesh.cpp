@@ -397,6 +397,7 @@ bool MyMesh::start(const char* app_name, NodePrefs* prefs, std::string* err) {
   _max_tx = int8_t(self.max_tx_power ? self.max_tx_power : 22);
   _app_name = app_name;
   _repeat = _c.device().repeat;
+  _self_other[0] = self.multi_acks; _self_other[1] = self.loc_policy; _self_other[2] = self.telem_modes; _self_other[3] = self.manual_add;
   {
     auto w = std::make_shared<Wait<int>>();
     _c.getDefaultScope([this, w](const std::string* s, int e) {   // this: lives as long as the Client
@@ -887,13 +888,31 @@ bool MyMesh::uiSetPath(const uint8_t* pub_key, const uint8_t* path, uint8_t hops
   return true;
 }
 
+bool MyMesh::uiSetTelemetryModes(uint8_t modes) {
+  if (!_connected) return false;
+  if (!waitOk([&](Client::DoneCb cb) { _c.setOtherParams(_self_other[3], modes, _self_other[1], _self_other[0], cb); })) return false;
+  _self_other[2] = modes;
+  return true;
+}
+
+// A contact's flags via CMD_ADD_UPDATE_CONTACT: bit 0 favourite, bits 1..3 telemetry permissions.
 bool MyMesh::uiSetFavourite(const uint8_t* pub_key, bool fav) {
   ContactInfo* ci = lookupContactByPubKey(pub_key, PUB_KEY_SIZE);
   if (!ci) return false;
+  return setContactFlags(ci, fav ? (ci->flags | 0x01) : (ci->flags & ~0x01));
+}
+
+bool MyMesh::uiSetContactPerms(const uint8_t* pub_key, uint8_t perms) {
+  ContactInfo* ci = lookupContactByPubKey(pub_key, PUB_KEY_SIZE);
+  if (!ci) return false;
+  return setContactFlags(ci, (ci->flags & ~0x0E) | ((perms & 7) << 1));
+}
+
+bool MyMesh::setContactFlags(ContactInfo* ci, uint8_t flags) {
   Contact c;
   memcpy(c.pub.data(), ci->id.pub_key, PUB_KEY_SIZE);
   c.name = ci->name; c.type = ci->type;
-  c.flags = fav ? (ci->flags | 0x01) : (ci->flags & ~0x01);
+  c.flags = flags;
   c.out_path_len = ci->out_path_len;
   memcpy(c.out_path.data(), ci->out_path, sizeof(ci->out_path) < c.out_path.size() ? sizeof(ci->out_path) : c.out_path.size());
   c.last_advert = ci->last_advert_timestamp; c.lastmod = ci->lastmod;

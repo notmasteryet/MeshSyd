@@ -148,7 +148,7 @@ def handle(cmd, out, later):
         later(1.2, bytes([0x82]) + struct.pack("<II", ack, 1180))
     elif c == 13:  # RESET_PATH
         set_path(bytes(cmd[1:33]), 0xFF); out(bytes([0]))
-    elif c in (3, 7, 8, 9, 15): out(bytes([0]))
+    elif c in (3, 7, 8, 9, 15, 38): out(bytes([0]))   # 38: SET_OTHER_PARAMS (telemetry sharing)
     elif c == 26:  # SEND_LOGIN -> RESP_SENT, then PUSH_LOGIN_SUCCESS (admin)
         out(bytes([6, 1]) + struct.pack("<II", random.getrandbits(32), 4000))
         later(1.0, bytes([0x85, 1]) + bytes(cmd[1:7]) + struct.pack("<I", NOW) + bytes([3, 1]))
@@ -167,6 +167,11 @@ def handle(cmd, out, later):
                 sel.append((k, a, sn))
             body = struct.pack("<HH", len(nb), len(sel)) + b"".join(k[:plen] + struct.pack("<Ib", a, sn) for k, a, sn in sel)
             later(1.0, bytes([0x8C, 0]) + struct.pack("<I", tag) + body)
+        elif len(cmd) > 33 and cmd[33] == 0x03 and not os.environ.get('FAKE_TELEM_DENY'):   # telemetry (a person's ping)
+            lpp = bytes([1, 116]) + struct.pack(">H", 392) + bytes([1, 103]) + struct.pack(">h", 215)   # 3.92 V, 21.5 C
+            lpp += bytes([1, 136]) + (354930).to_bytes(3, 'big', signed=True) + (-974650).to_bytes(3, 'big', signed=True) + (36500).to_bytes(3, 'big', signed=True)
+            lpp += bytes([2, 104, 87])   # humidity 43.5 %, channel 2
+            later(1.4, bytes([0x8C, 0]) + struct.pack("<I", tag) + lpp)
     elif c == 11:  # SET_RADIO_PARAMS [freq, bw, sf, cr, repeat]: repeat only on the allowed frequencies
         f = struct.unpack("<I", cmd[1:5])[0]
         if len(cmd) > 11 and cmd[11] and f not in (433000, 869495, 918000) and not os.environ.get('FAKE_REPEAT_OK'):

@@ -193,6 +193,9 @@ public:
   int  getRecentlyHeard(AdvertPath dest[], int max_num);   // removed upstream in 1.19 (old UI); MeshSyd Home uses it
   bool uiSetPath(const uint8_t* pub_key, const uint8_t* path, uint8_t hops, uint8_t hash_size);
   bool uiSetFavourite(const uint8_t* pub_key, bool fav);   // ContactInfo.flags bit 0, as the app sets it
+  uint8_t uiTelemetryModes() const { return (_prefs.telemetry_mode_env << 4) | (_prefs.telemetry_mode_loc << 2) | _prefs.telemetry_mode_base; }
+  bool uiSetTelemetryModes(uint8_t modes);
+  bool uiSetContactPerms(const uint8_t* pub_key, uint8_t perms);   // flags bits 1..3: telemetry base / location / sensors
   bool uiRemoveContact(const uint8_t* pub_key);
   bool uiSendTrace(const uint8_t* path, uint8_t path_len, uint8_t flags, uint32_t tag, uint32_t& est_timeout);
   int  uiSendLogin(const uint8_t* pub_key, const char* password, uint32_t& est_timeout);

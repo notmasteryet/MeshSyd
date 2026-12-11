@@ -187,7 +187,7 @@ void Client::appStart(const std::string& app_name, Cb<SelfInfo> cb) {
     memcpy(s.pub.data(), f + i, 32); i += 32;
     s.lat = int32_t(u32(f + i)) / 1e6; i += 4;
     s.lon = int32_t(u32(f + i)) / 1e6; i += 4;
-    i += 4;   // multi_acks, advert_loc_policy, telemetry modes, manual_add_contacts
+    s.multi_acks = f[i++]; s.loc_policy = f[i++]; s.telem_modes = f[i++]; s.manual_add = f[i++];
     s.freq_mhz = u32(f + i) / 1000.0; i += 4;
     s.bw_khz = u32(f + i) / 1000.0; i += 4;
     s.sf = f[i++]; s.cr = f[i++];
@@ -419,6 +419,13 @@ void Client::setChannel(uint8_t idx, const std::string& name, const uint8_t secr
   p.payload = { CMD_SET_CHANNEL, idx };
   for (size_t i = 0; i < 32; i++) p.payload.push_back(i < name.size() ? uint8_t(name[i]) : 0);
   p.payload.insert(p.payload.end(), secret16, secret16 + 16);
+  expectOk(p, cb);
+  enqueue(std::move(p));
+}
+
+void Client::setOtherParams(uint8_t manual_add, uint8_t telem_modes, uint8_t loc_policy, uint8_t multi_acks, DoneCb cb) {
+  Pending p;
+  p.payload = { CMD_SET_OTHER_PARAMS, manual_add, telem_modes, loc_policy, multi_acks };
   expectOk(p, cb);
   enqueue(std::move(p));
 }

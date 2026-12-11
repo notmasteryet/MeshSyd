@@ -2710,6 +2710,22 @@ bool MyMesh::uiSetFavourite(const uint8_t* pub_key, bool fav) {
   return true;
 }
 
+bool MyMesh::uiSetTelemetryModes(uint8_t modes) {
+  _prefs.telemetry_mode_base = modes & 0x03;
+  _prefs.telemetry_mode_loc = (modes >> 2) & 0x03;
+  _prefs.telemetry_mode_env = (modes >> 4) & 0x03;
+  savePrefs();
+  return true;
+}
+
+bool MyMesh::uiSetContactPerms(const uint8_t* pub_key, uint8_t perms) {
+  ContactInfo* c = lookupContactByPubKey(pub_key, PUB_KEY_SIZE);
+  if (!c) return false;
+  c->flags = (c->flags & ~0x0E) | ((perms & 7) << 1);   // as the app's per-contact permissions (contact flags mode)
+  dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY);
+  return true;
+}
+
 bool MyMesh::uiSetPath(const uint8_t* pub_key, const uint8_t* path, uint8_t hops, uint8_t hash_size) {
   ContactInfo* c = lookupContactByPubKey(pub_key, PUB_KEY_SIZE);
   if (!c || hash_size < 1 || hash_size > 4 || hops > 63 || hops * hash_size > MAX_PATH_SIZE) return false;

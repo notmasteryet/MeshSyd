@@ -1980,6 +1980,17 @@ void UITask::neighborAdd(int i, bool route) {
 }
 
 bool UITask::onUnhandledResponse(const ContactInfo& from, uint32_t tag, const uint8_t* data, uint8_t len) {
+  if (_tm_state == 1 && tag == _tm_tag && memcmp(from.id.pub_key, _tm_pub, 6) == 0) {   // telemetry: Cayenne LPP
+    _tm_state = 2;
+    _tm_rtt = millis() - _tm_sent;
+#ifndef MESHSYD_HOST
+    _tm_snr = (int8_t)radio_driver.getLastSNR(); _tm_has_snr = true;   // the reply's last leg
+#endif
+    _tm_len = len > sizeof(_tm_data) ? sizeof(_tm_data) : len;
+    memcpy(_tm_data, data, _tm_len);
+    if (_screen == CydScreen::Telemetry) _dirty = true;
+    return true;
+  }
   if (_nbk_pending && tag == _nbk_tag && memcmp(from.id.pub_key, _detail_pub, 6) == 0 && len >= 4) {
     _nbk_pending = false;
     uint16_t count; memcpy(&count, data + 2, 2);
@@ -2171,8 +2182,113 @@ void UITask::sendCli(const char* cmd) {
   show(CydScreen::Console);
 }
 
-// Ping = trace round trip along the contact's stored route. Only repeaters (and room servers)
-// forward traces, so for a person the trace turns around at the last repeater before them.
+// Ping = trace round trip along a repeater's / room server's stored route (SNR at every hop). People have
+// Telemetry instead: companions don't forward traces.
+// Cayenne LPP value -> "Battery" "3.92 V" etc.; returns the value's size (0: unknown type, stop).
+int meshsyd_lpp_item(uint8_t type, const uint8_t* v, char* k, size_t kn, char* out, size_t on) {
+  auto be = [&](int n, bool sgn) { int32_t x = 0; for (int i = 0; i < n; i++) x = (x << 8) | v[i];
+                                   if (sgn && (v[0] & 0x80)) x -= (int32_t)1 << (8 * n); return x; };
+  switch (type) {
+    case 0: case 1:  snprintf(k, kn, type ? "Output" : "Input"); snprintf(out, on, "%s", v[0] ? "On" : "Off"); return 1;
+    case 142:        snprintf(k, kn, "Switch"); snprintf(out, on, "%s", v[0] ? "On" : "Off"); return 1;
+    case 102:        snprintf(k, kn, "Presence"); snprintf(out, on, "%s", v[0] ? "Yes" : "No"); return 1;
+    case 104:        snprintf(k, kn, "Humidity"); snprintf(out, on, "%d.%d %%", v[0] / 2, v[0] % 2 * 5); return 1;
+    case 120:        snprintf(k, kn, "Percent"); snprintf(out, on, "%d %%", v[0]); return 1;
+    case 2: case 3:  { int32_t x = be(2, true); snprintf(k, kn, type == 2 ? "Analog in" : "Analog out");
+                       snprintf(out, on, "%s%ld.%02ld", x < 0 ? "-" : "", labs(x) / 100, labs(x) % 100); return 2; }
+    case 101:        snprintf(k, kn, "Light"); snprintf(out, on, "%ld lux", (long)be(2, false)); return 2;
+    case 103:        { int32_t x = be(2, true); snprintf(k, kn, "Temperature");
+                       snprintf(out, on, "%s%ld.%ld \xC2\xB0" "C", x < 0 ? "-" : "", labs(x) / 10, labs(x) % 10); return 2; }
+    case 115:        { int32_t x = be(2, false); snprintf(k, kn, "Pressure"); snprintf(out, on, "%ld.%ld hPa", x / 10, x % 10); return 2; }
+    case 116:        { int32_t x = be(2, false); snprintf(k, kn, "Voltage"); snprintf(out, on, "%ld.%02ld V", x / 100, x % 100); return 2; }
+    case 117:        { int32_t x = be(2, true); snprintf(k, kn, "Current"); snprintf(out, on, "%ld mA", (long)x); return 2; }
+    case 121:        snprintf(k, kn, "Altitude"); snprintf(out, on, "%ld m", (long)be(2, true)); return 2;
+    case 125:        snprintf(k, kn, "Concentration"); snprintf(out, on, "%ld ppm", (long)be(2, false)); return 2;
+    case 128:        snprintf(k, kn, "Power"); snprintf(out, on, "%ld W", (long)be(2, false)); return 2;
+    case 132:        snprintf(k, kn, "Direction"); snprintf(out, on, "%ld\xC2\xB0", (long)be(2, false)); return 2;
+    case 135:        snprintf(k, kn, "Colour"); snprintf(out, on, "#%02X%02X%02X", v[0], v[1], v[2]); return 3;
+    case 100:        snprintf(k, kn, "Value"); snprintf(out, on, "%lu", (unsigned long)be(4, false)); return 4;
+    case 118:        snprintf(k, kn, "Frequency"); snprintf(out, on, "%lu Hz", (unsigned long)be(4, false)); return 4;
+    case 130:        { int32_t x = be(4, false); snprintf(k, kn, "Distance"); snprintf(out, on, "%ld.%03ld m", x / 1000, x % 1000); return 4; }
+    case 131:        { int32_t x = be(4, false); snprintf(k, kn, "Energy"); snprintf(out, on, "%ld.%03ld kWh", x / 1000, x % 1000); return 4; }
+    case 133:        { snprintf(k, kn, "Time"); uint32_t t = (uint32_t)be(4, false); fmt_hm(t, out, on); return 4; }
+    case 113: case 134: snprintf(k, kn, type == 113 ? "Acceleration" : "Gyro");
+                     snprintf(out, on, "%ld, %ld, %ld", (long)be(2, true), (long)((int16_t)((v[2] << 8) | v[3])), (long)((int16_t)((v[4] << 8) | v[5]))); return 6;
+    case 136: {      // GPS: lat, lon 0.0001 deg, alt 0.01 m (3 bytes each, signed)
+      auto s3 = [&](const uint8_t* p) { int32_t x = (p[0] << 16) | (p[1] << 8) | p[2]; if (x & 0x800000) x -= 0x1000000; return x; };
+      int32_t la = s3(v), lo = s3(v + 3);
+      snprintf(k, kn, "Location");
+      snprintf(out, on, "%s%ld.%04ld, %s%ld.%04ld", la < 0 ? "-" : "", labs(la) / 10000, labs(la) % 10000,
+               lo < 0 ? "-" : "", labs(lo) / 10000, labs(lo) % 10000);
+      return 9;
+    }
+  }
+  return 0;
+}
+
+// ---- telemetry: a contact's battery, location, sensors (if they share them with us) ----
+void UITask::telemetryOpen() {
+  if (memcmp(_tm_pub, _detail_pub, 6) != 0) { memcpy(_tm_pub, _detail_pub, 6); _tm_state = 0; _tm_len = 0; }
+  if (_tm_state != 1) requestTelemetry();
+  show(CydScreen::Telemetry);
+}
+
+void UITask::requestTelemetry() {
+  if (noLink()) return;
+  // [type][inverse permission mask: 0 = everything they allow][3 reserved][4 random: packet uniqueness]
+  uint8_t req[9] = { 0x03 /* REQ_TYPE_GET_TELEMETRY_DATA */, 0 };
+  uint32_t r = (uint32_t)millis() * 2654435761u ^ ++_tag_ctr;
+  memcpy(&req[5], &r, 4);
+  uint32_t tag = 0, timeout = 0;
+  memcpy(_tm_pub, _detail_pub, 6);
+  _tm_has_snr = false;
+  if (the_mesh.uiSendRequest(_detail_pub, req, sizeof(req), tag, timeout) == MSG_SEND_FAILED) { _tm_state = 4; _dirty = true; return; }
+  _tm_tag = tag;
+  _tm_state = 1;
+  _tm_sent = millis();
+  _tm_deadline = _tm_sent + (timeout ? timeout : 10000) + 3000;
+  _dirty = true;
+}
+
+// Telemetry permissions are per contact only (MeshCore "contact flags" mode, as other apps' per-contact
+// options): what a contact gets when it asks: nothing, battery, battery + location. Battery comes first: a node
+// doesn't answer at all without it. Sensors (environment) are left as another app set them.
+static const char* const PERM_TXT[] = { "Nothing", "Battery", "Battery, location" };
+int UITask::contactPermsIdx() const {
+  if ((the_mesh.uiTelemetryModes() & 3) == 2) return -1;   // "allow all" from another app
+  ContactInfo* c = the_mesh.lookupContactByPubKey(_detail_pub, 32);
+  uint8_t p = c ? (c->flags >> 1) & 3 : 0;
+  return p == 3 ? 2 : p == 1 ? 1 : 0;   // location alone: nothing (no answer without battery)
+}
+const char* UITask::contactPermsText(char* buf, size_t n) const {
+  (void)buf; (void)n;
+  int i = contactPermsIdx();
+  return i < 0 ? "Everyone (set in another app)" : PERM_TXT[i];
+}
+void UITask::setContactPerms(int idx) {
+  if (noLink() || idx < 0 || idx > 2) return;
+  ContactInfo* c = the_mesh.lookupContactByPubKey(_detail_pub, 32);
+  if (!c) return;
+  uint8_t perms = (uint8_t)(((c->flags >> 1) & 4) | (idx == 2 ? 3 : idx));   // sensors bit kept
+  uint8_t m = the_mesh.uiTelemetryModes(), want = (m & 0x30) | 0x05;          // battery, location: contact flags
+  if (m != want && !the_mesh.uiSetTelemetryModes(want)) { toast("Couldn't change it"); return; }
+  if (!the_mesh.uiSetContactPerms(_detail_pub, perms)) { toast("Couldn't change it"); return; }
+  _dirty = true;
+}
+// Once per node connected: a node that denies battery / location ignores per-contact permissions, so it is moved
+// to "contact flags" for them (contacts without permissions still get nothing). "Allow all" is left alone.
+void UITask::telemetryModeCheck() {
+  if (offline()) return;
+  const uint8_t* me = the_mesh.selfPubKey();
+  static const uint8_t zero[6] = {};
+  if (memcmp(me, zero, 6) == 0 || memcmp(me, _tm_mode_node, 6) == 0) return;   // not started yet / done
+  memcpy(_tm_mode_node, me, 6);
+  uint8_t m = the_mesh.uiTelemetryModes(), want = m;
+  if ((m & 3) == 0) want |= 0x01;
+  if (((m >> 2) & 3) == 0) want |= 0x04;
+  if (want != m) the_mesh.uiSetTelemetryModes(want);
+}
+
 void UITask::contactPing() {
   if (noLink()) return;
   ContactInfo* ci = the_mesh.lookupContactByPubKey(_detail_pub, 32);
@@ -2180,12 +2296,8 @@ void UITask::contactPing() {
   bool fwd = ci->type == ADV_TYPE_REPEATER || ci->type == ADV_TYPE_ROOM;
   uint8_t hops = ci->out_path_len == OUT_PATH_UNKNOWN ? 0 : (ci->out_path_len & 63);
   uint8_t hsz = ci->out_path_len == OUT_PATH_UNKNOWN ? 1 : (ci->out_path_len >> 6) + 1;
-  if (!fwd && hops == 0) {
-    snprintf(_ping_result, sizeof(_ping_result), "Ping needs a repeater on the route");
-    show(CydScreen::ContactDetail); return;
-  }
-  // out along the route (+ the node itself if it forwards), back the same way; a person: the last repeater
-  // (already in the route) is the turn-around point
+  if (!fwd) return;   // people: Telemetry instead (companions don't forward traces)
+  // out along the route + the node itself, back the same way
   uint8_t th = trace_hsz(hsz);
   int entries = fwd ? 2 * hops + 1 : 2 * hops - 1;
   if (entries * th > MAX_PATH_SIZE) {
@@ -2573,6 +2685,7 @@ void UITask::makeFonts() {
 }
 
 void UITask::coreTick(unsigned long now) {
+  telemetryModeCheck();
   if (_save_due && now > _save_due) saveHistory();
   // archive recycling: a minute after start (the clock may be set by then), then every 6 hours
   if (_arch_recycle_ms ? now - _arch_recycle_ms > 6UL * 3600 * 1000 : now > 60000) { _arch_recycle_ms = now; archRecycle(); }
@@ -2591,6 +2704,10 @@ void UITask::coreTick(unsigned long now) {
     snprintf(_trace_result, sizeof(_trace_result), "No reply (a hop didn't answer, or the trace got lost)");
     if (_obs_tag && !_obs_ping) { _obs_failed = true; obsRefresh(); }
     if (_screen == CydScreen::PathEdit) _dirty = true;
+  }
+  if (_tm_state == 1 && now > _tm_deadline) {
+    _tm_state = 3;
+    if (_screen == CydScreen::Telemetry) _dirty = true;
   }
   if (_ping_tag && now > _ping_deadline) {
     _ping_tag = 0;

@@ -26,7 +26,7 @@ class BaseChatMesh;
 #define CYD_MSG_LEN 160
 #define CYD_CONSOLE_LEN 1536
 
-enum class CydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, Settings, EditName, ContactDetail, Login, Status, Console, CliInput, PathEdit, PathInput, ChannelName, ChannelKey, ChannelInfo, ContactName, ContactKey, ContactType, SharePick, Activity, MsgInfo, Neighbors, RegionName, ContactSearch, About, FeedInput, FeedSettings, RadioSettings, NodeInfo };
+enum class CydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, Settings, EditName, ContactDetail, Login, Status, Console, CliInput, PathEdit, PathInput, ChannelName, ChannelKey, ChannelInfo, ContactName, ContactKey, ContactType, SharePick, Activity, MsgInfo, Neighbors, RegionName, ContactSearch, About, FeedInput, FeedSettings, RadioSettings, NodeInfo, Telemetry };
 
 #ifdef MESHSYD_HOST
 void meshsyd_notify(const char* conv, const char* text);   // host: system notification (Android), else nothing
@@ -206,6 +206,8 @@ struct CydConv {
 #define UI_BRIGHTNESS(b) (b)
 #endif
 
+int meshsyd_lpp_item(uint8_t type, const uint8_t* v, char* k, size_t kn, char* out, size_t on);   // Cayenne LPP: name, value; size (0 unknown)
+
 struct CydPrefs {
   uint8_t  magic = 0xC7;
   uint8_t  brightness = 160;
@@ -270,6 +272,15 @@ private:
   char      _ping_result[96] = "";
   uint8_t   _ping_from[6] = {0};   // who sends the reply its last leg to us (first hop, or the node); [0..5] 0: unknown
   bool      _ping_from_ok = false;
+  // a contact's telemetry (REQ_TYPE_GET_TELEMETRY_DATA): people have no status; they answer this if they share it
+  uint8_t   _tm_pub[6] = {};
+  uint32_t  _tm_tag = 0;
+  uint8_t   _tm_state = 0;            // 0 none, 1 waiting, 2 answered, 3 no reply, 4 couldn't send
+  unsigned long _tm_sent = 0, _tm_deadline = 0, _tm_rtt = 0;
+  int8_t    _tm_snr = 0;
+  bool      _tm_has_snr = false;
+  uint8_t   _tm_data[184] = {};   // Cayenne LPP (fits a packet payload)
+  uint8_t   _tm_len = 0;
   // route editor
   uint8_t   _pe_path[8][4];   // hop hashes (up to 4 bytes each)
   uint8_t   _pe_n = 0, _pe_hsz = 1;
@@ -561,6 +572,13 @@ public:
   void adminOpen(CydScreen target);
   void submitLogin(const char* password);
   void requestStatus();
+  void telemetryOpen();                    // the contact detail's Telemetry button
+  void requestTelemetry();
+  int  contactPermsIdx() const;                    // the detail contact's telemetry permissions: 0 nothing, 1 battery, 2 + location; -1 everyone (another app)
+  const char* contactPermsText(char* buf, size_t n) const;
+  void setContactPerms(int idx);
+  void telemetryModeCheck();                       // deny -> contact flags (battery, location): per-contact permissions apply
+  uint8_t   _tm_mode_node[6] = {};      // the node telemetryModeCheck() last ran for (once per node connected)
   void sendCli(const char* cmd);
   void requestNeighbors();
   void repeaterAdvert();                 // the repeater's own advert (its CLI "advert"; logs in first)
@@ -616,6 +634,7 @@ public:
   void buildContactDetail();
   void buildLogin();
   void buildStatus();
+  void buildTelemetry();
   void buildConsole();
   void buildCliInput();
   void buildPathEdit();

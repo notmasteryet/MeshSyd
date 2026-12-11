@@ -1497,6 +1497,11 @@ static lv_obj_t* action_btn(lv_obj_t* p, const char* icon, const char* text, uin
   return b;
 }
 
+static lv_obj_t* settings_row(lv_obj_t* group, const char* icon, uint32_t icon_bg, const char* text, const char* value,
+                              bool last, lv_event_cb_t cb, bool chevron);
+static lv_obj_t* group_box(lv_obj_t* p);
+static void perms_modal();
+
 void UITask::buildContactDetail() {
   ContactInfo* cp = the_mesh.lookupContactByPubKey(_detail_pub, 32);
   if (!cp) { show(CydScreen::Contacts); return; }
@@ -1547,7 +1552,8 @@ void UITask::buildContactDetail() {
   snprintf(heard, sizeof(heard), "%s", ago[0] ? ago : "\xE2\x80\x94");
   if (freqError(ci.id.pub_key, fe, sizeof(fe), false)) snprintf(heard + strlen(heard), sizeof(heard) - strlen(heard), " \xC2\xB7 %s", fe);
   const char* rows_v[] = { key, route, heard, _ping_result[0] ? _ping_result : "\xE2\x80\x94" };
-  int nrows = 4;
+  // Ping: repeaters / rooms only (people and sensors don't forward traces: they have Telemetry)
+  int nrows = ci.type == ADV_TYPE_REPEATER || ci.type == ADV_TYPE_ROOM ? 4 : 3;
   for (int i = 0; i < nrows; i++) {
     lv_obj_t* r = row(card, 28, 8);
     if (i < nrows - 1) {
@@ -1562,6 +1568,13 @@ void UITask::buildContactDetail() {
     lv_obj_set_flex_grow(v, 1);
     if (i == 3) { lv_obj_set_height(r, LV_SIZE_CONTENT); lv_obj_set_style_min_height(r, DPS(28), 0); lv_obj_set_style_pad_ver(r, DPS(5), 0); }
     lv_obj_set_style_text_align(v, LV_TEXT_ALIGN_RIGHT, 0);
+  }
+
+  {   // what this contact may ask us for (telemetry permissions, per contact)
+    char pt[40];
+    lv_obj_t* gp = group_box(body);
+    settings_row(gp, I_BOLT, C_GREEN, "Can see my telemetry", contactPermsText(pt, sizeof(pt)), true,
+                 [](lv_event_t* e) { perms_modal(); }, true);
   }
 
   // actions: two per row
@@ -1584,7 +1597,8 @@ void UITask::buildContactDetail() {
   lv_obj_t* a1 = pair();
   if (person || ci.type == ADV_TYPE_ROOM)
     action_btn(a1, I_CHAT, "Message", node ? C_CARD2 : C_ACCENT, node ? C_TXT : C_ACC_INK, [](lv_event_t* e) { g_ui->contactMessage(); });
-  action_btn(a1, I_TOWER, "Ping", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->contactPing(); });
+  if (node) action_btn(a1, I_TOWER, "Ping", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->contactPing(); });
+  else action_btn(a1, I_INFO, "Telemetry", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->telemetryOpen(); });
   lv_obj_t* a2 = pair();
   action_btn(a2, I_SYNC, "Reset path", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->contactResetPath(); });
   action_btn(a2, I_SIGNAL, "Edit path", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->pathEditOpen(); });
@@ -1810,6 +1824,72 @@ static void fmt_dur(uint32_t s, char* b, size_t n) {
   if (s >= 86400) snprintf(b, n, "%lud %luh", (unsigned long)(s / 86400), (unsigned long)(s % 86400 / 3600));
   else if (s >= 3600) snprintf(b, n, "%luh %lum", (unsigned long)(s / 3600), (unsigned long)(s % 3600 / 60));
   else snprintf(b, n, "%lum %lus", (unsigned long)(s / 60), (unsigned long)(s % 60));
+}
+
+void UITask::buildTelemetry() {
+  ContactInfo* ci = the_mesh.lookupContactByPubKey(_detail_pub, 32);
+  lv_obj_t* root = screen_root();
+  char t[48]; snprintf(t, sizeof(t), "%s", ci ? ci->name : "Telemetry");
+  lv_obj_t* hd = sub_header(root, t, CydScreen::ContactDetail);
+  icon_btn(hd, I_SYNC, 30, 26, C_CARD2, C_ACCENT, [](lv_event_t* e) { g_ui->requestTelemetry(); }, nullptr);
+
+  lv_obj_t* body = col(root, lv_pct(100), 1, 6);
+  lv_obj_set_flex_grow(body, 1);
+  lv_obj_set_style_pad_hor(body, DPS(8), 0);
+  lv_obj_set_style_pad_bottom(body, DPS(8), 0);
+  lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scroll_dir(body, LV_DIR_VER);
+  style_scrollbar(body);
+
+  if (_tm_state != 2) {
+    const char* m = _tm_state == 1 ? "Asking for telemetry\xE2\x80\xA6"
+                  : _tm_state == 3 ? "No reply. They may be out of reach, or not share telemetry: MeshCore nodes don't, until their owner allows it."
+                  : _tm_state == 4 ? "The request couldn't be sent." : "Tap refresh to ask for their telemetry.";
+    lv_obj_t* l = label(body, m, &F12, C_TXT2);
+    lv_obj_set_style_pad_top(l, DPS(20), 0);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(l, lv_pct(100));
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    tab_bar(root, CydScreen::Contacts, totalUnread());
+    return;
+  }
+  lv_obj_t* card = col(body, lv_pct(100), LV_SIZE_CONTENT, 0);
+  lv_obj_set_style_bg_color(card, lv_color_hex(C_CARD), 0);
+  lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(card, DPS(10), 0);
+  lv_obj_set_style_pad_hor(card, DPS(10), 0);
+  auto add = [&](const char* k, const char* v) {
+    lv_obj_t* r = row(card, 28, 8);
+    lv_obj_set_style_border_side(r, LV_BORDER_SIDE_TOP, 0);
+    lv_obj_set_style_border_width(r, lv_obj_get_child_cnt(card) > 1 ? DPS(1) : 0, 0);
+    lv_obj_set_style_border_color(r, lv_color_hex(C_BORDER), 0);
+    lv_obj_t* kl = label(r, k, &F12, C_TXT2);
+    lv_obj_set_width(kl, DPS(90));
+    lv_obj_t* vl = label(r, v, &F12, C_TXT);
+    lv_label_set_long_mode(vl, LV_LABEL_LONG_DOT);
+    lv_obj_set_flex_grow(vl, 1);
+    lv_obj_set_style_text_align(vl, LV_TEXT_ALIGN_RIGHT, 0);
+  };
+  char v[48];
+  int n = snprintf(v, sizeof(v), "%lu.%lu s", _tm_rtt / 1000, (_tm_rtt % 1000) / 100);
+  if (_tm_has_snr) snprintf(v + n, sizeof(v) - n, " \xC2\xB7 SNR %d dB", _tm_snr);
+  add("Round trip", v);
+  for (int i = 0; i + 2 <= _tm_len; ) {   // [channel][type][value...]; channel 1 = the node itself
+    char k[24], kk[32];
+    int sz = meshsyd_lpp_item(_tm_data[i + 1], &_tm_data[i + 2], k, sizeof(k), v, sizeof(v));
+    if (sz == 0 || i + 2 + sz > _tm_len) break;
+    uint8_t ch = _tm_data[i];
+    if (ch == 1 && _tm_data[i + 1] == 116) snprintf(k, sizeof(k), "Battery");
+    if (ch == 1 && _tm_data[i + 1] == 103) snprintf(k, sizeof(k), "Temperature");
+    if (ch > 1) snprintf(kk, sizeof(kk), "%s %u", k, ch); else snprintf(kk, sizeof(kk), "%s", k);
+    add(kk, v);
+    i += 2 + sz;
+  }
+  if (_tm_len <= 4) {
+    lv_obj_t* l = label(body, "They share only what's above.", &F10, C_TXT2);
+    lv_obj_set_style_text_font(l, &inter_10, 0);
+  }
+  tab_bar(root, CydScreen::Contacts, totalUnread());
 }
 
 void UITask::buildStatus() {
@@ -2476,6 +2556,18 @@ static lv_obj_t* group_box(lv_obj_t* p) {
 }
 
 
+// A contact's "Can see my telemetry": what it gets when it asks (MeshCore per-contact telemetry permissions).
+static void perms_modal() {
+  static const char* const names[] = { "Nothing", "Battery", "Battery, location" };
+  int cur = g_ui->contactPermsIdx();
+  choice_modal("Can see my telemetry", "When they ask, e.g. to see you're reachable. With nothing, they get no answer.",
+               names, 3, [](lv_event_t* e) {
+    close_modal();
+    g_ui->setContactPerms((int)(intptr_t)lv_event_get_user_data(e));
+    g_ui->show(CydScreen::ContactDetail);
+  }, cur);
+}
+
 static void tz_modal() {
   close_modal();
   g_modal = box(lv_layer_top(), lv_pct(100), lv_pct(100), 0x000000, 0);
@@ -2815,6 +2907,7 @@ void UITask::show(CydScreen s) {
     case CydScreen::ContactDetail: buildContactDetail(); break;
     case CydScreen::Login:        buildLogin(); break;
     case CydScreen::Status:       buildStatus(); break;
+    case CydScreen::Telemetry:    buildTelemetry(); break;
     case CydScreen::Console:      buildConsole(); break;
     case CydScreen::CliInput:     buildCliInput(); break;
     case CydScreen::PathEdit:     buildPathEdit(); break;

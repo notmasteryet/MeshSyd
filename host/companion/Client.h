@@ -44,6 +44,7 @@ struct SelfInfo {
   double lat = 0, lon = 0;
   double freq_mhz = 0, bw_khz = 0;
   uint8_t sf = 0, cr = 0;
+  uint8_t multi_acks = 0, loc_policy = 0, telem_modes = 0, manual_add = 0;   // telem: env<<4 | loc<<2 | base
   std::string name;
 };
 
@@ -156,6 +157,7 @@ public:
   bool poll(int timeout_ms);
   bool idle() const { return !_inflight && _queue.empty(); }
   const DeviceInfo& device() const { return _dev; }
+  void setOtherParams(uint8_t manual_add, uint8_t telem_modes, uint8_t loc_policy, uint8_t multi_acks, DoneCb cb);
   void setPathHashMode(uint8_t mode, DoneCb cb);   // bytes per hop in our floods' paths - 1 (0..2)
   void notePathHashMode(uint8_t mode) { _dev.path_hash_mode = mode; }   // after the node accepted it
   int commandTimeoutMs = 5000;

@@ -123,6 +123,9 @@ public:
   int  uiSendRequest(const uint8_t* pub_key, const uint8_t* data, uint8_t len, uint32_t& tag, uint32_t& est_timeout);
   bool uiSetRepeat(bool en);                      // the node refuses outside its client-repeat frequencies
   bool uiSetPathHashSize(uint8_t bytes);          // 1..3: bytes per hop in our floods' paths
+  uint8_t uiTelemetryModes() const { return _self_other[2]; }   // env<<4 | loc<<2 | base: 0 deny, 1 contact flags, 2 all
+  bool uiSetTelemetryModes(uint8_t modes);
+  bool uiSetContactPerms(const uint8_t* pub_key, uint8_t perms);   // telemetry permission bits: 1 base, 2 location, 4 sensors
   bool uiSetRadio(float freq, float bw, uint8_t sf, uint8_t cr);   // keeps repeat if the node allows it there
   bool uiSetTxPower(int8_t dbm);
   int8_t uiMaxTxPower() const { return _max_tx; }
@@ -176,7 +179,9 @@ private:
   int _num_contacts = 0;
   uint32_t _contacts_since = 0;
   bool _refresh_pending = false;
+  bool setContactFlags(ContactInfo* ci, uint8_t flags);
   bool _repeat = false;
+  uint8_t _self_other[4] = {};   // multi_acks, advert_loc_policy, telemetry modes, manual_add_contacts (SELF_INFO)
   int8_t _max_tx = 22;
   std::string _app_name;
   char _scope[31] = "";

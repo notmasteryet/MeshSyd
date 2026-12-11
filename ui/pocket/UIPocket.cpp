@@ -118,6 +118,7 @@ static void wheel_hold();
 static void clear_chat_modal(int conv, bool from_list = false);
 static void flood_advert_modal();
 static void route_modal(const char* text);
+static void perms_modal();
 static uint8_t g_route = CYD_ROUTE_AUTO;   // route for the next typed message (set by route_modal)
 
 // Holding the knob runs the focused item's other action, if it has one: delete a message, clear a chat,
@@ -1078,7 +1079,7 @@ void UITask::buildContactDetail() {
   if (freqError(ci.id.pub_key, fe, sizeof(fe), true)) snprintf(heard + strlen(heard), sizeof(heard) - strlen(heard), " \xC2\xB7 %s", fe);
   const char* ks[] = { "Key", "Route", "Last heard", "Ping" };
   const char* vs[] = { key, route, heard, _ping_result[0] ? _ping_result : "\xE2\x80\x94" };
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < (node ? 4 : 3); i++) {   // Ping: repeaters / rooms (others have Telemetry)
     small(card, ks[i], C_TXT3);
     lv_obj_t* v = label(card, vs[i], &F12, i == 3 && _ping_result[0] ? C_ACCENT : C_TXT);
     lv_label_set_long_mode(v, i == 3 ? LV_LABEL_LONG_WRAP : LV_LABEL_LONG_DOT);   // ping: RTT, SNRs, freq error
@@ -1106,7 +1107,9 @@ void UITask::buildContactDetail() {
       add("Advert", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->repeaterAdvert(); });
     }
   }
-  add("Ping", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->contactPing(); });
+  if (node) add("Ping", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->contactPing(); });
+  else add("Telemetry", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->telemetryOpen(); });
+  add("Can see me", C_CARD2, C_TXT, [](lv_event_t* e) { perms_modal(); });   // their telemetry permissions
   add("Reset path", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->contactResetPath(); });
   add("Edit path", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->pathEditOpen(); });
   if (_delete_armed) add("Confirm", 0x5A1F1F, C_RED, [](lv_event_t* e) { g_ui->contactDelete(); });
@@ -1124,6 +1127,46 @@ static void fmt_dur(uint32_t s, char* b, size_t n) {
   if (s >= 86400) snprintf(b, n, "%lud %luh", (unsigned long)(s / 86400), (unsigned long)(s % 86400 / 3600));
   else if (s >= 3600) snprintf(b, n, "%luh %lum", (unsigned long)(s / 3600), (unsigned long)(s % 3600 / 60));
   else snprintf(b, n, "%lum %lus", (unsigned long)(s / 60), (unsigned long)(s % 60));
+}
+
+void UITask::buildTelemetry() {
+  ContactInfo* ci = the_mesh.lookupContactByPubKey(_detail_pub, 32);
+  lv_obj_t* root = screen_root();
+  lv_obj_t* hd = header(root, ci ? ci->name : "Telemetry", true);
+  lv_obj_t* rb = icon_btn(hd, I_SYNC, 28, 22, [](lv_event_t* e) { g_ui->requestTelemetry(); }, nullptr);
+  lv_group_focus_obj(rb);
+  lv_obj_t* body = col(root, lv_pct(100), 1, 2);
+  lv_obj_set_flex_grow(body, 1);
+  lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
+  if (_tm_state != 2) {
+    lv_obj_t* l = label(body, _tm_state == 1 ? "Asking for telemetry\xE2\x80\xA6"
+                            : _tm_state == 3 ? "No reply: out of reach, or they don't share telemetry."
+                            : _tm_state == 4 ? "The request couldn't be sent." : "Press refresh to ask.", &F12, C_TXT2);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(l, lv_pct(100));
+    lv_obj_set_style_pad_top(l, DPS(12), 0);
+    return;
+  }
+  char k[32], v[48];
+  auto add = [&](const char* kk, const char* vv) {
+    lv_obj_t* r = row(body, 18, 6);
+    lv_obj_t* kl = label(r, kk, &F12, C_TXT2);
+    lv_obj_set_flex_grow(kl, 1);
+    label(r, vv, &F12, C_TXT);
+  };
+  int n = snprintf(v, sizeof(v), "%lu.%lu s", _tm_rtt / 1000, (_tm_rtt % 1000) / 100);
+  if (_tm_has_snr) snprintf(v + n, sizeof(v) - n, " \xC2\xB7 SNR %d dB", _tm_snr);
+  add("Round trip", v);
+  for (int i = 0; i + 2 <= _tm_len; ) {
+    char nm[24];
+    int sz = meshsyd_lpp_item(_tm_data[i + 1], &_tm_data[i + 2], nm, sizeof(nm), v, sizeof(v));
+    if (sz == 0 || i + 2 + sz > _tm_len) break;
+    uint8_t ch = _tm_data[i];
+    if (ch == 1 && _tm_data[i + 1] == 116) snprintf(nm, sizeof(nm), "Battery");
+    if (ch > 1) snprintf(k, sizeof(k), "%s %u", nm, ch); else snprintf(k, sizeof(k), "%s", nm);
+    add(k, v);
+    i += 2 + sz;
+  }
 }
 
 void UITask::buildStatus() {
@@ -1537,6 +1580,28 @@ static void route_modal(const char* text) {
     }, (void*)(intptr_t)i);
 }
 
+// Contact detail: "Can see me" = what this contact gets when it asks for our telemetry. Focus starts on
+// the current choice; BOOT cancels.
+static void perms_modal() {
+  lv_obj_t* card = modal_card("Can see my telemetry", 230);
+  lv_obj_t* nl = small(card, "When they ask, e.g. to see you're reachable. With nothing, they get no answer.", C_TXT2);
+  lv_label_set_long_mode(nl, LV_LABEL_LONG_WRAP);
+  lv_obj_set_width(nl, lv_pct(100));
+  static const char* const names[] = { "Nothing", "Battery", "Battery, location" };
+  int cur = g_ui->contactPermsIdx();
+  if (cur < 0) small(card, "Now: everyone (set in another app).", C_TXT3);
+  lv_obj_t* focus = nullptr;
+  for (int i = 0; i < 3; i++) {
+    lv_obj_t* b = btn(card, names[i], 210, 28, i == cur ? C_ACCENT : C_CARD2, i == cur ? C_ACC_INK : C_TXT, [](lv_event_t* e) {
+      close_modal();
+      g_ui->setContactPerms((int)(intptr_t)lv_event_get_user_data(e));
+      g_ui->show(CydScreen::ContactDetail);
+    }, (void*)(intptr_t)i);
+    if (i == (cur < 0 ? 0 : cur)) focus = b;
+  }
+  lv_group_focus_obj(focus);
+}
+
 // Home: hold Send advert = the whole mesh (flood), after asking.
 static void flood_advert_modal() {
   lv_obj_t* card = modal_card("Advert to the whole mesh?", 250);
@@ -1863,7 +1928,7 @@ static CydScreen back_of(CydScreen s, int open_conv) {
     case CydScreen::About: return CydScreen::Settings;
     case CydScreen::ContactDetail: return CydScreen::Contacts;
     case CydScreen::PathEdit: return g_ui->traceMode() ? CydScreen::Settings : CydScreen::ContactDetail;
-    case CydScreen::Login: case CydScreen::Status: case CydScreen::Console:
+    case CydScreen::Login: case CydScreen::Status: case CydScreen::Console: case CydScreen::Telemetry:
       return CydScreen::ContactDetail;
     case CydScreen::CliInput: return CydScreen::Console;
     case CydScreen::PathInput: return CydScreen::PathEdit;
@@ -1918,6 +1983,7 @@ void UITask::show(CydScreen s) {
     case CydScreen::ContactDetail: buildContactDetail(); break;
     case CydScreen::Login:        buildLogin(); break;
     case CydScreen::Status:       buildStatus(); break;
+    case CydScreen::Telemetry:    buildTelemetry(); break;
     case CydScreen::Console:      buildConsole(); break;
     case CydScreen::CliInput:     buildCliInput(); break;
     case CydScreen::PathEdit:     buildPathEdit(); break;
