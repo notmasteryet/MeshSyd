@@ -76,20 +76,46 @@ async function openBle() {
     optionalServices: [NUS],
   });
   setMsg('Connecting to ' + (dev.name || 'the node') + '…');
-  const gatt = await dev.gatt.connect();
-  const svc = await gatt.getPrimaryService(NUS);
-  const rx = await svc.getCharacteristic(NUS_RX);
-  const tx = await svc.getCharacteristic(NUS_TX);
-  let l = null;
-  tx.addEventListener('characteristicvaluechanged', (ev) => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  let gatt, rx, tx, l = null;
+  const onValue = (ev) => {
     const v = new Uint8Array(ev.target.value.buffer, ev.target.value.byteOffset, ev.target.value.byteLength);
     if (!v.length) return;
     const f = new Uint8Array(v.length + 3);   // one notification = one frame: to the serial framing
     f[0] = 0x3e; f[1] = v.length & 0xff; f[2] = v.length >> 8;
     f.set(v, 3);
     toApp(f);
-  });
-  await tx.startNotifications();   // the node asks for its PIN here if not paired yet
+  };
+  // First connect after pairing: the link can drop or refuse while it is being encrypted. One more try.
+  for (let t = 0; ; t++) {
+    try {
+      gatt = await dev.gatt.connect();
+      const svc = await gatt.getPrimaryService(NUS);
+      rx = await svc.getCharacteristic(NUS_RX);
+      tx = await svc.getCharacteristic(NUS_TX);
+      tx.addEventListener('characteristicvaluechanged', onValue);
+      await tx.startNotifications();   // the node asks for its PIN here if not paired yet
+      break;
+    } catch (e) {
+      if (t >= 1) throw e;
+      console.warn('ble setup', e);
+      setMsg('Connecting to ' + (dev.name || 'the node') + ' again…');
+      try { dev.gatt.disconnect(); } catch (e2) {}
+      await sleep(1000);
+    }
+  }
+  await sleep(300);   // just paired: let encryption settle before the first command
+  // a write refused while the link isn't encrypted yet is sent again (else the app's first command is lost)
+  const write = async (frame) => {
+    for (let t = 0; ; t++) {
+      try { return await rx.writeValueWithResponse(frame); }
+      catch (e) {
+        if (t >= 5 || !gatt.connected) throw e;
+        console.warn('ble write, resending', e);
+        await sleep(400);
+      }
+    }
+  };
   dev.addEventListener('gattserverdisconnected', () => { if (link === l) linkClosed(); });
   let pending = new Uint8Array(0);
   let chain = Promise.resolve();
@@ -103,7 +129,7 @@ async function openBle() {
         const n = all[i + 1] | (all[i + 2] << 8);
         if (all.length - i - 3 < n) break;
         const frame = all.slice(i + 3, i + 3 + n);
-        chain = chain.then(() => rx.writeValueWithResponse(frame)).catch((e) => console.warn('ble write', e));
+        chain = chain.then(() => write(frame)).catch((e) => console.warn('ble write', e));
         i += 3 + n;
       }
       pending = all.slice(i);
