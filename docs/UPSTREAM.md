@@ -18,8 +18,9 @@ commits; the commit hashes in #3 refer to it.
 Keep this file current: every fork commit and every `companion/` change worth offering goes in one of the
 groups below (or "Keep local").
 
-**TODO: file the upstream pull requests**: RadioLib #4 filed as issue #1968 (2026-12-08); a PR if asked. Next (self-contained, with the data),
-then MeshCore #1 (clock), #2 (+ the LR1121 part of #4), #3 (UI API, split).
+**TODO: file the upstream pull requests**: RadioLib #4 done: issue #1968 fixed upstream in `85ca30e` (2026-12-10), awaiting a release. Next (self-contained, with the data),
+then MeshCore #2 (requested as issue #4081; PR when the format is agreed; + the LR1121 part of #4), #3 (UI API, split). #1 (clock): already upstream as PR #3741, just watch it
+(maybe offer the `clock_trusted` set-time rule there).
 
 ## Proposed pull requests
 
@@ -27,10 +28,32 @@ then MeshCore #1 (clock), #2 (+ the LR1121 part of #4), #3 (UI API, split).
 - Fork `3b996dd4`: `BaseChatMesh::bootstrapRTCfromContacts()` never rewinds the clock. Companion part in
   `companion/` (`clock_trusted`: until something authoritative sets the time, the app may still move a stale
   boot clock back).
-- Why upstream: a node whose RTC is ahead (or a bad advert timestamp) could otherwise jump the clock back and
-  reorder or reject messages.
+- Why upstream: at boot the clock is set to the newest contact `lastmod` (our own clock when we last heard that
+  contact) + 1, even when the clock already has a later, correct time (RTC chip, or ESP32/nRF52 keeping time
+  across a reset). The node then stamps adverts/messages days back, and neighbours drop its adverts as replays
+  (`BaseChatMesh.cpp` `onAdvertRecv`, `timestamp <= last_advert_timestamp`) until the clock catches up.
+  (The fork commit message says "advert timestamp"; it is `lastmod`. Fix the wording if it is ever offered.)
+- **Already proposed upstream (found 2026-12-11), so don't file our own:**
+  - **https://github.com/meshcore-dev/MeshCore/pull/3741** (obook, 2026-10-31, base `dev`, open): the same
+    two-line forward-only change (ThinkNode M5, v1.18.0: each reset put the clock ~8 h back). = our fork
+    `3b996dd4`. Watched by `tools/watch_upstream.py`; once merged and in our base, drop `3b996dd4` from the fork.
+  - #3631 (open; "Fix repeater login failure after companion reboot and enforce ACL login timestamp updates"):
+    includes the same forward-only change (`latest >= now`) plus ACL login-timestamp changes. #3534 (open): ignore `lastmod` beyond build year + 4 (a misread
+    RTC chip stamped contacts 2095; from issue #3050). #3061 (open): remove the bootstrap for the companion.
+  - MarkRose on #3741 (2026-12-01): with forward-only, nothing pulls back a clock that is wrongly in the future,
+    since `CMD_SET_DEVICE_TIME` refuses to go back. Our `clock_trusted` (companion/MyMesh.cpp, set-time
+    handler: before a trusted set since boot, accept an earlier time > 2026-03-01) answers exactly that; possible
+    comment on #3741 or a small companion PR. Not posted (needs the user's OK).
 
 ### 2. Radio frequency error (diagnostics)
+- **Requested 2026-12-11: https://github.com/meshcore-dev/MeshCore/issues/4081** (feature request: proposed
+  `mesh::Radio::getLastFreqError()`, `PUSH_CODE_LOG_RX_DATA_V2` `[code][snr×4][rssi][fei_hz i32][raw…]` gated by
+  `app_target_ver` like `*_MSG_RECV_V3`, `INT32_MIN` = n/a, `last_fei` i32 appended to `STATS_TYPE_RADIO`; PR offered
+  if the format is OK). Motivation: #3365 (W12/LR2021 without TCXO ~24 kHz off, found only with an SDR).
+  Precedents: `*_MSG_RECV_V3` (new code by app version), `DEVICE_INFO` trailing `// v9+`/`// v10+` fields,
+  PR #1075 (CMD_GET_STATS, firmware + protocol docs in one PR). Watched by `tools/watch_upstream.py`.
+- Open: the sign convention (not stated in #4081); LR2021 FEI (W12's radio) unknown — any SX1262/LR1121 node can
+  still measure a W12.
 - Fork `d747677d`: `RadioLibWrapper::getLastFreqError()` (NAN by default), SX1262 via RadioLib
   `getFrequencyError()`, LR1121 via register `0x00F20484` (#4).
 - A raw-RX event (every received packet while RSSI/SNR/FEI still describe it) is `MeshSydEvents::onRxPacket()`
@@ -64,6 +87,9 @@ Now MeshSyd's diff of `companion/` from `67ed7a2`; the events are `ui/MeshSydEve
   (radio, TX power, key, scope, repeat); a short doc of the API; check against current upstream `main`.
 
 ### 4. RadioLib: implement `LR11x0::getFrequencyError()` (RadioLib, not MeshCore)
+- **FIXED upstream 2026-12-10:** jgromes implemented it in RadioLib master `85ca30e` and closed #1968 (tested with an
+  LR1120). Not in a release yet (latest 8.0.0); MeshCore main/dev still pin 7.8.1. Watch: `tools/watch_upstream.py`
+  (exit 0 once a release has it and MeshCore pins that release). Then drop `CustomLR1121::getFreqErrorHz()` from the fork.
 - **Filed 2026-12-08: https://github.com/jgromes/RadioLib/issues/1968** (feature request with the register,
   proposed code for master and the validation data). RadioLib master removed the old stub in `05bd99b`
   (2026-11-01, pushed directly, no PR; in 8.0.0); on 8.x every `getFrequencyError()` returns `int32_t` Hz, not
