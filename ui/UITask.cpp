@@ -28,7 +28,8 @@ static void route_modal();
 #ifdef MESHSYD_HOST
 static void picture_modal(const uint8_t* key4);
 #endif
-static void choice_modal(const char* title, const char* note, const char* const* names, int n, lv_event_cb_t cb);
+static void choice_modal(const char* title, const char* note, const char* const* names, int n, lv_event_cb_t cb,
+                         int accent = 0);
 static void advert_modal();
 static uint8_t g_route = CYD_ROUTE_AUTO;   // route for the next typed message (set by route_modal)
 static void msg_menu(int slot);
@@ -1706,7 +1707,8 @@ void UITask::buildMsgInfo() {
 }
 
 // A repeater's neighbours: name (or key prefix), SNR, last heard. Strongest first.
-static void choice_modal(const char* title, const char* note, const char* const* names, int n, lv_event_cb_t cb);
+static void choice_modal(const char* title, const char* note, const char* const* names, int n, lv_event_cb_t cb,
+                         int accent);
 // Tap a neighbour: what we know, then Open contact / Route via the repeater, or Add (full key from the repeater).
 static int g_nb_sel = -1;
 static uint8_t g_nb_act[3];   // the menu's buttons: 1 open, 2 route via, 3 add + route, 4 add
@@ -2228,9 +2230,10 @@ void UITask::openLink(const char* url) {
   }
 }
 
-// Dimmed overlay + card: title, note, one full-width button per choice (the first one accented).
-// The choice's index goes to cb as user data. Tapping outside cancels.
-static void choice_modal(const char* title, const char* note, const char* const* names, int n, lv_event_cb_t cb) {
+// Dimmed overlay + card: title, note, one full-width button per choice (the first one accented, or
+// accent: e.g. the current value). The choice's index goes to cb as user data. Tapping outside cancels.
+static void choice_modal(const char* title, const char* note, const char* const* names, int n, lv_event_cb_t cb,
+                         int accent) {
   close_modal();
   g_modal = box(lv_layer_top(), lv_pct(100), lv_pct(100), 0x000000, 0);
   lv_obj_set_style_bg_opa(g_modal, LV_OPA_70, 0);
@@ -2251,13 +2254,14 @@ static void choice_modal(const char* title, const char* note, const char* const*
   lv_obj_set_width(h, lv_pct(100));
   for (int i = 0; i < n; i++) {
     lv_obj_t* b = row(card, 38, 6);
-    lv_obj_set_style_bg_color(b, lv_color_hex(i ? C_CARD2 : C_ACCENT), 0);
+    bool acc = i == accent;
+    lv_obj_set_style_bg_color(b, lv_color_hex(acc ? C_ACCENT : C_CARD2), 0);
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(b, DPS(10), 0);
     lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    pressable(b, i ? C_KEY : 0x8AD8FF);
+    pressable(b, acc ? 0x8AD8FF : C_KEY);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
-    label(b, names[i], &F12B, i ? C_TXT : C_ACC_INK);
+    label(b, names[i], &F12B, acc ? C_ACC_INK : C_TXT);
   }
 }
 
@@ -2710,7 +2714,7 @@ void UITask::buildSettings() {
       static char lab[MESHSYD_TEXT_SIZE_N][16];
       static const char* names[MESHSYD_TEXT_SIZE_N];
       for (int i = 0; i < MESHSYD_TEXT_SIZE_N; i++) {
-        snprintf(lab[i], sizeof(lab[i]), i == g_ui->prefs().text_size ? "%d%% (now)" : "%d%%", PCT[i]);
+        snprintf(lab[i], sizeof(lab[i]), "%d%%", PCT[i]);
         names[i] = lab[i];
       }
       choice_modal("Text size", "Everything on screen grows or shrinks with it.", names, MESHSYD_TEXT_SIZE_N, [](lv_event_t* e) {
@@ -2718,7 +2722,7 @@ void UITask::buildSettings() {
         g_ui->prefs().text_size = (uint8_t)(intptr_t)lv_event_get_user_data(e);
         g_ui->prefsChanged();
         g_ui->show(CydScreen::Settings);   // the app loop sees the new size and rebuilds at it
-      });
+      }, g_ui->prefs().text_size);   // the current size highlighted
     });
   }
 #endif
