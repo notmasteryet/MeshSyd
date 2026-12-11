@@ -67,7 +67,7 @@ public class MeshSydActivity extends SDLActivity {
     private Recent.Entry failedEntry;   // the node that just failed to connect (offers "Open offline")
     private boolean autoAfterPermissions;
     private final List<BluetoothDevice> nearby = new ArrayList<>();
-    private Object scanner;    // BluetoothLeScanner (API 21+), or the old LeScanCallback on KitKat
+    private Object scanner;    // BluetoothLeScanner (API 21+; KitKat has no BLE here)
     private Object scanCb;     // ScanCallback (API 21+), created on first use (the class is missing on KitKat)
 
     @Override
@@ -192,6 +192,7 @@ public class MeshSydActivity extends SDLActivity {
             UsbLink.start(this);
         } else if (target.startsWith("ble:")) {
             BluetoothAdapter ba = adapter();
+            if (Build.VERSION.SDK_INT < 21) { connectFailed("Bluetooth needs Android 5.0 or newer: use USB or Wi-Fi."); return; }
             if (ba == null || !ba.isEnabled()) { connectFailed("Bluetooth is off."); return; }
             if (needBtPermissions()) { connectFailed("MeshSyd needs the Bluetooth permission."); return; }
             try { BleLink.start(this, ba.getRemoteDevice(target.substring(4))); }
@@ -292,10 +293,8 @@ public class MeshSydActivity extends SDLActivity {
                 if (d.getType() != BluetoothDevice.DEVICE_TYPE_CLASSIC && isMeshCore(d)) addNearby(d);
         } catch (SecurityException ignored) { }
         if (scanner != null) return;
-        if (Build.VERSION.SDK_INT < 21) {   // KitKat: the old scan API; no UUID filter (unreliable for 128-bit)
-            BluetoothAdapter.LeScanCallback old = (d, rssi, rec) -> runOnUiThread(() -> { if (isMeshCore(d)) addNearby(d); });
-            try { if (ba.startLeScan(old)) scanner = old; } catch (Exception ignored) { }
-        } else startScan21(ba);
+        if (Build.VERSION.SDK_INT < 21) return;   // KitKat: frames don't fit its 23-byte MTU (no requestMtu), so no BLE
+        startScan21(ba);
         if (Build.VERSION.SDK_INT < 31)
             new Handler().postDelayed(() -> { if (state == State.LIST && nearby.isEmpty()) renderNearby(); }, 6000);
     }
@@ -312,10 +311,7 @@ public class MeshSydActivity extends SDLActivity {
     }
     private void stopScan() {
         if (scanner == null) return;
-        try {
-            if (Build.VERSION.SDK_INT < 21) adapter().stopLeScan((BluetoothAdapter.LeScanCallback) scanner);
-            else stopScan21();
-        } catch (Exception ignored) { }
+        try { stopScan21(); } catch (Exception ignored) { }
         scanner = null;
     }
     @android.annotation.TargetApi(21)
@@ -524,7 +520,8 @@ public class MeshSydActivity extends SDLActivity {
         nearbyBox.removeAllViews();
         BluetoothAdapter ba = adapter();
         String note = null;
-        if (ba == null) note = "This device has no Bluetooth.";
+        if (Build.VERSION.SDK_INT < 21) note = "Bluetooth needs Android 5.0 or newer: connect by USB or Wi-Fi.";   // KitKat: MTU 23
+        else if (ba == null) note = "This device has no Bluetooth.";
         else if (!ba.isEnabled()) note = "Bluetooth is off.";
         else if (needBtPermissions()) note = "Allow Bluetooth to find nodes nearby.";
         int shown = 0;

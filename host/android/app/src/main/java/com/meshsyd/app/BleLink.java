@@ -41,17 +41,22 @@ public final class BleLink {
     private static boolean writing, open;
     private static final ByteArrayOutputStream inStream = new ByteArrayOutputStream();   // native '<' stream
     private static BroadcastReceiver bondReceiver;
+    private static Context ctx;               // for a reconnect
+    private static BluetoothDevice device;
+    private static int connectTries, writeTries;
     private static final Handler main = new Handler(Looper.getMainLooper());
 
     static void start(final Context c, final BluetoothDevice dev) {
         Log.i(TAG, "BLE connect " + dev.getAddress() + " bond=" + dev.getBondState());
+        ctx = c.getApplicationContext(); device = dev; connectTries = 0;
         if (dev.getBondState() == BluetoothDevice.BOND_BONDED) { connect(c, dev); return; }
         bondReceiver = new BroadcastReceiver() {
             @Override public void onReceive(Context ctx, Intent i) {
                 BluetoothDevice d = i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
                 if (d == null || !d.getAddress().equals(dev.getAddress())) return;
                 int st = i.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR);
-                if (st == BluetoothDevice.BOND_BONDED) { unregisterBond(ctx); connect(ctx, dev); }
+                // just paired: give the stack a moment before GATT (connecting at once often drops)
+                if (st == BluetoothDevice.BOND_BONDED) { unregisterBond(ctx); main.postDelayed(() -> connect(ctx, dev), 600); }
                 else if (st == BluetoothDevice.BOND_NONE) { Log.w(TAG, "BLE pairing failed / cancelled"); unregisterBond(ctx); NodeLink.nativeOnState(-1); }
             }
         };
@@ -64,6 +69,7 @@ public final class BleLink {
     }
 
     private static void connect(Context c, BluetoothDevice dev) {
+        connectTries++;
         gatt = Build.VERSION.SDK_INT >= 23 ? dev.connectGatt(c, false, cb, BluetoothDevice.TRANSPORT_LE) : dev.connectGatt(c, false, cb);
     }
 
@@ -83,6 +89,12 @@ public final class BleLink {
                 // node allows ~176 (MAX_FRAME_SIZE); KitKat can't ask (stays at 23: long frames won't fit)
                 if (Build.VERSION.SDK_INT < 21 || !g.requestMtu(185)) g.discoverServices();
             } else if (state == BluetoothProfile.STATE_DISCONNECTED) {
+                if (!open && connectTries < 2 && device != null) {   // dropped while setting up (often right after
+                    Log.w(TAG, "BLE dropped before open (status " + status + "), reconnecting");   // pairing): once more
+                    close();
+                    main.postDelayed(() -> { if (device != null) connect(ctx, device); }, 800);
+                    return;
+                }
                 fail("disconnected (status " + status + ")");
             }
         }
@@ -115,7 +127,17 @@ public final class BleLink {
             NodeLink.nativeOnData(f);
         }
         @Override public void onCharacteristicWrite(BluetoothGatt g, BluetoothGattCharacteristic c, int status) {
+            // 5 / 15 / 137: the link isn't authenticated / encrypted yet (just paired): send the same frame again
+            if ((status == 5 || status == 15 || status == 137) && writeTries < 5) {
+                Log.w(TAG, "BLE write status " + status + " (not encrypted yet), resending");
+                byte[] v = c.getValue();
+                writeTries++;
+                synchronized (outq) { if (v != null) outq.addFirst(v); writing = false; }
+                main.postDelayed(BleLink::writeNext, 400);
+                return;
+            }
             if (status != BluetoothGatt.GATT_SUCCESS) Log.w(TAG, "BLE write status " + status);
+            else writeTries = 0;
             synchronized (outq) { writing = false; }
             writeNext();
         }
@@ -123,6 +145,7 @@ public final class BleLink {
 
     private static void opened() {
         open = true;
+        writeTries = 0;
         Log.i(TAG, "BLE link open");
         NodeLink.writer = BleLink::write;
         NodeLink.nativeOnState(1);
@@ -173,6 +196,7 @@ public final class BleLink {
     }
 
     static void stop(Context c) {
+        device = null;
         unregisterBond(c);
         open = false;
         close();
