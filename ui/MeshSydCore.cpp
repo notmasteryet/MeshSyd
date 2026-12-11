@@ -114,6 +114,7 @@ void UITask::loadPrefs() {
   if (_prefs.brightness < 10) _prefs.brightness = 10;
   if (_prefs.screen_off_idx > 4) _prefs.screen_off_idx = 1;
   if (_prefs.kb_mode > 2) _prefs.kb_mode = 0;
+  if (_prefs.text_size >= MESHSYD_TEXT_SIZE_N) _prefs.text_size = 5;
 }
 
 void UITask::savePrefs() {
@@ -2552,11 +2553,7 @@ void UITask::coreBegin(DisplayDriver* disp, SensorManager* sensors, NodePrefs* n
   loadPasswords();
   loadIgnored();
 
-  F10 = inter_10;   F10.fallback = &icons_14;
-  F12 = inter_12;   F12.fallback = &icons_14;
-  F12B = inter_12b; F12B.fallback = &icons_14;
-  F14 = inter_14;   F14.fallback = &icons_14;
-  F16B = inter_16b; F16B.fallback = &icons_18;
+  makeFonts();
 
   _msgs = (CydMsg*)calloc(CYD_MAX_MSGS, sizeof(CydMsg));
   if (_msgs) loadHistory();
@@ -2564,6 +2561,15 @@ void UITask::coreBegin(DisplayDriver* disp, SensorManager* sensors, NodePrefs* n
   int h;   // a preview left from messages lost before the archive (48-message ring): drop it
   for (int c = 0; c < CYD_MAX_CONVS; c++)
     if (_convs[c].used && _convs[c].last[0] && convView(c, 1, &h, nullptr) == 0) convRefreshLast(c);
+}
+
+// The text fonts with the icons as fallback (icons inline in labels). Again after a density change.
+void UITask::makeFonts() {
+  F10 = inter_10;   F10.fallback = &icons_14;
+  F12 = inter_12;   F12.fallback = &icons_14;
+  F12B = inter_12b; F12B.fallback = &icons_14;
+  F14 = inter_14;   F14.fallback = &icons_14;
+  F16B = inter_16b; F16B.fallback = &icons_18;
 }
 
 void UITask::coreTick(unsigned long now) {

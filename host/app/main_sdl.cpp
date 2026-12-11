@@ -2,7 +2,7 @@
 // MeshCore companion node over USB serial.
 //
 //   meshsyd-desktop <serial-port | host:port> [--scale N] [--size WxH] [--density D] [--headless] [--script "cmd; cmd; ..."]
-//   script commands: wait <ms> · tap <x> <y> · hold <x> <y> [ms] · size <W>x<H> (headless) · drag <x1> <y1> <x2> <y2> · key space|h · shot <file.bmp> · quit
+//   script commands: wait <ms> · tap <x> <y> · hold <x> <y> [ms] · rclick <x> <y> · textsize <i> · size <W>x<H> (headless) · drag <x1> <y1> <x2> <y2> · key space|h · shot <file.bmp> · quit
 //   (coordinates in panel pixels, 240x320; used for screenshots and UI smoke tests)
 //   mouse = touch · Space = BOOT click (screen off/on) · H = BOOT hold (Home) · Esc / close = quit
 #include "MqttFeed.h"
@@ -87,16 +87,30 @@ static std::vector<uint16_t> g_fb(W * H);
 static SDL_Texture* g_tex = nullptr;
 // Density: the UI draws at the screen's real resolution with sizes and fonts scaled by D = 1..3
 // (ui/fonts/hd/meshsyd_density.cpp). total = output pixels per CYD pixel (window --scale x HiDPI factor,
-// or the tablet/phone rule on Android); D takes as much of it as fonts exist for, the panel is upscaled
-// by the rest (g_k, a whole number). E.g. Fire HD 8: total 2 -> D 2, k 1; Retina at --scale 2: D 2, k 2.
+// or the tablet/phone rule on Android), times Settings > Text size; D takes as much of it as fonts exist
+// for, the panel is scaled by the rest (g_k). Whole totals keep k whole (crisp); others round D up and
+// shrink rather than blow up (e.g. Fire HD 8: total 2 -> D 2, k 1; 130%: 2.6 -> D 3, k 0.87; 60%: 1.2 -> D 2, k 0.6).
 void meshsyd_set_density(int d);
 static int g_density = 0;   // --density D for headless runs; 0 = from the window
-static int g_k = 1;         // output pixels per panel pixel
-static void pickDensity(int total) {
-  if (total < 1) total = 1;
-  int d = total <= 3 ? total : total % 3 == 0 ? 3 : total % 2 == 0 ? 2 : 3;
+static float g_k = 1;       // output pixels per panel pixel
+static float g_total = 1;   // at 100%
+static int g_text_size = 5; // the index applied (CydPrefs::text_size; 5 = 100%)
+static float g_zoom_cap = 9;   // the screen's short side stays at least 240 CYD pixels (the layouts' minimum)
+static float textZoom() {
+  static const int PCT[] = MESHSYD_TEXT_SIZES;
+  return std::max(0.5f, std::min(g_zoom_cap, PCT[g_text_size % MESHSYD_TEXT_SIZE_N] / 100.0f));
+}
+static void capZoom(int ow, int oh, float total) { g_zoom_cap = std::max(1.0f, float(std::min(ow, oh)) / (240.0f * total)); }
+static void pickDensity(float total) {
+  g_total = total < 1 ? 1 : total;
+  float t = g_total * textZoom();
+  int it = int(std::lround(t)), d;
+  if (std::fabs(t - it) < 0.01f && it >= 1)   // whole: as before (3 -> D 3; 4 -> D 2 k 2; 6 -> D 3 k 2)
+    d = it <= 3 ? it : it % 3 == 0 ? 3 : it % 2 == 0 ? 2 : 3;
+  else
+    d = std::min(3, std::max(1, int(std::ceil(t - 0.1f))));   // bigger fonts shrunk: sharper than smaller ones enlarged
   g_density = d;
-  g_k = std::max(1, total / d);
+  g_k = t / float(d);
 }
 static bool g_fb_dirty = true;
 static int g_scale = 2;
@@ -162,10 +176,10 @@ static void layoutPanel(SDL_Window* win, SDL_Renderer* ren) {
   g_px_per_pt = ww > 0 ? float(ow) / float(ww) : 1.0f;
 #ifdef __EMSCRIPTEN__
   // the page can move to a screen with another pixel ratio (or zoom): the fonts stay, the upscale follows
-  if (g_density > 0) g_k = std::max(1, int(std::lround(g_web_css * g_px_per_pt)) / g_density);
+  if (g_density > 0) g_k = std::max(0.5f, g_web_css * g_px_per_pt * textZoom() / float(g_density));
 #endif
   int pw = W, ph = H;
-  setPanelSize(ow / g_k, oh / g_k);
+  setPanelSize(int(ow / g_k), int(oh / g_k));
   if (W != pw || H != ph || !g_tex) {
     if (g_tex) SDL_DestroyTexture(g_tex);
     g_tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, W, H);
@@ -199,7 +213,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void meshsyd_web_debug() {   // from the console
   int ww = 0, wh = 0, ow = 0, oh = 0;
   if (g_win) SDL_GetWindowSize(g_win, &ww, &wh);
   if (g_ren) SDL_GetRendererOutputSize(g_ren, &ow, &oh);
-  fprintf(stderr, "web: window %dx%d output %dx%d panel %dx%d k %d density %d dst %d,%d %dx%d px/pt %.2f mouse %d,%d down %d\n",
+  fprintf(stderr, "web: window %dx%d output %dx%d panel %dx%d k %.2f density %d dst %d,%d %dx%d px/pt %.2f mouse %d,%d down %d\n",
           ww, wh, ow, oh, W, H, g_k, g_density, g_dst.x, g_dst.y, g_dst.w, g_dst.h, g_px_per_pt, g_mx, g_my, g_mouse_down);
 }
 #endif
@@ -215,7 +229,7 @@ static void wheelScroll(float steps) {
 #else
   const float pts_per_step = 16;
 #endif
-  float px = steps * pts_per_step * g_px_per_pt / float(g_k) + g_wheel_rest;
+  float px = steps * pts_per_step * g_px_per_pt / g_k + g_wheel_rest;
   int dy = int(px);
   g_wheel_rest = px - float(dy);
   if (dy == 0) return;
@@ -231,6 +245,25 @@ static void wheelScroll(float steps) {
     }
   }
   g_wheel_rest = 0;   // nothing to scroll here
+}
+
+// Right click (mouse, trackpad two-finger click) = the hold action, like a long press on a touch screen: message,
+// chat and advert menus. The topmost object under the pointer, or the nearest parent, with an LV_EVENT_LONG_PRESSED
+// handler gets the event; elsewhere nothing happens. LVGL 8.3 keeps the handler list private (lv_event.c):
+// its record layout is mirrored here to look for one.
+struct LvEventDsc { lv_event_cb_t cb; void* user_data; lv_event_code_t filter : 8; };
+static bool handlesLongPress(lv_obj_t* o) {
+  if (!o->spec_attr) return false;
+  const LvEventDsc* d = (const LvEventDsc*)o->spec_attr->event_dsc;
+  for (int i = 0; i < o->spec_attr->event_dsc_cnt; i++) if (d[i].filter == LV_EVENT_LONG_PRESSED) return true;
+  return false;
+}
+static void contextClick() {
+  lv_point_t pt{ lv_coord_t(g_mx), lv_coord_t(g_my) };
+  lv_obj_t* o = lv_indev_search_obj(lv_layer_top(), &pt);   // a modal: its own objects only
+  if (!o) o = lv_indev_search_obj(lv_scr_act(), &pt);
+  for (; o; o = lv_obj_get_parent(o))
+    if (handlesLongPress(o)) { lv_event_send(o, LV_EVENT_LONG_PRESSED, nullptr); g_fb_dirty = true; return; }
 }
 
 static bool saveShot(const char* path) {
@@ -281,6 +314,8 @@ struct Script {
     }
     if (c == "link" && w.size() > 1) { ui_task.openLink(w[1].c_str()); pos++; resume_at = now + 200; return true; }
     if (c == "hwkb") { ui_task.setHardwareKeyboard(num(1) != 0); pos++; resume_at = now + 100; return true; }
+    if (c == "textsize") { ui_task.prefs().text_size = uint8_t(num(1)); pos++; resume_at = now + 400; return true; }   // index, as Settings
+    if (c == "rclick") { g_mx = num(1); g_my = num(2); contextClick(); pos++; resume_at = now + 300; return true; }   // right click
     if (c == "tap") {   // press for 80 ms, release, settle 300 ms
       if (phase == 0) { g_mx = num(1); g_my = num(2); g_mouse_down = true; phase = 1; resume_at = now + 80; }
       else { g_mouse_down = false; phase = 0; pos++; resume_at = now + 300; }
@@ -375,6 +410,36 @@ static int run(int argc, char** argv);
 
 // Text input follows the UI: on while a text field is open (Android: and typing goes through the
 // device keyboard, since starting it shows the IME). Tapping the field re-shows a dismissed IME.
+// Settings > Text size changed (or the saved one, read by UITask::begin after the window was sized):
+// new fonts and panel size, then the screen is rebuilt at them.
+static void syncTextSize(SDL_Window* win, SDL_Renderer* ren) {
+  int ts = ui_task.prefs().text_size % MESHSYD_TEXT_SIZE_N;
+  if (ts == g_text_size) return;
+  g_text_size = ts;
+  if (!win) {   // headless: --size is the screen in output pixels, --density its total at 100%
+    static int ow = W, oh = H, d0 = std::max(1, g_density);
+    capZoom(ow, oh, float(d0));
+    pickDensity(float(d0));
+    meshsyd_set_density(g_density);
+    setPanelSize(int(ow / g_k), int(oh / g_k));
+    ui_task.resize(W, H, true);
+    return;
+  }
+  int ow = 0, oh = 0;
+  SDL_GetRendererOutputSize(ren, &ow, &oh);
+#ifdef __EMSCRIPTEN__
+  capZoom(ow, oh, g_web_css * g_px_per_pt);
+  pickDensity(g_web_css * g_px_per_pt);
+#else
+  capZoom(ow, oh, g_total);
+  pickDensity(g_total);
+#endif
+  meshsyd_set_density(g_density);
+  layoutPanel(win, ren);
+  ui_task.resize(W, H, true);
+  g_fb_dirty = true;
+}
+
 static void syncTextInput(SDL_Window* win, SDL_Renderer* ren) {
   if (!win) return;   // headless
   static bool on = false;
@@ -539,9 +604,9 @@ static int run(int argc, char** argv) {
       // CSS pixels per CYD pixel: 2 with a mouse (like the desktop app's default); on touch screens the
       // shorter side holds about 240 CYD pixels (a phone ~1.6). Times the device pixel ratio.
       g_web_css = web_coarse_pointer() ? std::max(1.0f, std::min(view_w, view_h) / 240.0f) : 2.0f;
-      pickDensity(std::max(1, int(std::lround(g_web_css * float(ow) / float(ww)))));
+      pickDensity(g_web_css * float(ow) / float(ww));
 #else
-      pickDensity(g_scale * std::max(1, int(std::lround(float(ow) / float(ww)))));
+      pickDensity(float(g_scale * std::max(1, int(std::lround(float(ow) / float(ww))))));
 #endif
     }
 #ifdef __ANDROID__
@@ -614,6 +679,7 @@ static int run(int argc, char** argv) {
           if (getenv("MESHSYD_TRACE_TOUCH") && e.type != SDL_MOUSEMOTION) fprintf(stderr, "mouse %s %d,%d\n", e.type == SDL_MOUSEBUTTONDOWN ? "down" : "up", g_mx, g_my);
           if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) g_mouse_down = g_press_seen = true;
           if (e.type == SDL_MOUSEBUTTONUP && e.button.button == SDL_BUTTON_LEFT) g_mouse_down = false;
+          if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_RIGHT && !g_mouse_down) contextClick();
           break;
         }
         case SDL_MOUSEWHEEL:   // trackpad two-finger scroll, mouse wheel
@@ -686,6 +752,7 @@ static int run(int argc, char** argv) {
 #ifdef __ANDROID__
     { std::string url; if (androidTakeLink(&url)) ui_task.openLink(url.c_str()); }   // camera-scanned QR
 #endif
+    syncTextSize(win, ren);
     syncTextInput(win, ren);
     if (getenv("MESHSYD_TRACE_TOUCH")) {   // which object LVGL thinks is pressed
       static lv_obj_t* last = nullptr; static bool was = false;

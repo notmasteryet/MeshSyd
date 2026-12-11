@@ -2238,6 +2238,8 @@ static void choice_modal(const char* title, const char* note, const char* const*
   lv_obj_add_event_cb(g_modal, [](lv_event_t* e) { if (lv_event_get_target(e) == g_modal) close_modal(); }, LV_EVENT_CLICKED, nullptr);
   lv_obj_t* card = col(g_modal, 210, LV_SIZE_CONTENT, 8);
   lv_obj_center(card);
+  lv_obj_set_style_max_height(card, lv_pct(94), 0);   // many choices on a short screen: the card scrolls
+  lv_obj_add_flag(card, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_style_bg_color(card, lv_color_hex(C_CARD), 0);
   lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
   lv_obj_set_style_radius(card, DPS(12), 0);
@@ -2693,12 +2695,31 @@ void UITask::buildSettings() {
     char kb[32];
     snprintf(kb, sizeof(kb), _prefs.kb_mode ? "%s" : "%s (%s)", KB_TXT[_prefs.kb_mode % 3],
              g_dev_kb ? "device" : "on-screen");
-    settings_row(g3, I_SLIDERS, 0x6E7681, "Keyboard", kb, true, [](lv_event_t* e) {
+    settings_row(g3, I_SLIDERS, 0x6E7681, "Keyboard", kb, false, [](lv_event_t* e) {
       g_ui->prefs().kb_mode = (g_ui->prefs().kb_mode + 1) % 3;
       g_ui->prefsChanged();
       g_ui->applyKeyboardMode();
       g_ui->show(CydScreen::Settings);
     }, false);
+  }
+  {   // the whole UI scales (main_sdl.cpp picks the sharpest fonts for it and rebuilds the screen)
+    static const int PCT[] = MESHSYD_TEXT_SIZES;
+    char ts[12]; snprintf(ts, sizeof(ts), "%d%%", PCT[_prefs.text_size % MESHSYD_TEXT_SIZE_N]);
+    settings_row(g3, I_SLIDERS, C_ACCENT, "Text size", ts, true, [](lv_event_t* e) {
+      static const int PCT[] = MESHSYD_TEXT_SIZES;
+      static char lab[MESHSYD_TEXT_SIZE_N][16];
+      static const char* names[MESHSYD_TEXT_SIZE_N];
+      for (int i = 0; i < MESHSYD_TEXT_SIZE_N; i++) {
+        snprintf(lab[i], sizeof(lab[i]), i == g_ui->prefs().text_size ? "%d%% (now)" : "%d%%", PCT[i]);
+        names[i] = lab[i];
+      }
+      choice_modal("Text size", "Everything on screen grows or shrinks with it.", names, MESHSYD_TEXT_SIZE_N, [](lv_event_t* e) {
+        close_modal();
+        g_ui->prefs().text_size = (uint8_t)(intptr_t)lv_event_get_user_data(e);
+        g_ui->prefsChanged();
+        g_ui->show(CydScreen::Settings);   // the app loop sees the new size and rebuilds at it
+      });
+    });
   }
 #endif
 
@@ -2892,8 +2913,9 @@ void UITask::begin(DisplayDriver* disp, SensorManager* sensors, NodePrefs* node_
 
 // New screen size (desktop window resized, phone/tablet rotated): relayout the current screen.
 // Text being typed survives the rebuild; an open modal is closed (it was laid out for the old size).
-void UITask::resize(int w, int h) {
-  if (w == disp_drv.hor_res && h == disp_drv.ver_res) return;
+void UITask::resize(int w, int h, bool force) {
+  if (!force && w == disp_drv.hor_res && h == disp_drv.ver_res) return;
+  if (force) makeFonts();   // a new density: F12 etc. copy the newly picked fonts
   disp_drv.hor_res = w;
   disp_drv.ver_res = h;
   lv_disp_drv_update(lv_disp_get_default(), &disp_drv);

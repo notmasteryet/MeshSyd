@@ -213,7 +213,10 @@ struct CydPrefs {
   int8_t   tz_hours = 0;         // UTC offset
   uint8_t  msg_led = 1;          // blink the RGB LED for unread messages
   uint8_t  kb_mode = 0;          // desktop/Android: 0 auto (Android: device; desktop: device once one is seen), 1 on-screen, 2 device
+  uint8_t  text_size = 5;        // desktop/Android/web: index into MESHSYD_TEXT_SIZES (5 = 100%); main_sdl.cpp applies it
 };
+#define MESHSYD_TEXT_SIZES { 50, 60, 70, 80, 90, 100, 115, 130, 150 }   // percent: the whole UI scales, fonts stay sharp
+#define MESHSYD_TEXT_SIZE_N 9
 
 #ifndef MESHSYD_HOST
 #include "MeshSydEvents.h"
@@ -486,7 +489,9 @@ public:
   CydScreen screen() const { return _screen; }
   const uint8_t* detailKey() const { return _detail_pub; }   // the open contact's key
   void goBack();            // pocket view: encoder long-press
-  void resize(int w, int h); // touch view on desktop/Android: window resized or device rotated
+  void makeFonts();
+  void resize(int w, int h, bool force = false); // touch view on desktop/Android: window resized, device rotated;
+                                                  // force: rebuild anyway (new density / fonts)
 
   // Device keyboard (desktop/Android). The host feeds typed text and editing keys while a text field is
   // open, and shows/hides the system keyboard (IME) as textInputActive() / deviceKeyboard() say.
