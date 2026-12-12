@@ -47,6 +47,11 @@ void MqttFeed::load() {
   std::ifstream in(confPath());
   FeedConfig c;
   std::string line;
+  bool obs_own = false;   // the observer's own broker settings (before 0.8 it shared the feed's)
+  auto clean_iata = [](const std::string& v) {
+    std::string t; for (char ch : v) if (isalnum((unsigned char)ch) || ch == '-' || ch == '_') t += ch;
+    return t.empty() ? std::string("OKC") : t;
+  };
   while (std::getline(in, line)) {
     size_t eq = line.find('=');
     if (eq == std::string::npos) continue;
@@ -55,10 +60,19 @@ void MqttFeed::load() {
     else if (k == "server") c.server = v;
     else if (k == "user") c.user = v;
     else if (k == "pass") c.pass = v;
-    else if (k == "iata") { c.iata.clear(); for (char ch : v) if (isalnum((unsigned char)ch) || ch == '-' || ch == '_') c.iata += ch; if (c.iata.empty()) c.iata = "OKC"; }
+    else if (k == "iata") c.iata = clean_iata(v);
     else if (k == "obs") c.observe = v == "1";
     else if (k == "obskey") c.obs_node_key = v != "0";
+    else if (k == "obsserver") { c.obs_server = v; obs_own = true; }
+    else if (k == "obsuser") c.obs_user = v;
+    else if (k == "obspass") c.obs_pass = v;
+    else if (k == "obsiata") c.obs_iata = clean_iata(v);
     else if (k == "awake") c.awake = v != "0";
+  }
+  if (!obs_own) {   // older file: the observer used the feed's broker, and only while the feed was on
+    c.observe = c.observe && c.on;
+    c.obs_server = c.server; c.obs_iata = c.iata;
+    if (!c.obs_node_key) { c.obs_user = c.user; c.obs_pass = c.pass; }
   }
   { std::lock_guard<std::mutex> lk(_m); _cfg = c; }
   restart();
@@ -67,7 +81,9 @@ void MqttFeed::load() {
 void MqttFeed::save() {
   FeedConfig c = config();
   std::string body = "on=" + std::string(c.on ? "1" : "0") + "\nserver=" + c.server + "\nuser=" + c.user +
-                     "\npass=" + c.pass + "\niata=" + c.iata + "\nobs=" + (c.observe ? "1" : "0") + "\nobskey=" + (c.obs_node_key ? "1" : "0") + "\nawake=" + (c.awake ? "1" : "0") + "\n";
+                     "\npass=" + c.pass + "\niata=" + c.iata + "\nobs=" + (c.observe ? "1" : "0") + "\nobskey=" + (c.obs_node_key ? "1" : "0") +
+                     "\nobsserver=" + c.obs_server + "\nobsuser=" + c.obs_user + "\nobspass=" + c.obs_pass +
+                     "\nobsiata=" + c.obs_iata + "\nawake=" + (c.awake ? "1" : "0") + "\n";
   // holds the broker password: created 0600 (not chmod'ed after writing), and tightened if it already existed
   int fd = ::open(confPath().c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
   if (fd < 0) return;
@@ -83,17 +99,18 @@ void MqttFeed::setConfig(const FeedConfig& c) {
   {
     std::lock_guard<std::mutex> lk(_m);
     same = _cfg.on == c.on && _cfg.server == c.server && _cfg.user == c.user && _cfg.pass == c.pass &&
-           _cfg.iata == c.iata && _cfg.observe == c.observe && _cfg.obs_node_key == c.obs_node_key;
+           _cfg.iata == c.iata && _cfg.observe == c.observe && _cfg.obs_node_key == c.obs_node_key &&
+           _cfg.obs_server == c.obs_server && _cfg.obs_user == c.obs_user && _cfg.obs_pass == c.obs_pass &&
+           _cfg.obs_iata == c.obs_iata;
     _cfg = c;
   }
   save();
   if (!same) restart();
 }
 
-std::string MqttFeed::status() {
+std::string MqttFeed::status(bool obs) {
   std::lock_guard<std::mutex> lk(_m);
-  if (_cfg.observe && _cfg.obs_node_key && !_obs_status.empty()) return _status + " \xC2\xB7 observer: " + _obs_status;
-  return _status;
+  return obs ? _obs_status : _status;
 }
 void MqttFeed::setStatus(const std::string& s, uint32_t gen, bool obs) {
   std::lock_guard<std::mutex> lk(_m);
@@ -114,7 +131,7 @@ static std::string hostOf(const std::string& url) {   // the token's audience
 
 bool MqttFeed::nodeToken(const std::string& key, std::string* token) {
   std::lock_guard<std::mutex> lk(_m);
-  if (!_tok.empty() && _tok_key == key && _tok_aud == hostOf(_cfg.server) && uint32_t(time(nullptr)) + 300 < _tok_exp) {
+  if (!_tok.empty() && _tok_key == key && _tok_aud == hostOf(_cfg.obs_server) && uint32_t(time(nullptr)) + 300 < _tok_exp) {
     *token = _tok;
     return true;
   }
@@ -127,13 +144,13 @@ bool MqttFeed::tokenWanted(std::string* key, std::string* aud) {
   if (!_tok_want || _id.id.empty()) return false;
   _tok_want = false;
   *key = _id.id;
-  *aud = hostOf(_cfg.server);
+  *aud = hostOf(_cfg.obs_server);
   return true;
 }
 
 void MqttFeed::setToken(const std::string& key, const std::string& token, uint32_t exp) {
   std::lock_guard<std::mutex> lk(_m);
-  _tok = token; _tok_key = key; _tok_exp = exp; _tok_aud = hostOf(_cfg.server); _tok_err.clear();
+  _tok = token; _tok_key = key; _tok_exp = exp; _tok_aud = hostOf(_cfg.obs_server); _tok_err.clear();
 }
 
 void MqttFeed::tokenFailed(const std::string& why) {
@@ -190,7 +207,7 @@ void MqttFeed::setIdentity(const ObsIdentity& id) {
 // that would re-publish other observers' packets, and with two such apps on a broker, loop (see MqttFeed.h).
 void MqttFeed::observe(const uint8_t* raw, size_t len, int8_t snr4, int8_t rssi) {
   if (len < 2) return;
-  { std::lock_guard<std::mutex> lk(_m); if (!_cfg.on || !_cfg.observe || _id.id.empty()) return; }   // (cheap: every RX)
+  { std::lock_guard<std::mutex> lk(_m); if (!_cfg.observe || _cfg.obs_server.empty() || _id.id.empty()) return; }   // (cheap: every RX)
   uint8_t hdr = raw[0], route = hdr & 3, type = (hdr >> 2) & 15;
   size_t i = 1;
   if (route == 0 || route == 3) i += 4;   // transport codes
@@ -214,7 +231,7 @@ void MqttFeed::observe(const uint8_t* raw, size_t len, int8_t snr4, int8_t rssi)
   char snr[16]; snprintf(snr, sizeof(snr), "%.2f", snr4 / 4.0);
   std::string s = std::string(snr); while (s.back() == '0') s.pop_back(); if (s.back() == '.') s += '0';
   std::lock_guard<std::mutex> lk(_m);
-  if (!_cfg.on || !_cfg.observe || _id.id.empty()) return;
+  if (!_cfg.observe || _cfg.obs_server.empty() || _id.id.empty()) return;
   std::string js = "{\"timestamp\":\"" + iso + "\",\"hash\":\"" + hash + "\",\"origin\":\"" + jsonEsc(_id.name) +
                    "\",\"type\":\"PACKET\",\"direction\":\"rx\",\"time\":\"" + hms + "\",\"date\":\"" + dmy +
                    "\",\"len\":\"" + std::to_string(len) + "\",\"packet_type\":\"" + std::to_string(type) +
@@ -225,17 +242,17 @@ void MqttFeed::observe(const uint8_t* raw, size_t len, int8_t snr4, int8_t rssi)
   _out.emplace_back(_id.id, std::move(js));
 }
 
-std::string MqttFeed::liveStatus(const FeedConfig& c, bool read_denied, int role) {
+std::string MqttFeed::liveStatus(const FeedConfig& c, bool obs) {
   uint32_t n = _count, m = _sent;
-  std::string cnt = std::to_string(n) + " packet" + (n == 1 ? "" : "s");
-  std::string snt = m ? std::to_string(m) + " sent" : "observing";   // QoS 0: written, not confirmed
-  if (role == 0) return c.iata + " \xC2\xB7 " + cnt;
-  if (role == 1) return snt;
-  std::string s = c.iata + " \xC2\xB7 ";
-  if (!read_denied && n) s += cnt + " \xC2\xB7 ";
-  s += snt;
-  if (read_denied) s += " (no read access)";
-  return s;
+  if (obs) return c.obs_iata + " \xC2\xB7 " + (m ? std::to_string(m) + " sent" : std::string("observing"));   // QoS 0: written, not confirmed
+  return c.iata + " \xC2\xB7 " + std::to_string(n) + " packet" + (n == 1 ? "" : "s");
+}
+
+// Both on, same broker, region and user / password login: one connection reads and publishes (a node-key login
+// can't share: brokers ignore its SUBSCRIBE).
+bool shared(const FeedConfig& c) {
+  return c.on && c.observe && !c.server.empty() && !c.obs_node_key && c.obs_server == c.server &&
+         c.obs_iata == c.iata && c.obs_user == c.user && c.obs_pass == c.pass;
 }
 
 void MqttFeed::restart() {
@@ -245,17 +262,17 @@ void MqttFeed::restart() {
   if (_t.joinable()) _t.detach();
   if (_t2.joinable()) _t2.detach();
   FeedConfig c = config();
-  { std::lock_guard<std::mutex> lk(_m); _obs_status.clear(); }
-  if (!c.on || c.server.empty()) { setStatus("Off", g); return; }
+  bool feed = c.on && !c.server.empty(), obs = c.observe && !c.obs_server.empty() && !shared(c);
+  setStatus("Off", g, false); setStatus("Off", g, true);
   _count = 0; _sent = 0;
   { std::lock_guard<std::mutex> lk(_m); _out.clear(); }
 #ifdef __EMSCRIPTEN__
   // web: JSPI tasks instead of threads (Coop.h); the same run() / session() code
-  coopSpawn([this, c, g]() { run(c, g, false); });
-  if (c.observe && c.obs_node_key) coopSpawn([this, c, g]() { run(c, g, true); });
+  if (feed) coopSpawn([this, c, g]() { run(c, g, false); });
+  if (obs) coopSpawn([this, c, g]() { run(c, g, true); });
 #else
-  _t = std::thread([this, c, g]() { run(c, g, false); });
-  if (c.observe && c.obs_node_key) _t2 = std::thread([this, c, g]() { run(c, g, true); });
+  if (feed) _t = std::thread([this, c, g]() { run(c, g, false); });
+  if (obs) _t2 = std::thread([this, c, g]() { run(c, g, true); });
 #endif
 }
 
@@ -266,6 +283,7 @@ void MqttFeed::run(FeedConfig c, uint32_t gen, bool obs) {
     setStatus("Connecting", gen, obs);
     int r = session(c, gen, obs);
     if (r == 2) continue;          // node key changed / token renewal: reconnect now
+    if (r == 3) break;             // refused: retrying won't help (the status says why) until settings change
     if (r == 1) backoff = 5;       // it was up a while: retry soon
     for (int i = 0; i < backoff * 10 && _gen == gen; i++) napMs(100);
     if (backoff < 60) backoff *= 2;
@@ -316,12 +334,17 @@ std::string jsonString(const std::string& js, const char* key) {
 }
 
 int MqttFeed::session(const FeedConfig& c, uint32_t gen, bool obs) {
-  // publishes: the observer's own connection, or the feed's when observing with the feed login
-  const bool pubr = obs || (c.observe && !c.obs_node_key);
-  auto st = [&](const std::string& t) { setStatus(t, gen, obs); };
-  std::string user = c.user, pass = c.pass;
+  // the observer's connection only publishes, the feed's only subscribes (and publishes too when shared)
+  const bool both = !obs && shared(c);
+  const bool pubr = obs || both;
+  const std::string& server = obs ? c.obs_server : c.server;
+  const std::string& iata = obs ? c.obs_iata : c.iata;
+  const bool node_key = obs && c.obs_node_key;
+  bool up = false, accepted = false, again = false;
+  auto st = [&](const std::string& t) { setStatus(t, gen, obs); if (both) setStatus(t.rfind("Error", 0) == 0 || !up ? t : liveStatus(c, true), gen, true); };
+  std::string user = obs ? c.obs_user : c.user, pass = obs ? c.obs_pass : c.pass;
   uint32_t tok_exp = 0;
-  if (obs) {   // node-key login: wait for the node and a token it signed
+  if (node_key) {   // node-key login: wait for the node and a token it signed
     for (;;) {
       if (_gen != gen) return 0;
       ObsIdentity id; std::string terr; { std::lock_guard<std::mutex> lk(_m); id = _id; terr = _tok_err; }
@@ -331,8 +354,14 @@ int MqttFeed::session(const FeedConfig& c, uint32_t gen, bool obs) {
       napMs(300);
     }
   }
+  while (obs && !node_key) {   // user / password login: still wait for the node (its key names our topics)
+    if (_gen != gen) return 0;
+    { std::lock_guard<std::mutex> lk(_m); if (!_id.id.empty()) break; }
+    st("waiting for the node");
+    napMs(300);
+  }
   std::string err;   // plain MQTT, TLS (mqtts://) or WebSocket (ws://, wss://): see openFeedTransport
-  std::unique_ptr<Transport> sp(openFeedTransport(c.server, &err, 8000));
+  std::unique_ptr<Transport> sp(openFeedTransport(server, &err, 8000));
   if (!sp) { st("Error: " + (err.empty() ? "can't connect" : err)); return 0; }
   Transport& s = *sp;
   auto started = std::chrono::steady_clock::now();
@@ -342,9 +371,9 @@ int MqttFeed::session(const FeedConfig& c, uint32_t gen, bool obs) {
   std::vector<uint8_t> v;
   putStr(v, "MQTT"); v.push_back(4);
   ObsIdentity me; { std::lock_guard<std::mutex> lk(_m); me = _id; }
-  if (obs && user != "v1_" + me.id) return 2;   // the node changed while connecting
+  if (node_key && user != "v1_" + me.id) return 2;   // the node changed while connecting
   bool will = pubr && !me.id.empty();   // observer: the broker marks us offline if we vanish
-  std::string stopic = "meshcore/" + c.iata + "/" + me.id + "/status";
+  std::string stopic = "meshcore/" + iata + "/" + me.id + "/status";
   uint8_t flags = 0x02 | (user.empty() ? 0 : 0x80) | (pass.empty() ? 0 : 0x40) | (will ? 0x24 : 0);   // will, retained
   v.push_back(flags); v.push_back(0); v.push_back(60);   // keep alive 60 s
   putStr(v, cid);
@@ -355,7 +384,6 @@ int MqttFeed::session(const FeedConfig& c, uint32_t gen, bool obs) {
   if (!s.write(f.data(), f.size())) { st("Error: write failed"); return 0; }
 
   std::vector<uint8_t> in;
-  bool up = false, accepted = false, read_denied = false, again = false;
   // Observer: we publish only as 'me', the key in our will (a new key = a new connection). Messages on topics
   // with our key are our own, back through the subscription: dropped below (MqttFeed.h, LOOPS rule 3).
   // (the feed's connection checks the current key per message: the node may connect after it did)
@@ -368,7 +396,7 @@ int MqttFeed::session(const FeedConfig& c, uint32_t gen, bool obs) {
   // healthy = it stayed up a while (a broker that drops us right after CONNACK still backs off)
   auto result = [&]() { return up && std::chrono::steady_clock::now() - started > std::chrono::seconds(30) ? 1 : 0; };
   auto last_ping = std::chrono::steady_clock::now(), last_rx = last_ping;
-  std::string topic = "meshcore/" + c.iata + "/+/packets";
+  std::string topic = "meshcore/" + iata + "/+/packets";
   while (_gen == gen) {
     uint8_t buf[2048];
     int n = s.read(buf, sizeof(buf), pubr ? 200 : 1000);
@@ -386,10 +414,14 @@ int MqttFeed::session(const FeedConfig& c, uint32_t gen, bool obs) {
       const uint8_t* b = in.data() + i;
       if (type == 0x20) {   // CONNACK
         if (len < 2 || b[1] != 0) {
-          if (obs) { std::lock_guard<std::mutex> lk(_m); _tok.clear(); }   // a fresh token next time
-          st(b[1] == 4 || b[1] == 5 ? std::string("Error: login refused") + (obs ? " (node key)" : "")
-                                     : "Error: refused (" + std::to_string(len >= 2 ? b[1] : 0) + ")");
-          return 0;
+          bool login = len >= 2 && (b[1] == 4 || b[1] == 5);
+          if (node_key) {   // a fresh token next time; the node key may be refused for a while (retry)
+            { std::lock_guard<std::mutex> lk(_m); _tok.clear(); }
+            st(login ? "Error: login refused (node key)" : "Error: refused (" + std::to_string(len >= 2 ? b[1] : 0) + ")");
+            return 0;
+          }
+          st(login ? "Error: login refused" : "Error: refused (" + std::to_string(len >= 2 ? b[1] : 0) + ")");
+          return login ? 3 : 0;   // a wrong user or password stays wrong: no retry
         }
         if (!obs) {   // the observer's own connection only publishes
           std::vector<uint8_t> sv{0, 1};   // packet id 1
@@ -399,14 +431,13 @@ int MqttFeed::session(const FeedConfig& c, uint32_t gen, bool obs) {
         }
         accepted = true;
         if (pubr) up = true;   // our status and packets go out below
-        st(obs ? liveStatus(c, false, 1) : pubr ? liveStatus(c, false, 2) : c.iata + " \xC2\xB7 subscribing");
+        st(obs ? liveStatus(c, true) : iata + " \xC2\xB7 subscribing");
       } else if (type == 0x90) {   // SUBACK
-        if (len >= 3 && b[2] == 0x80) {
-          if (!pubr) { st("Error: subscribe refused"); return 0; }
-          read_denied = true;   // observers may publish without read access
-        }
+        bool denied = len >= 3 && b[2] == 0x80;
+        if (denied && !both) { st("Error: no read access (this login can't subscribe)"); return 3; }
         up = true;
-        st(pubr ? liveStatus(c, read_denied, 2) : c.observe ? liveStatus(c, false, 0) : c.iata + " \xC2\xB7 connected");
+        if (denied) setStatus("Error: no read access (this login can't subscribe)", gen, false);   // shared: still publishes
+        else st(iata + " \xC2\xB7 connected");
       } else if (type == 0x30 && len >= 2) {   // PUBLISH (QoS 0)
         size_t tl = (size_t(b[0]) << 8) | b[1];
         size_t off = 2 + tl + (((in[0] >> 1) & 3) ? 2 : 0);
@@ -432,13 +463,13 @@ int MqttFeed::session(const FeedConfig& c, uint32_t gen, bool obs) {
             uint32_t cnt = ++_count;
             if (_q.size() < 200) _q.push_back(std::move(p));
             (void)cnt;
-            _status = liveStatus(c, read_denied, pubr ? 2 : 0);
+            _status = liveStatus(c, false);
           }
         }
       }
       in.erase(in.begin(), in.begin() + i + len);
     }
-    if (obs && uint32_t(time(nullptr)) + 120 > tok_exp) { again = true; break; }   // token renewal: reconnect
+    if (node_key && uint32_t(time(nullptr)) + 120 > tok_exp) { again = true; break; }   // token renewal: reconnect
     if (accepted && pubr && _gen == gen) {   // observer (a stale session publishes nothing)
       ObsIdentity cur; std::deque<std::pair<std::string, std::string>> out;
       { std::lock_guard<std::mutex> lk(_m); cur = _id; out.swap(_out); }
@@ -456,7 +487,7 @@ int MqttFeed::session(const FeedConfig& c, uint32_t gen, bool obs) {
       size_t k = 0;
       for (; ok && k < out.size(); k++) {
         if (out[k].first != me.id) continue;   // heard while another node was connected
-        if (!(ok = publish("meshcore/" + c.iata + "/" + me.id + "/packets", out[k].second, false))) break;
+        if (!(ok = publish("meshcore/" + iata + "/" + me.id + "/packets", out[k].second, false))) break;
         _sent++;
       }
       if (!ok) {   // keep what wasn't sent for the next connection
@@ -465,7 +496,7 @@ int MqttFeed::session(const FeedConfig& c, uint32_t gen, bool obs) {
         st("Error: connection lost");
         return result();
       }
-      if (!out.empty()) st(liveStatus(c, read_denied, obs ? 1 : 2));
+      if (!out.empty()) { if (both) setStatus(liveStatus(c, true), gen, true); else st(liveStatus(c, true)); }
     }
     auto now = std::chrono::steady_clock::now();
     if (now - last_rx > std::chrono::seconds(75)) {   // no PINGRESP (or anything) for 2.5 pings: half-open
@@ -498,38 +529,45 @@ int MqttFeed::session(const FeedConfig& c, uint32_t gen, bool obs) {
 
 // ---- for the UI (UITask.h, host builds) ----
 using meshsyd::MqttFeed;
-void meshsyd_feed_status(char* buf, size_t n) {
+// obs: the observer's section, else the feed's
+void meshsyd_feed_status(char* buf, size_t n, bool obs) {
   meshsyd::FeedConfig c = MqttFeed::get().config();
-  std::string s = c.server.empty() ? "Not set up" : c.on ? MqttFeed::get().status() : "Off";
+  bool on = obs ? c.observe : c.on;
+  const std::string& srv = obs ? c.obs_server : c.server;
+  std::string s = srv.empty() ? "Not set up" : on ? MqttFeed::get().status(obs) : "Off";
   snprintf(buf, n, "%s", s.c_str());
 }
+// fields: 0 server, 1 user, 2 password, 3 IATA; + 4: the observer's
 void meshsyd_feed_get(int field, char* buf, size_t n) {
   meshsyd::FeedConfig c = MqttFeed::get().config();
-  const std::string& v = field == 0 ? c.server : field == 1 ? c.user : field == 2 ? c.pass : c.iata;
-  snprintf(buf, n, "%s", v.c_str());
+  const std::string* f[] = { &c.server, &c.user, &c.pass, &c.iata, &c.obs_server, &c.obs_user, &c.obs_pass, &c.obs_iata };
+  snprintf(buf, n, "%s", field >= 0 && field < 8 ? f[field]->c_str() : "");
 }
 void meshsyd_feed_set(int field, const char* v) {
   meshsyd::FeedConfig c = MqttFeed::get().config();
   std::string s(v ? v : "");
   while (!s.empty() && s.back() == ' ') s.pop_back();
-  if (field == 0) c.server = s;
-  else if (field == 1) c.user = s;
-  else if (field == 2) c.pass = s;
-  else {   // goes into topics: letters, digits, '-' and '_' only (no '/', '+', '#')
+  std::string* f[] = { &c.server, &c.user, &c.pass, &c.iata, &c.obs_server, &c.obs_user, &c.obs_pass, &c.obs_iata };
+  if (field < 0 || field >= 8) return;
+  if (field % 4 == 3) {   // goes into topics: letters, digits, '-' and '_' only (no '/', '+', '#')
     std::string t;
     for (char ch : s) if (isalnum((unsigned char)ch) || ch == '-' || ch == '_') t += char(toupper((unsigned char)ch));
-    c.iata = t.empty() ? "OKC" : t;
+    s = t.empty() ? "OKC" : t;
   }
-  if (field == 0 && !s.empty()) c.on = true;   // setting a server turns it on
+  *f[field] = s;
+  if (field == 0 && !s.empty()) c.on = true;        // setting a server turns its section on
+  if (field == 4 && !s.empty()) c.observe = true;
   MqttFeed::get().setConfig(c);
 }
 bool meshsyd_feed_on() { return MqttFeed::get().config().on; }
+bool meshsyd_feed_any() { meshsyd::FeedConfig c = MqttFeed::get().config(); return (c.on && !c.server.empty()) || (c.observe && !c.obs_server.empty()); }
 bool meshsyd_feed_obs_node_key() { return MqttFeed::get().config().obs_node_key; }
 void meshsyd_feed_set_obs_node_key(bool on) {
   meshsyd::FeedConfig c = MqttFeed::get().config();
   c.obs_node_key = on;
   MqttFeed::get().setConfig(c);
 }
+bool meshsyd_feed_shared() { return meshsyd::shared(MqttFeed::get().config()); }
 bool meshsyd_feed_awake() { return MqttFeed::get().config().awake; }
 void meshsyd_feed_set_awake(bool on) {
   meshsyd::FeedConfig c = MqttFeed::get().config();
@@ -547,12 +585,29 @@ void meshsyd_feed_enable(bool on) {
   c.on = on;
   MqttFeed::get().setConfig(c);
 }
-// 0 off / not set up, 1 connecting, 2 up (subscribed), 3 error (retrying)
-int meshsyd_feed_state() {
+// One connection: 0 off, 1 connecting, 2 up, 3 error. All: the best of the two that are on, so a refused
+// feed login doesn't turn the chip red while the observer works (and the other way round).
+static int one_state(bool obs) {
   meshsyd::FeedConfig c = MqttFeed::get().config();
-  if (!c.on || c.server.empty()) return 0;
-  std::string s = MqttFeed::get().status();
+  if (obs ? !c.observe || c.obs_server.empty() : !c.on || c.server.empty()) return 0;
+  std::string s = MqttFeed::get().status(obs);
   if (s.rfind("Error", 0) == 0) return 3;
-  if (s.rfind("Connecting", 0) == 0 || s.find("subscribing") != std::string::npos) return 1;   // (observing counts as up)
+  if (s == "Off" || s.rfind("Connecting", 0) == 0 || s.find("subscribing") != std::string::npos ||
+      s.find("waiting") != std::string::npos || s.find("signing") != std::string::npos) return 1;
   return 2;
+}
+// Short, for the Settings row: an error first ("Feed error"), else "Connecting", else what's on ("Reading",
+// "Observing", "Reading, observing"), or "Off"
+void meshsyd_feed_short(char* buf, size_t n) {
+  int a = one_state(false), b = one_state(true);
+  if (a == 3 || b == 3) snprintf(buf, n, "%s", a == 3 && b == 3 ? "Errors" : a == 3 ? "Feed error" : "Observer error");
+  else if (a == 1 || b == 1) snprintf(buf, n, "Connecting");
+  else if (a || b) snprintf(buf, n, "%s", a && b ? "Reading, observing" : a ? "Reading" : "Observing");
+  else snprintf(buf, n, "Off");
+}
+int meshsyd_feed_state() {
+  int a = one_state(false), b = one_state(true);
+  if (a == 2 || b == 2) return 2;
+  if (a == 1 || b == 1) return 1;
+  return a == 3 || b == 3 ? 3 : 0;
 }

@@ -793,7 +793,7 @@ static int run(int argc, char** argv) {
       if (now >= next_awake) {
         next_awake = now + 1000;
         meshsyd::FeedConfig fc = meshsyd::MqttFeed::get().config();
-        int want = !the_mesh.uiOffline() && fc.on && !fc.server.empty() && fc.awake;
+        int want = !the_mesh.uiOffline() && meshsyd_feed_any() && fc.awake;
         if (want != awake) {
           awake = want;
           meshsyd_keep_awake(want);

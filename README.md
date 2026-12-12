@@ -250,9 +250,13 @@ host/build/meshsyd-desktop /dev/ttys004 --headless --script "wait 3000; shot hom
   `~/.meshsyd` or `$MESHSYD_HOME`, `MeshCore.h` types, `target.h`) and `MyMesh` as a bridge to the
   companion client: contacts/channels cached and kept fresh from pushes, sends wait for the node's
   answer, incoming events are delivered from the main loop.
-- MQTT feed (Settings › MQTT feed): subscribes to an observer broker (`meshcore/<IATA>/+/packets`, plain MQTT
-  3.1.1) and shows channel messages our radio missed (dimmed, "via MQTT"), which observers saw our messages,
-  and how far a ping or trace got. Config in `<home>/mqtt.conf` (mode 0600).
+- MQTT (Settings › MQTT), two sections, each with its own broker (presets or custom), IATA and login:
+  - Read the feed: subscribes to `meshcore/<IATA>/+/packets` (plain MQTT 3.1.1) and shows channel messages our
+    radio missed (dimmed, "via MQTT"), which observers saw our messages, and how far a ping or trace got.
+  - Act as observer: publishes what our radio hears to `meshcore/<IATA>/<node key>/packets`, logged in with the
+    node's key (a token the node signs, as public brokers want) or a user and password.
+  Same broker, IATA and user/password in both: one connection does both. A refused login stops retrying
+  until the settings change. Config in `<home>/mqtt.conf` (mode 0600).
 - Not on the host yet: recently-heard list, Bluetooth settings (shown as off). The pocket (button) view is
   board-specific and not built here.
 - `MESHSYD_TRACE_TOUCH=1` prints which LVGL object each press lands on.

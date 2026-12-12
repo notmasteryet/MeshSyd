@@ -33,15 +33,21 @@ void meshsyd_notify(const char* conv, const char* text);   // host: system notif
 void meshsyd_copy(const char* text);                       // host: to the clipboard
 void meshsyd_paste();   // host: the clipboard's text into the open field (the browser: a moment later)
 // MQTT feed settings (host/mqtt/MqttFeed.cpp). Fields: 0 server (host[:port]), 1 user, 2 password, 3 IATA.
-void meshsyd_feed_status(char* buf, size_t n);
-void meshsyd_feed_get(int field, char* buf, size_t n);
+// MQTT, two sections with their own broker: the feed (read what observers heard) and the observer (publish
+// what our radio hears). obs: the observer's.
+void meshsyd_feed_status(char* buf, size_t n, bool obs = false);
+void meshsyd_feed_get(int field, char* buf, size_t n);   // 0 server, 1 user, 2 password, 3 IATA; 4..7 the observer's
 void meshsyd_feed_set(int field, const char* v);
-bool meshsyd_feed_on();
-int  meshsyd_feed_state();   // 0 off, 1 connecting, 2 up, 3 error (retrying)
+bool meshsyd_feed_on();                 // read the feed
+bool meshsyd_feed_any();                // either section on (and set up)
+bool meshsyd_feed_shared();             // both on one connection (same broker and login)
+void meshsyd_feed_line(char* buf, size_t n);    // both sections in one line (Home)
+void meshsyd_feed_short(char* buf, size_t n);   // both, short: "Reading · Observing" (the Settings row)
+int  meshsyd_feed_state();   // both: 0 off, 1 connecting, 2 up (either), 3 error
 void meshsyd_feed_enable(bool on);
 bool meshsyd_feed_observing();          // publish what our radio hears (meshcore/<IATA>/<key>/packets)
 void meshsyd_feed_set_observe(bool on);
-bool meshsyd_feed_obs_node_key();       // observer login: the node's key (own connection) or the feed's login
+bool meshsyd_feed_obs_node_key();       // observer login: the node's key, else its own user and password
 void meshsyd_feed_set_obs_node_key(bool on);
 bool meshsyd_feed_awake();               // Android: stay awake while connected with the feed on
 void meshsyd_feed_set_awake(bool on);

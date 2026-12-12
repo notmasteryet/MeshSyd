@@ -1119,11 +1119,30 @@ static int g_feed_field = 0;
 int UITask::feedField() const { return g_feed_field; }
 void UITask::feedEdit(int field) { g_feed_field = field; show(CydScreen::FeedInput); }
 
+// Both MQTT sections in one line: "OKC · 9 packets · observer: 12 sent", "Observer: OKC · 12 sent", "Off".
+void meshsyd_feed_line(char* buf, size_t n) {
+  buf[0] = 0;
+#ifdef MESHSYD_HOST
+  char f[96] = "", o[96] = "";
+  if (meshsyd_feed_on()) meshsyd_feed_status(f, sizeof(f), false);
+  if (meshsyd_feed_observing()) meshsyd_feed_status(o, sizeof(o), true);
+  if (!strcmp(f, "Not set up")) f[0] = 0;
+  if (!strcmp(o, "Not set up")) o[0] = 0;
+  const char* os = o;
+  char fi[12] = ""; meshsyd_feed_get(3, fi, sizeof(fi));
+  size_t fl = strlen(fi);
+  if (f[0] && fl && !strncmp(o, fi, fl) && !strncmp(o + fl, " \xC2\xB7 ", 4)) os = o + fl + 4;   // same region: once
+  if (f[0] && o[0]) snprintf(buf, n, "%s \xC2\xB7 observer: %s", f, os);
+  else if (o[0]) snprintf(buf, n, "Observer: %s", o);
+  else snprintf(buf, n, "%s", f[0] ? f : "Off");
+#endif
+}
+
 void UITask::feedSummary(char* buf, size_t n) const {
   buf[0] = 0;
 #ifdef MESHSYD_HOST
-  if (!meshsyd_feed_on()) return;
-  char st[48]; meshsyd_feed_status(st, sizeof(st));
+  if (!meshsyd_feed_any()) return;
+  char st[128]; meshsyd_feed_line(st, sizeof(st));
   if (_feed_n) snprintf(buf, n, "MQTT %s \xC2\xB7 radio caught %u of %u (%u%%)", st, _feed_caught, _feed_n,
                         (unsigned)(_feed_caught * 100 / _feed_n));
   else snprintf(buf, n, "MQTT %s", st);
