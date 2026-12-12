@@ -1404,15 +1404,16 @@ void UITask::traceOpen() {
   show(CydScreen::PathEdit);
 }
 
-// Out along the hops, turn around at the last one, back the same way: a b c b a.
+// Out along the hops, turn around at the last one, back the same way: a b c b a. Or "finish": a b c, the trace
+// ends at the last hop; we get it only if we hear that hop (else the MQTT feed may show how far it got).
 void UITask::traceSend() {
   if (noLink()) return;
   if (!_pe_n) { toast("Add at least one repeater"); return; }
   uint8_t th = trace_hsz(_pe_hsz);
-  if ((2 * _pe_n - 1) * th > MAX_PATH_SIZE) { toast("Route too long to trace"); return; }
+  if ((_trace_back ? 2 * _pe_n - 1 : _pe_n) * th > MAX_PATH_SIZE) { toast("Route too long to trace"); return; }
   uint8_t path[MAX_PATH_SIZE]; int n = 0;
   for (int i = 0; i < _pe_n; i++) { memcpy(&path[n], _pe_path[i], th); n += th; }
-  for (int i = _pe_n - 2; i >= 0; i--) { memcpy(&path[n], _pe_path[i], th); n += th; }
+  if (_trace_back) for (int i = _pe_n - 2; i >= 0; i--) { memcpy(&path[n], _pe_path[i], th); n += th; }
   uint8_t flags = trace_flags(th);
   uint32_t timeout = 0;
   _trace_tag = esp_random() | 1;
@@ -2374,7 +2375,7 @@ void UITask::obsRefresh() {
     if (_screen == CydScreen::ContactDetail) _dirty = true;
   } else {
     if (_trace_tag == _obs_tag) snprintf(_trace_result, sizeof(_trace_result), "Tracing\xE2\x80\xA6%s", suf);
-    else if (_obs_failed) snprintf(_trace_result, sizeof(_trace_result), "No reply%s", suf[0] ? suf : " (a hop didn't answer, or the trace got lost)");
+    else if (_obs_failed) snprintf(_trace_result, sizeof(_trace_result), "No reply%s", suf[0] ? suf : traceNoReply());
     else return;
     if (_screen == CydScreen::PathEdit) _dirty = true;
   }
@@ -2701,7 +2702,7 @@ void UITask::coreTick(unsigned long now) {
   if (_cli_pending && now > _cli_deadline) { _cli_pending = false; consoleAppend("", "(no reply)"); }
   if (_trace_tag && now > _trace_deadline) {
     _trace_tag = 0;
-    snprintf(_trace_result, sizeof(_trace_result), "No reply (a hop didn't answer, or the trace got lost)");
+    snprintf(_trace_result, sizeof(_trace_result), "No reply%s", traceNoReply());
     if (_obs_tag && !_obs_ping) { _obs_failed = true; obsRefresh(); }
     if (_screen == CydScreen::PathEdit) _dirty = true;
   }

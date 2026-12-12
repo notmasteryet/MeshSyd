@@ -1331,7 +1331,9 @@ void UITask::buildPathEdit() {
     focusable(chip(rc, nm, C_KEY, C_TXT), pe_rm_cb, (void*)(intptr_t)i);
   }
   label(rc, I_RIGHT, &icons_14, C_TXT3);
-  chip(rc, cp ? cp->name : "back", C_CARD2, C_TXT);
+  if (_pe_trace) focusable(chip(rc, _trace_back ? "back" : "finish", C_ACC_SOFT, C_ACCENT),   // press: and back / finish
+                           [](lv_event_t* e) { g_ui->traceToggleBack(); });
+  else chip(rc, cp->name, C_CARD2, C_TXT);
   if (_pe_trace && _trace_result[0]) {
     lv_obj_t* res = small(rc, _trace_result, _trace_tag ? C_TXT2 : C_ACCENT);
     lv_label_set_long_mode(res, LV_LABEL_LONG_WRAP);

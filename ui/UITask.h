@@ -285,6 +285,7 @@ private:
   uint8_t   _pe_path[8][4];   // hop hashes (up to 4 bytes each)
   uint8_t   _pe_n = 0, _pe_hsz = 1;
   bool      _pe_trace = false;        // PathEdit builds a trace route (Settings) instead of a contact's route
+  bool      _trace_back = true;       // the trace comes back the same way (a b c b a), else finishes at the last hop
   uint32_t  _trace_tag = 0;
   unsigned long _trace_sent = 0, _trace_deadline = 0;
   char      _trace_result[120] = "";
@@ -544,6 +545,11 @@ public:
   void traceOpen();                      // Settings: build a route and trace it out and back
   void traceSend();
   bool traceMode() const { return _pe_trace; }
+  // finish: we get it only by hearing the last hop, unless that is the first one (which we hear: it took it from us)
+  const char* traceNoReply() const { return _trace_back || _pe_n < 2 || memcmp(_pe_path[_pe_n - 1], _pe_path[0], _pe_hsz) == 0
+                                            ? " (a hop didn't answer, or the trace got lost)"
+                                            : " (it finishes at the last hop: you get it only if you hear that one)"; }
+  void traceToggleBack() { _trace_back = !_trace_back; _trace_result[0] = 0; show(CydScreen::PathEdit); }
   void pathEditAdd(int contact_idx);
   void pathEditRemove(int hop);
   void pathEditSave(bool flood);

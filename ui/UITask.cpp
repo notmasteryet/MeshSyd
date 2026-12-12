@@ -2069,14 +2069,20 @@ void UITask::buildPathEdit() {
     lv_obj_add_event_cb(c, pe_rm_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
   }
   label(rc, I_RIGHT, &icons_14, C_TXT3);
-  chip(rc, cp ? cp->name : "and back", C_CARD2, C_TXT);
+  if (_pe_trace) {   // tap: and back / finish (at the last hop)
+    lv_obj_t* end = chip(rc, _trace_back ? "and back " I_SYNC : "finish " I_SYNC, C_ACC_SOFT, C_ACCENT);
+    pressable(end, C_CARD2);
+    lv_obj_add_event_cb(end, [](lv_event_t* e) { g_ui->traceToggleBack(); }, LV_EVENT_CLICKED, nullptr);
+  } else chip(rc, cp->name, C_CARD2, C_TXT);
 
   if (_pe_trace && _trace_result[0]) {
     lv_obj_t* res = label(body, _trace_result, &F12, _trace_tag ? C_TXT2 : C_ACCENT);
     lv_label_set_long_mode(res, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(res, lv_pct(100));
   }
-  lv_obj_t* hint = label(body, _pe_trace ? (_pe_n ? "Tap a hop to remove it. The trace turns around at the last one." : "Add repeaters in order, or type IDs:")
+  lv_obj_t* hint = label(body, _pe_trace ? (!_pe_n ? "Add repeaters in order, or type IDs:"
+                                       : _trace_back ? "Tap a hop to remove it. The trace turns around at the last one; tap \"and back\" to finish there."
+                                                     : "Tap a hop to remove it. The trace finishes at the last one: you get it only if you hear that hop (or see it on MQTT).")
                          : _pe_n ? "Tap a hop to remove it. Add repeaters, or type IDs:" : "No hops = direct. Add repeaters, or type IDs:", &F10, C_TXT2);
   lv_obj_set_style_text_font(hint, &inter_10, 0);
   lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
