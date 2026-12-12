@@ -392,7 +392,11 @@ bool MyMesh::start(const char* app_name, NodePrefs* prefs, std::string* err) {
     if (w->done && w->err == 0) { self = w->val; ok = true; }
     if (!_connected) break;
   }
-  if (!ok) { if (err) *err = "the node did not answer (is it running MeshCore companion firmware?)"; _connected = false; return false; }
+  if (!ok) {
+    if (err) *err = _connected ? "the node did not answer (is it running MeshCore companion firmware?)"
+                               : "the connection to the node dropped (pairing? try again)";
+    _connected = false; return false;
+  }
   memcpy(_self_pub, self.pub.data(), PUB_KEY_SIZE);
   _max_tx = int8_t(self.max_tx_power ? self.max_tx_power : 22);
   _app_name = app_name;

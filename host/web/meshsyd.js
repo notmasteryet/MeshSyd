@@ -78,45 +78,66 @@ async function openBle() {
   setMsg('Connecting to ' + (dev.name || 'the node') + '…');
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   let gatt, rx, tx, l = null;
+  let answered = false;   // the node has sent something: the link is good (until then a drop is reconnected)
   const onValue = (ev) => {
     const v = new Uint8Array(ev.target.value.buffer, ev.target.value.byteOffset, ev.target.value.byteLength);
     if (!v.length) return;
+    answered = true;
     const f = new Uint8Array(v.length + 3);   // one notification = one frame: to the serial framing
     f[0] = 0x3e; f[1] = v.length & 0xff; f[2] = v.length >> 8;
     f.set(v, 3);
     toApp(f);
   };
   // First connect after pairing: the link can drop or refuse while it is being encrypted. One more try.
-  for (let t = 0; ; t++) {
-    try {
-      gatt = await dev.gatt.connect();
-      const svc = await gatt.getPrimaryService(NUS);
-      rx = await svc.getCharacteristic(NUS_RX);
-      tx = await svc.getCharacteristic(NUS_TX);
-      tx.addEventListener('characteristicvaluechanged', onValue);
-      await tx.startNotifications();   // the node asks for its PIN here if not paired yet
-      break;
-    } catch (e) {
-      if (t >= 1) throw e;
-      console.warn('ble setup', e);
-      setMsg('Connecting to ' + (dev.name || 'the node') + ' again…');
-      try { dev.gatt.disconnect(); } catch (e2) {}
-      await sleep(1000);
+  const setup = async () => {
+    for (let t = 0; ; t++) {
+      try {
+        gatt = await dev.gatt.connect();
+        const svc = await gatt.getPrimaryService(NUS);
+        rx = await svc.getCharacteristic(NUS_RX);
+        tx = await svc.getCharacteristic(NUS_TX);
+        tx.removeEventListener('characteristicvaluechanged', onValue);   // (again after a reconnect)
+        tx.addEventListener('characteristicvaluechanged', onValue);
+        await tx.startNotifications();   // the node asks for its PIN here if not paired yet
+        break;
+      } catch (e) {
+        if (t >= 1) throw e;
+        console.warn('ble setup', e);
+        setMsg('Connecting to ' + (dev.name || 'the node') + ' again…');
+        try { dev.gatt.disconnect(); } catch (e2) {}
+        await sleep(1000);
+      }
     }
-  }
-  await sleep(300);   // just paired: let encryption settle before the first command
+    await sleep(300);   // just paired: let encryption settle before the first command
+  };
+  await setup();
+  let ready = Promise.resolve();   // writes wait for it while the link is being set up again
   // a write refused while the link isn't encrypted yet is sent again (else the app's first command is lost)
   const write = async (frame) => {
     for (let t = 0; ; t++) {
+      await ready;
       try { return await rx.writeValueWithResponse(frame); }
       catch (e) {
-        if (t >= 5 || !gatt.connected) throw e;
+        if (t >= 5 || (!gatt.connected && answered)) throw e;
         console.warn('ble write, resending', e);
         await sleep(400);
       }
     }
   };
-  dev.addEventListener('gattserverdisconnected', () => { if (link === l) linkClosed(); });
+  // Pairing often drops the link right after the first connect (Chrome on Android, Windows): until the node
+  // has answered, connect again (twice at most) instead of telling the app the link is gone; the app's own
+  // retries resend its first command.
+  let reconnects = 0;
+  dev.addEventListener('gattserverdisconnected', () => {
+    if (link !== l) return;
+    if (answered || reconnects >= 2) { linkClosed(); return; }
+    reconnects++;
+    console.warn('ble dropped before the node answered: reconnecting', reconnects);
+    ready = (async () => {
+      try { await sleep(1000); await setup(); }
+      catch (e) { console.warn('ble reconnect', e); if (link === l) linkClosed(); }
+    })();
+  });
   let pending = new Uint8Array(0);
   let chain = Promise.resolve();
   l = {
