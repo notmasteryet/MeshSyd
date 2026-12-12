@@ -171,6 +171,7 @@ def handle(cmd, out, later):
             lpp = bytes([1, 116]) + struct.pack(">H", 392) + bytes([1, 103]) + struct.pack(">h", 215)   # 3.92 V, 21.5 C
             lpp += bytes([1, 136]) + (354930).to_bytes(3, 'big', signed=True) + (-974650).to_bytes(3, 'big', signed=True) + (36500).to_bytes(3, 'big', signed=True)
             lpp += bytes([2, 104, 87])   # humidity 43.5 %, channel 2
+            lpp += bytes(-(len(lpp) + 4) % 16)   # zero padding, as a real node's decrypted reply (16-byte blocks)
             later(1.4, bytes([0x8C, 0]) + struct.pack("<I", tag) + lpp)
     elif c == 11:  # SET_RADIO_PARAMS [freq, bw, sf, cr, repeat]: repeat only on the allowed frequencies
         f = struct.unpack("<I", cmd[1:5])[0]

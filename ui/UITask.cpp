@@ -1873,9 +1873,9 @@ void UITask::buildTelemetry() {
     lv_obj_set_style_border_width(r, lv_obj_get_child_cnt(card) > 1 ? DPS(1) : 0, 0);
     lv_obj_set_style_border_color(r, lv_color_hex(C_BORDER), 0);
     lv_obj_t* kl = label(r, k, &F12, C_TXT2);
-    lv_obj_set_width(kl, DPS(90));
+    lv_obj_set_width(kl, DPS(84));
     lv_obj_t* vl = label(r, v, &F12, C_TXT);
-    lv_label_set_long_mode(vl, LV_LABEL_LONG_DOT);
+    one_line(vl);   // (a long value, e.g. a location, ends in "..." instead of wrapping)
     lv_obj_set_flex_grow(vl, 1);
     lv_obj_set_style_text_align(vl, LV_TEXT_ALIGN_RIGHT, 0);
   };
@@ -1883,7 +1883,9 @@ void UITask::buildTelemetry() {
   int n = snprintf(v, sizeof(v), "%lu.%lu s", _tm_rtt / 1000, (_tm_rtt % 1000) / 100);
   if (_tm_has_snr) snprintf(v + n, sizeof(v) - n, " \xC2\xB7 SNR %d dB", _tm_snr);
   add("Round trip", v);
+  int items = 0;
   for (int i = 0; i + 2 <= _tm_len; ) {   // [channel][type][value...]; channel 1 = the node itself
+    if (_tm_data[i] == 0) break;   // channel 0: the encryption's zero padding after the data (MeshCore uses 1 and up)
     char k[24], kk[32];
     int sz = meshsyd_lpp_item(_tm_data[i + 1], &_tm_data[i + 2], k, sizeof(k), v, sizeof(v));
     if (sz == 0 || i + 2 + sz > _tm_len) break;
@@ -1892,9 +1894,10 @@ void UITask::buildTelemetry() {
     if (ch == 1 && _tm_data[i + 1] == 103) snprintf(k, sizeof(k), "Temperature");
     if (ch > 1) snprintf(kk, sizeof(kk), "%s %u", k, ch); else snprintf(kk, sizeof(kk), "%s", k);
     add(kk, v);
+    items++;
     i += 2 + sz;
   }
-  if (_tm_len <= 4) {
+  if (items <= 1) {   // battery only (or nothing): what they allow us
     lv_obj_t* l = label(body, "They share only what's above.", &F10, C_TXT2);
     lv_obj_set_style_text_font(l, &inter_10, 0);
   }

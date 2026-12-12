@@ -1158,6 +1158,7 @@ void UITask::buildTelemetry() {
   if (_tm_has_snr) snprintf(v + n, sizeof(v) - n, " \xC2\xB7 SNR %d dB", _tm_snr);
   add("Round trip", v);
   for (int i = 0; i + 2 <= _tm_len; ) {
+    if (_tm_data[i] == 0) break;   // channel 0: the encryption's zero padding after the data
     char nm[24];
     int sz = meshsyd_lpp_item(_tm_data[i + 1], &_tm_data[i + 2], nm, sizeof(nm), v, sizeof(v));
     if (sz == 0 || i + 2 + sz > _tm_len) break;
