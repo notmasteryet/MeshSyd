@@ -17,8 +17,8 @@ android {
         if (KITKAT) { multiDexEnabled true; versionNameSuffix '-kitkat' }
         manifestPlaceholders = [appClass: KITKAT ? 'androidx.multidex.MultiDexApplication' : 'android.app.Application']
         targetSdk 34
-        versionCode 8
-        versionName '0.6'
+        versionCode 9
+        versionName '0.7'
         // Fire HD 8 (12th gen) is arm64. Release builds can add 'armeabi-v7a' (older Fires) and 'x86_64' (emulator).
         ndk { abiFilters(*(project.findProperty('meshsydAbis') ?: (KITKAT ? 'armeabi-v7a' : 'arm64-v8a')).split(',')) }
         externalNativeBuild { cmake { arguments '-DANDROID_STL=c++_shared' } }
