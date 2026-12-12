@@ -841,6 +841,13 @@ EM_JS(void, web_clipboard_read, (), {
 void meshsyd_paste() { web_clipboard_read(); }
 // Copy, cut and paste in text fields: the page's copy/cut/paste events (web/meshsyd.js) call these.
 extern "C" {
+// The browser's Back (web/meshsyd.js): the app's back, as the BOOT button; 0 = nothing to go back to (the page
+// then goes back in the browser's history).
+EMSCRIPTEN_KEEPALIVE int meshsyd_web_back() {
+  if (!ui_task.canGoBack() && !ui_task.textInputActive()) return 0;
+  user_btn.pending = BUTTON_EVENT_CLICK;
+  return 1;
+}
 EMSCRIPTEN_KEEPALIVE void meshsyd_web_paste(const char* utf8) { if (ui_task.textInputActive() && utf8) ui_task.textInput(utf8); }
 EMSCRIPTEN_KEEPALIVE const char* meshsyd_web_copy(int cut) {   // the open field's text, or null
   static std::string held;

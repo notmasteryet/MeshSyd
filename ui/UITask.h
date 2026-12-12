@@ -501,6 +501,7 @@ public:
   CydScreen screen() const { return _screen; }
   const uint8_t* detailKey() const { return _detail_pub; }   // the open contact's key
   void goBack();            // pocket view: encoder long-press
+  bool canGoBack() const;   // goBack() would do something (a dialog, a screen to go back to, not Home)
   void makeFonts();
   void resize(int w, int h, bool force = false); // touch view on desktop/Android: window resized, device rotated;
                                                   // force: rebuild anyway (new density / fonts)

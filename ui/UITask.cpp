@@ -2851,6 +2851,8 @@ void UITask::buildSettings() {
 // =====================================================================
 // BOOT click / Android back: close a dialog, else do what the screen's back (or close) button does, else
 // go Home; on Home the screen goes off (not on desktop/Android: the system handles the display there).
+bool UITask::canGoBack() const { return g_modal || g_has_back || _screen != CydScreen::Home; }
+
 void UITask::goBack() {
   if (g_modal) { close_modal(); g_time_lbl = nullptr; return; }
   if (g_has_back) { show(g_back); return; }

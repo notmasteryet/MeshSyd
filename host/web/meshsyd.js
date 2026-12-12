@@ -183,6 +183,16 @@ async function connect(kind) {
   }
 }
 
+// The browser's Back (and Android's back gesture) = the app's back: one extra history entry stands in front of
+// the page; Back pops it, the app goes back, the entry is pushed again. With nothing to go back to in the app
+// (Home, or the connect screen), Back leaves the page as usual.
+history.pushState({ meshsyd: 1 }, '');
+addEventListener('popstate', () => {
+  const running = $('connect').style.display === 'none';
+  if (running && Module._meshsyd_web_back && Module._meshsyd_web_back()) history.pushState({ meshsyd: 1 }, '');
+  else history.back();
+});
+
 // ---- called by the app (EM_JS in main_sdl.cpp) ----
 Module.meshsydLinkWrite = (bytes) => { if (!link) return false; link.send(bytes); return true; };
 Module.meshsydStatus = (code, msg) => {
