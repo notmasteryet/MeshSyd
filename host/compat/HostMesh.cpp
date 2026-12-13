@@ -449,7 +449,8 @@ bool MyMesh::start(const char* app_name, NodePrefs* prefs, std::string* err) {
   _connected = true;
   _rpt = false; _offline = false;
   _gps_set = -1; _gps_fix = false; _next_vars = 0;   // a different node may have been connected before
-  if (probeRepeater(500)) return startRepeater(prefs);   // a repeater's USB console, not a companion
+  const bool console = _c.transport().mayBeConsole();
+  if (console && probeRepeater(500)) return startRepeater(prefs);   // a repeater's USB console, not a companion
   if (_connected && _c.transport().setDtr(true)) {   // nRF52 (RAK, T114...): its USB console speaks only with DTR up
     delay(150);
     if (probeRepeater(600)) return startRepeater(prefs);
@@ -465,7 +466,7 @@ bool MyMesh::start(const char* app_name, NodePrefs* prefs, std::string* err) {
     if (w->done && w->err == 0) { self = w->val; ok = true; }
     if (!_connected) break;
   }
-  if (!ok && _connected && probeRepeater(1500)) return startRepeater(prefs);   // a console that was still booting
+  if (!ok && _connected && console && probeRepeater(1500)) return startRepeater(prefs);   // a console that was still booting
   if (!ok) {
     if (err) *err = _connected ? "the node did not answer (is it running MeshCore companion firmware?)"
                                : "the connection to the node dropped (pairing? try again)";

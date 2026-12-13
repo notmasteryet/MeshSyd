@@ -220,6 +220,7 @@ public class MeshSydActivity extends SDLActivity {
     private void cancel() {   // Bluetooth / USB only: a TCP attempt is the native side's, it times out
         BleLink.stop(this);
         UsbLink.stop(this);
+        if (!pending.startsWith("tcp:") && !pending.startsWith("offline:")) NodeLink.nativeCancel();   // (else the next link carries on with it)
         message = "";
         showList();
     }

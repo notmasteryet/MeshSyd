@@ -29,6 +29,11 @@ public:
     env->DeleteLocalRef(a);
     return ok;
   }
+  bool mayBeConsole() override {   // USB yes, Bluetooth no (only USB links install the DTR hook)
+    if (!_cls || !_usb) return false;
+    JNIEnv* env = (JNIEnv*)SDL_AndroidGetJNIEnv();
+    return env->CallStaticBooleanMethod(_cls, _usb);
+  }
   bool setDtr(bool on) override {
     if (state() != 1 || !_cls || !_dtr) return false;
     JNIEnv* env = (JNIEnv*)SDL_AndroidGetJNIEnv();
@@ -36,6 +41,7 @@ public:
   }
   int read(uint8_t* buf, size_t cap, int timeout_ms) override {
     std::unique_lock<std::mutex> lk(_m);
+    if (_cancelled) return -1;   // the user cancelled this attempt (its link may be a new one already)
     if (_q.empty() && _state == 1 && timeout_ms > 0)
       _cv.wait_for(lk, std::chrono::milliseconds(timeout_ms), [&] { return !_q.empty() || _state != 1; });
     if (_q.empty()) return _state == -1 ? -1 : 0;
@@ -73,6 +79,21 @@ public:
     _cls = (jclass)env->NewGlobalRef(cls);
     _write = env->GetStaticMethodID(_cls, "write", "([B)Z");
     _dtr = env->GetStaticMethodID(_cls, "setDtr", "(Z)Z");
+    _usb = env->GetStaticMethodID(_cls, "isUsb", "()Z");
+  }
+  // The connection screen's Cancel: the attempt running now (or waiting for its link) must end, and quietly;
+  // the next link the user opens is a new attempt's.
+  void cancel() {
+    { std::lock_guard<std::mutex> lk(_m); _cancelled = true; if (_state == 1 || _state == 0) _state = -1; _q.clear(); }
+    _cv.notify_all();
+  }
+  // The attempt ended: was it cancelled? Then nothing is reported, and a link opened since then is kept.
+  bool ackCancel() {
+    std::lock_guard<std::mutex> lk(_m);
+    if (!_cancelled) return false;
+    _cancelled = false;
+    if (_state == -1) { _state = 0; _q.clear(); }
+    return true;
   }
   // After a failed attempt: forget it (state, queued bytes) and wait for the next choice.
   void reset() {
@@ -103,10 +124,11 @@ private:
   std::mutex _m;
   std::condition_variable _cv;
   std::deque<uint8_t> _q;
+  bool _cancelled = false;
   int _state = 0;   // 0 waiting, 1 open, -1 failed/unplugged/disconnected, -2 user quit, 2 TCP target given, 3 offline
   std::string _tcp;
   jclass _cls = nullptr;
-  jmethodID _write = nullptr, _dtr = nullptr;
+  jmethodID _write = nullptr, _dtr = nullptr, _usb = nullptr;
 };
 
 AndroidLinkTransport g_link;
@@ -115,6 +137,7 @@ AndroidLinkTransport g_link;
 
 extern "C" JNIEXPORT void JNICALL Java_com_meshsyd_app_NodeLink_nativeInit(JNIEnv* env, jclass cls) { g_link.init(env, cls); }
 extern "C" JNIEXPORT void JNICALL Java_com_meshsyd_app_NodeLink_nativeOnState(JNIEnv*, jclass, jint s) { g_link.setState(s); }
+extern "C" JNIEXPORT void JNICALL Java_com_meshsyd_app_NodeLink_nativeCancel(JNIEnv*, jclass) { g_link.cancel(); }
 extern "C" JNIEXPORT void JNICALL Java_com_meshsyd_app_NodeLink_nativeOnData(JNIEnv* env, jclass, jbyteArray a) {
   jsize n = env->GetArrayLength(a);
   jbyte* p = env->GetByteArrayElements(a, nullptr);
@@ -153,7 +176,10 @@ meshsyd::Transport* androidLinkTransport(std::string* err, std::string* label, s
 
 // The connection screen (MeshSydActivity) follows these: an attempt failed (show the screen with why),
 // the node answered (hide it, remember the node's name in Recent), or go back to it (restart the app).
-void androidConnectFailed(const std::string& why) { g_link.reset(); g_link.callJava("onConnectFailed", why); }
+void androidConnectFailed(const std::string& why) {
+  if (g_link.ackCancel()) return;   // the user cancelled it: they're on the connection screen already
+  g_link.reset(); g_link.callJava("onConnectFailed", why);
+}
 // id: the node's data folder (first 4 key bytes, hex), "!" in front when it's opened offline
 void androidConnected(const std::string& node_name, const std::string& id, bool offline) {
   g_link.callJava2("onConnected", node_name, (offline ? "!" : "") + id);

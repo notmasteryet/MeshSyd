@@ -11,6 +11,7 @@ public final class NodeLink {
     static native void nativeInit();
     static native void nativeOnData(byte[] data);
     static native void nativeOnState(int state);
+    static native void nativeCancel();   // Cancel on the connection screen: the running attempt ends quietly
     static native void nativeSetTcpTarget(String target);
     static native void nativeOpenOffline(String id);   // browse a node's saved data (no link)
     static native void nativeSetImeInset(int px);
@@ -29,6 +30,7 @@ public final class NodeLink {
     /** USB serial: DTR (a repeater's nRF52 console speaks only with it up). false: not USB. */
     interface Dtr { boolean set(boolean on); }
     static volatile Dtr dtr;
+    public static boolean isUsb() { return dtr != null; }
     public static boolean setDtr(boolean on) {
         Dtr d = dtr;
         return d != null && d.set(on);

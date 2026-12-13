@@ -28,6 +28,8 @@ public:
   virtual int read(uint8_t* buf, size_t cap, int timeout_ms) = 0;
   // Serial ports: raise/drop DTR (nRF52 USB consoles stay silent while it's low). false: not a serial port.
   virtual bool setDtr(bool on) { (void)on; return false; }
+  // Could a repeater's text console be on the other end? (Not on Bluetooth: always a companion.)
+  virtual bool mayBeConsole() { return true; }
 };
 
 using PubKey = std::array<uint8_t, proto::kPubKeySize>;
