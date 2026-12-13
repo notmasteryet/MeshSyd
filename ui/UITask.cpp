@@ -493,8 +493,16 @@ void UITask::buildHome() {
   // clock
   lv_obj_t* clk = col(left, lv_pct(100), LV_SIZE_CONTENT, 2);
   lv_obj_set_flex_align(clk, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  char hm[8]; fmt_hm(clock_valid() ? now_epoch() : 0, hm, sizeof(hm));
-  label(clk, hm, &inter_46b, the_mesh.clock_trusted ? C_TXT : C_TXT3);
+  char hm[12]; const char* ap;
+  fmt_hm_parts(clock_valid() ? now_epoch() : 0, hm, sizeof(hm), &ap);
+  if (*ap) {   // 12-hour: "3:05" big, "PM" small beside it
+    lv_obj_t* cr = row(clk, LV_SIZE_CONTENT, 4);
+    lv_obj_set_width(cr, LV_SIZE_CONTENT);
+    lv_obj_set_flex_align(cr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+    label(cr, hm, &inter_46b, the_mesh.clock_trusted ? C_TXT : C_TXT3);
+    lv_obj_t* al = label(cr, ap, &F16B, the_mesh.clock_trusted ? C_TXT2 : C_TXT3);
+    lv_obj_set_style_pad_bottom(al, DPS(8), 0);
+  } else label(clk, hm, &inter_46b, the_mesh.clock_trusted ? C_TXT : C_TXT3);
   char date[40];
   if (clock_valid()) {
     static const char* WD[] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
@@ -740,7 +748,7 @@ void UITask::buildChats() {
 
 void UITask::chatList(lv_obj_t* parent) {
   lv_obj_t* tb = title_bar(parent, "Chats");
-  char hm[8]; fmt_hm(clock_valid() ? now_epoch() : 0, hm, sizeof(hm));
+  char hm[12]; fmt_hm(clock_valid() ? now_epoch() : 0, hm, sizeof(hm));
   lv_obj_t* tl = label(tb, hm, &F10, C_TXT2);
   lv_obj_set_style_text_font(tl, &inter_10, 0);
   icon_btn(tb, I_PLUS, 30, 26, C_CARD2, C_ACCENT, nav_cb, (void*)(intptr_t)CydScreen::ChannelName);
@@ -948,7 +956,7 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
     lv_point_t sz;   // labels sized to content ignore max_width, so size explicitly
     lv_txt_get_size(&sz, shown_txt, &F12, 0, 0, LV_COORD_MAX, rc ? LV_TEXT_FLAG_RECOLOR : LV_TEXT_FLAG_NONE);
     lv_obj_set_width(t, LV_MIN(sz.x + 1, DP(bubble_text_w())));   // sz is in real pixels
-    char meta[72]; char hm[8]; fmt_hm(m.ts, hm, sizeof(hm));
+    char meta[72]; char hm[12]; fmt_hm(m.ts, hm, sizeof(hm));
     if (m.out) {
       char st[56];
       if (m.status == 3) snprintf(st, sizeof(st), "failed");
@@ -1684,7 +1692,7 @@ void UITask::buildActivity() {
     lv_obj_t* tl = label(r, t, &F12, C_TXT);
     lv_label_set_long_mode(tl, LV_LABEL_LONG_WRAP);
     lv_obj_set_flex_grow(tl, 1);
-    char hm[8]; fmt_hm(e.ts, hm, sizeof(hm));
+    char hm[12]; fmt_hm(e.ts, hm, sizeof(hm));
     lv_obj_t* tm = label(r, e.ts ? hm : "--:--", &F10, C_TXT3);
     lv_obj_set_style_text_font(tm, &inter_10, 0);
   }
@@ -2586,60 +2594,19 @@ static void perms_modal() {
   }, cur);
 }
 
-static void tz_modal() {
-  close_modal();
-  g_modal = box(lv_layer_top(), lv_pct(100), lv_pct(100), 0x000000, 0);
-  lv_obj_set_style_bg_opa(g_modal, LV_OPA_70, 0);
-  lv_obj_add_flag(g_modal, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_t* card = col(g_modal, 200, LV_SIZE_CONTENT, 10);
-  lv_obj_center(card);
-  lv_obj_set_style_bg_color(card, lv_color_hex(C_CARD), 0);
-  lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(card, DPS(12), 0);
-  lv_obj_set_style_pad_all(card, DPS(12), 0);
-  label(card, "Time zone", &F16B, C_TXT);
-  static char opts[27 * 8];
-  opts[0] = 0;
-  for (int h = -12; h <= 14; h++) {
-    char o[12]; snprintf(o, sizeof(o), h == 0 ? "UTC" : "UTC%+d", h);
-    strcat(opts, o); if (h < 14) strcat(opts, "\n");
-  }
-  lv_obj_t* rl = lv_roller_create(card);
-  lv_roller_set_options(rl, opts, LV_ROLLER_MODE_NORMAL);
-  lv_roller_set_visible_row_count(rl, 4);
-  lv_obj_set_width(rl, lv_pct(100));
-  lv_obj_set_style_bg_color(rl, lv_color_hex(C_BG), 0);
-  lv_obj_set_style_border_width(rl, 0, 0);
-  lv_obj_set_style_text_color(rl, lv_color_hex(C_TXT2), 0);
-  lv_obj_set_style_text_font(rl, &F16B, 0);
-  lv_obj_set_style_bg_color(rl, lv_color_hex(C_ACC_SOFT), LV_PART_SELECTED);
-  lv_obj_set_style_text_color(rl, lv_color_hex(C_ACCENT), LV_PART_SELECTED);
-  lv_roller_set_selected(rl, g_ui->prefs().tz_hours + 12, LV_ANIM_OFF);
-  lv_obj_t* ok = row(card, 36, 0);
-  lv_obj_set_style_bg_color(ok, lv_color_hex(C_ACCENT), 0);
-  lv_obj_set_style_bg_opa(ok, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(ok, DPS(10), 0);
-  lv_obj_set_flex_align(ok, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  pressable(ok, 0x8AD8FF);
-  label(ok, "Done", &F12B, C_ACC_INK);
-  lv_obj_add_event_cb(ok, [](lv_event_t* e) {
-    lv_obj_t* rl = (lv_obj_t*)lv_event_get_user_data(e);
-    g_ui->prefs().tz_hours = (int8_t)lv_roller_get_selected(rl) - 12;
-    g_ui->prefsChanged();
-    close_modal();
-    g_ui->show(CydScreen::Settings);
-  }, LV_EVENT_CLICKED, rl);
-}
-
 static lv_obj_t* g_time_lbl = nullptr;
+static lv_obj_t* g_tz_lbl = nullptr;
 static void time_refresh_label() {
+  if (!g_modal) { g_time_lbl = g_tz_lbl = nullptr; return; }   // the clock dialog was closed some other way
+  if (g_tz_lbl) {
+    char z[12]; int h = g_ui->prefs().tz_hours;
+    snprintf(z, sizeof(z), h == 0 ? "UTC" : "UTC%+d", h);
+    lv_label_set_text(g_tz_lbl, z);
+  }
   if (!g_time_lbl) return;
-  char b[40], hm[8];
-  if (clock_valid()) {
-    time_t t = (time_t)now_epoch() + (time_t)g_ui->prefs().tz_hours * 3600;
-    struct tm tm; gmtime_r(&t, &tm);
-    snprintf(b, sizeof(b), "%02d:%02d:%02d", tm.tm_hour, tm.tm_min, tm.tm_sec);
-  } else { fmt_hm(0, hm, sizeof(hm)); snprintf(b, sizeof(b), "%s", hm); }
+  char b[24], hm[16]; const char* ap;
+  fmt_hm_parts(clock_valid() ? now_epoch() : 0, hm, sizeof(hm), &ap, clock_valid());
+  snprintf(b, sizeof(b), "%s%s%s", hm, *ap ? " " : "", ap);
   lv_label_set_text(g_time_lbl, b);
 }
 
@@ -2650,20 +2617,51 @@ static void time_adjust_cb(lv_event_t* e) {
   time_refresh_label();
 }
 
+static void tz_step_cb(lv_event_t* e) {   // time zone - / +: whole hours, UTC-12 .. UTC+14
+  int h = g_ui->prefs().tz_hours + (int)(intptr_t)lv_event_get_user_data(e);
+  if (h < -12 || h > 14) return;
+  g_ui->prefs().tz_hours = (int8_t)h;
+  g_ui->prefsChanged();
+  time_refresh_label();
+}
+
+// A labelled row of the clock dialog: "Time zone" ........ [controls]
+static lv_obj_t* clock_row(lv_obj_t* card, const char* name) {
+  lv_obj_t* r = row(card, 34, 6);
+  lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_t* l = label(r, name, &F12, C_TXT2);
+  one_line(l);
+  lv_obj_set_flex_grow(l, 1);
+  return r;
+}
+static lv_obj_t* clock_btn(lv_obj_t* r, const char* t, lv_coord_t w, bool on, lv_event_cb_t cb, void* ud) {
+  lv_obj_t* b = box(r, w, 30, on ? C_ACCENT : C_CARD2, 8);
+  pressable(b, on ? 0x8AD8FF : C_KEY);
+  lv_obj_center(label(b, t, &F12B, on ? C_ACC_INK : C_TXT));
+  lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
+  return b;
+}
+
+// Settings > Clock: the time (adjust, mesh time), time zone and 12/24 hour.
 static void time_modal() {
   close_modal();
   g_modal = box(lv_layer_top(), lv_pct(100), lv_pct(100), 0x000000, 0);
   lv_obj_set_style_bg_opa(g_modal, LV_OPA_70, 0);
   lv_obj_add_flag(g_modal, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_t* card = col(g_modal, 216, LV_SIZE_CONTENT, 10);
+  lv_obj_t* card = col(g_modal, 230, LV_SIZE_CONTENT, 8);
   lv_obj_center(card);
+  lv_obj_set_style_max_height(card, lv_pct(94), 0);   // short screens: the card scrolls
+  lv_obj_add_flag(card, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_style_bg_color(card, lv_color_hex(C_CARD), 0);
   lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
   lv_obj_set_style_radius(card, DPS(12), 0);
   lv_obj_set_style_pad_all(card, DPS(12), 0);
   lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  label(card, "Adjust clock", &F16B, C_TXT);
-  g_time_lbl = label(card, "", &inter_17b, C_ACCENT);
+  lv_obj_t* hr = row(card, LV_SIZE_CONTENT, 6);
+  lv_obj_set_flex_align(hr, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  label(hr, "Clock", &F16B, C_TXT);
+  g_time_lbl = label(hr, "", &inter_17b, C_ACCENT);
+  g_tz_lbl = nullptr;
   time_refresh_label();
   lv_obj_t* r = row(card, 36, 6);
   lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -2695,6 +2693,20 @@ static void time_modal() {
       g_ui->toast("Clock set to mesh time");
     }, LV_EVENT_CLICKED, nullptr);
   }
+  lv_obj_t* zr = clock_row(card, "Time zone");
+  clock_btn(zr, "\xE2\x88\x92", 34, false, tz_step_cb, (void*)(intptr_t)-1);
+  g_tz_lbl = label(zr, "", &F12B, C_TXT);
+  lv_obj_set_width(g_tz_lbl, DPS(52));
+  lv_obj_set_style_text_align(g_tz_lbl, LV_TEXT_ALIGN_CENTER, 0);
+  clock_btn(zr, "+", 34, false, tz_step_cb, (void*)(intptr_t)1);
+  time_refresh_label();
+  lv_obj_t* fr = clock_row(card, "Format");
+  for (int i = 0; i < 2; i++)
+    clock_btn(fr, i ? "24 h" : "12 h", 52, g_ui->prefs().clock_12h == (i ? 0 : 1), [](lv_event_t* e) {
+      g_ui->prefs().clock_12h = (int)(intptr_t)lv_event_get_user_data(e) == 0;
+      g_ui->prefsChanged();
+      time_modal();   // (the buttons show the new choice)
+    }, (void*)(intptr_t)i);
   lv_obj_t* hint = label(card, "After a reboot the phone app or mesh can correct the clock either way. Once confirmed, the app only moves it forward.", &F10, C_TXT2);
   lv_obj_set_style_text_font(hint, &inter_10, 0);
   lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
@@ -2706,7 +2718,7 @@ static void time_modal() {
   lv_obj_set_flex_align(ok, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   pressable(ok, 0x8AD8FF);
   label(ok, "Done", &F12B, C_ACC_INK);
-  lv_obj_add_event_cb(ok, [](lv_event_t* e) { g_time_lbl = nullptr; close_modal(); g_ui->show(CydScreen::Settings); }, LV_EVENT_CLICKED, nullptr);
+  lv_obj_add_event_cb(ok, [](lv_event_t* e) { g_time_lbl = g_tz_lbl = nullptr; close_modal(); g_ui->show(CydScreen::Settings); }, LV_EVENT_CLICKED, nullptr);
 }
 
 void UITask::buildSettings() {
@@ -2792,10 +2804,9 @@ void UITask::buildSettings() {
     g_ui->show(CydScreen::Settings);
   }, false);
 #endif
-  char tz[12]; snprintf(tz, sizeof(tz), _prefs.tz_hours == 0 ? "UTC" : "UTC%+d", _prefs.tz_hours);
-  char clk[12]; fmt_hm(clock_valid() ? now_epoch() : 0, clk, sizeof(clk));
+  char clk[32]; fmt_hm(clock_valid() ? now_epoch() : 0, clk, sizeof(clk));   // "15:37 · UTC-6"
+  snprintf(clk + strlen(clk), sizeof(clk) - strlen(clk), _prefs.tz_hours == 0 ? " \xC2\xB7 UTC" : " \xC2\xB7 UTC%+d", _prefs.tz_hours);
   settings_row(g3, I_CLOCK, C_GREEN, "Clock", clk, false, [](lv_event_t* e) { time_modal(); });
-  settings_row(g3, I_CLOCK, C_ACCENT, "Time zone", tz, false, [](lv_event_t* e) { tz_modal(); });
 #ifndef MESHSYD_HOST   // the CYD's RGB LED; the apps have none
   settings_row(g3, I_BELL, C_RED, "Message LED", _prefs.msg_led ? "On" : "Off", true, [](lv_event_t* e) {
     g_ui->prefs().msg_led = !g_ui->prefs().msg_led;
@@ -2866,7 +2877,7 @@ void UITask::buildSettings() {
 bool UITask::canGoBack() const { return g_modal || g_has_back || _screen != CydScreen::Home; }
 
 void UITask::goBack() {
-  if (g_modal) { close_modal(); g_time_lbl = nullptr; return; }
+  if (g_modal) { close_modal(); g_time_lbl = g_tz_lbl = nullptr; return; }
   if (g_has_back) { show(g_back); return; }
   if (_screen != CydScreen::Home) { show(CydScreen::Home); return; }
 #ifndef MESHSYD_HOST

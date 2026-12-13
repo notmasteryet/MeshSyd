@@ -115,7 +115,9 @@ static const char* I_BATT[] = { "\xEF\x89\x84", "\xEF\x89\x83", "\xEF\x89\x82", 
 uint32_t now_epoch();
 bool clock_valid();
 void local_tm(uint32_t epoch, struct tm* out);
-void fmt_hm(uint32_t epoch, char* buf, size_t n);
+void fmt_hm(uint32_t epoch, char* buf, size_t n);   // "15:05" or "3:05 PM" (Settings > Clock: 12/24 hour)
+// the parts, for big clocks: "15:05" + "" / "3:05" + "PM"; secs: "3:05:09"
+void fmt_hm_parts(uint32_t epoch, char* buf, size_t n, const char** ampm, bool secs = false);
 void fmt_when(uint32_t epoch, char* buf, size_t n);
 void fmt_ago(uint32_t epoch, char* buf, size_t n);
 void route_text(const ContactInfo& ci, char* buf, size_t n);

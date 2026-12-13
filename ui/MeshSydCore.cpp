@@ -31,10 +31,19 @@ void local_tm(uint32_t epoch, struct tm* out) {
   gmtime_r(&t, out);
 }
 
-void fmt_hm(uint32_t epoch, char* buf, size_t n) {
+void fmt_hm_parts(uint32_t epoch, char* buf, size_t n, const char** ampm, bool secs) {
+  *ampm = "";
   if (epoch < 1700000000UL) { snprintf(buf, n, "--:--"); return; }
   struct tm tm; local_tm(epoch, &tm);
-  snprintf(buf, n, "%02d:%02d", tm.tm_hour, tm.tm_min);
+  int h = tm.tm_hour;
+  if (g_ui->prefs().clock_12h) { *ampm = h < 12 ? "AM" : "PM"; h = h % 12 ? h % 12 : 12; }
+  if (secs) snprintf(buf, n, g_ui->prefs().clock_12h ? "%d:%02d:%02d" : "%02d:%02d:%02d", h, tm.tm_min, tm.tm_sec);
+  else snprintf(buf, n, g_ui->prefs().clock_12h ? "%d:%02d" : "%02d:%02d", h, tm.tm_min);
+}
+
+void fmt_hm(uint32_t epoch, char* buf, size_t n) {
+  const char* ap; fmt_hm_parts(epoch, buf, n, &ap);
+  if (*ap) { size_t l = strlen(buf); snprintf(buf + l, n > l ? n - l : 0, " %s", ap); }
 }
 
 // short "when" for list rows: today -> HH:MM, this week -> weekday, else d/m
@@ -115,6 +124,7 @@ void UITask::loadPrefs() {
   if (_prefs.screen_off_idx > 4) _prefs.screen_off_idx = 1;
   if (_prefs.kb_mode > 2) _prefs.kb_mode = 0;
   if (_prefs.text_size >= MESHSYD_TEXT_SIZE_N) _prefs.text_size = 5;
+  if (_prefs.clock_12h > 1) _prefs.clock_12h = 0;
 }
 
 void UITask::savePrefs() {
@@ -821,7 +831,7 @@ int UITask::msgInfo(char (*lines)[96], uint8_t* kinds, int max) const {
   if (!m || m->ts != _info_ts || max < 3) return 0;
   const CydConv& c = _convs[m->conv];
   int n = 0;
-  char hm[8]; fmt_hm(m->ts, hm, sizeof(hm));
+  char hm[12]; fmt_hm(m->ts, hm, sizeof(hm));
   if (!m->out) {
     kinds[n] = 0;
     if (m->route == 1 && m->hops) snprintf(lines[n++], 96, "Received %s \xC2\xB7 by flood, %u hop%s", hm, m->hops - 1, m->hops == 2 ? "" : "s");
@@ -1255,7 +1265,7 @@ void UITask::eventText(const CydEvent& e, char* buf, size_t n) const {
 bool UITask::advertStatus(char* buf, size_t n) const {
   if (_last_advert < 0) return false;
   const CydEvent& e = _events[_last_advert];
-  char hm[8]; fmt_hm(e.ts, hm, sizeof(hm));
+  char hm[12]; fmt_hm(e.ts, hm, sizeof(hm));
   int len = snprintf(buf, n, "Last advert %s \xC2\xB7 %s", e.ts ? hm : "--:--", e.flood ? "flood" : "nearby");
   if (e.count && len < (int)n) snprintf(buf + len, n - len, " \xC2\xB7 heard %u repeat%s", e.count, e.count == 1 ? "" : "s");
   return true;
