@@ -26,7 +26,7 @@ class BaseChatMesh;
 #define CYD_MSG_LEN 160
 #define CYD_CONSOLE_LEN 1536
 
-enum class CydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, Settings, EditName, ContactDetail, Login, Status, Console, CliInput, PathEdit, PathInput, ChannelName, ChannelKey, ChannelInfo, ContactName, ContactKey, ContactType, SharePick, Activity, MsgInfo, Neighbors, RegionName, ContactSearch, About, FeedInput, FeedSettings, RadioSettings, NodeInfo, Telemetry };
+enum class CydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, Settings, EditName, ContactDetail, Login, Status, Console, CliInput, PathEdit, PathInput, ChannelName, ChannelKey, ChannelInfo, ContactName, ContactKey, ContactType, SharePick, Activity, MsgInfo, Neighbors, RegionName, ContactSearch, About, FeedInput, FeedSettings, RadioSettings, NodeInfo, Telemetry, Repeater };
 
 #ifdef MESHSYD_HOST
 void meshsyd_notify(const char* conv, const char* text);   // host: system notification (Android), else nothing
@@ -145,6 +145,16 @@ struct CydHeard {
 // A repeater's neighbour list (REQ_TYPE_GET_NEIGHBOURS reply), strongest first.
 #define CYD_MAX_NEIGHBORS 11       // what fits one reply with 6-byte key prefixes
 struct CydNeighbor { uint8_t pub[6]; uint32_t ago; int8_t snr4; };
+// Repeater mode (host: the link is a repeater's USB console): its stats-core / -radio / -packets and clock
+struct CydRpt {
+  bool have = false;
+  unsigned long at = 0;
+  uint32_t batt_mv = 0, uptime = 0, errors = 0, queue = 0, tx_air = 0, rx_air = 0;
+  int noise = 0, rssi = 0; float snr = 0;
+  uint32_t recv = 0, sent = 0, flood_tx = 0, direct_tx = 0, flood_rx = 0, direct_rx = 0, recv_err = 0;
+  char clock[40] = "", board[32] = "", radio[40] = "", tx[8] = "";
+  uint32_t clock_epoch = 0;   // its clock (UTC) when read, at millis() 'at'; 0: unknown
+};
 
 // Carrier frequency error of what we hear from a node (it transmitted the packet itself: the
 // originator of a zero-hop packet, or the last repeater of a flood). Radios that can measure it only.
@@ -594,6 +604,15 @@ public:
   void telemetryModeCheck();                       // deny -> contact flags (battery, location): per-contact permissions apply
   uint8_t   _tm_mode_node[6] = {};      // the node telemetryModeCheck() last ran for (once per node connected)
   void sendCli(const char* cmd);
+  bool rptMode() const;            // host: a repeater's USB console is the link (Home / Repeater / Settings)
+  void rptRefresh();                 // its stats now (blocking, a few hundred ms)
+  void rptAction(int a);             // 0 advert (flood), 1 advert to neighbors, 2 set its clock, 3 reboot
+  const CydRpt& rpt() const { return _rpt; }
+  void buildRptHome();
+  void buildRepeater();
+  void buildRptStatus();
+  CydRpt _rpt;
+  unsigned long _rpt_next = 0;
   void requestNeighbors();
   void repeaterAdvert();                 // the repeater's own advert (its CLI "advert"; logs in first)
   bool onUnhandledResponse(const ContactInfo& from, uint32_t tag, const uint8_t* data, uint8_t len) override;

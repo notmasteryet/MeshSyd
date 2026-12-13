@@ -26,6 +26,14 @@ public final class NodeLink {
         return w != null && w.write(data);
     }
 
+    /** USB serial: DTR (a repeater's nRF52 console speaks only with it up). false: not USB. */
+    interface Dtr { boolean set(boolean on); }
+    static volatile Dtr dtr;
+    public static boolean setDtr(boolean on) {
+        Dtr d = dtr;
+        return d != null && d.set(on);
+    }
+
     // ---- the connection screen (MeshSydActivity), called from the native (SDL) thread ----
     static volatile MeshSydActivity activity;
 

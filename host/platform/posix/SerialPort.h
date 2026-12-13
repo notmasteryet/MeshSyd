@@ -14,6 +14,7 @@ public:
   bool isOpen() const { return _fd >= 0; }
   bool write(const uint8_t* data, size_t len) override;
   int read(uint8_t* buf, size_t cap, int timeout_ms) override;
+  bool setDtr(bool on) override;
 private:
   int _fd = -1;
 };

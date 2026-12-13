@@ -6,6 +6,7 @@ without hardware (demos, screenshots, UI work). Prints the pty path, then serves
   host/build/meshsyd-desktop /dev/ttys012
   python3 host/tools/fake_node.py --tcp 5000 # like a WiFi companion; Android emulator: 10.0.2.2:5000
   python3 host/tools/fake_node.py --burst 300   # also queue 300 Public messages (history overflow tests)
+  python3 host/tools/fake_node.py --tcp 5000 --repeater   # a repeater's USB console instead (repeater mode)
 
 Serves: device query, app start, contacts, channels, queued messages, time, radio stats, battery,
 DM sends (ACKed after ~1.2 s), channel sends, adverts, reset path. Frame layouts follow
@@ -249,8 +250,54 @@ class PtyLink:
         except OSError: time.sleep(0.2); return None
     def write(self, b): os.write(self.master, b)
 
+# --repeater: a repeater's USB console instead of a companion (simple_repeater/main.cpp): every byte is echoed
+# ('\n' dropped), '\r' ends a line (then '\n'), the reply comes as "  -> <reply>\r\n" (none for some commands).
+RPT = {"name": "Ridge Repeater", "role": "repeater", "radio": "910.525,62.5,7,5", "tx": "22", "repeat": "on",
+       "advert.interval": "120", "flood.advert.interval": "12", "lat": "35.4676", "lon": "-97.5164",
+       "public.key": "C0C1C2C3C4C5C6C7C8C9CACBCCCDCECFD0D1D2D3D4D5D6D7D8D9DADBDCDDDEDF", "guest.password": "", "owner.info": ""}
+RPT_T0 = time.time()
+def repeater_cmd(c):
+    up = int(time.time() - RPT_T0)
+    if c == "ver": return "v1.19.0 (Build: 10 Dec 2026)"
+    if c == "board": return "Heltec V3"
+    if c == "clock":
+        return time.strftime("%H:%M - %d/%m/%Y UTC", time.gmtime())
+    if c.startswith("time "): return "OK - clock set"
+    if c.startswith("get "):
+        k = c[4:]
+        return "> " + RPT[k] if k in RPT else "??: " + k
+    if c.startswith("set "):
+        k, _, v = c[4:].partition(" ")
+        if k in RPT: RPT[k] = v; return "OK"
+        return "unknown config: " + k
+    if c == "stats-core": return '{"battery_mv":%d,"uptime_secs":%d,"errors":0,"queue_len":%d}' % (4012 - up // 60, up, random.randint(0, 2))
+    if c == "stats-radio":
+        return '{"noise_floor":%d,"last_rssi":%d,"last_snr":%.2f,"tx_air_secs":%d,"rx_air_secs":%d}' % (
+            random.randint(-116, -110), random.randint(-95, -70), random.uniform(-3, 9), 40 + up // 30, 300 + up // 5)
+    if c == "stats-packets":
+        return '{"recv":%d,"sent":%d,"flood_tx":%d,"direct_tx":%d,"flood_rx":%d,"direct_rx":%d,"recv_errors":%d}' % (
+            1200 + up, 340 + up // 4, 300 + up // 5, 40, 1100 + up, 100, 7)
+    if c == "neighbors": return "A1B2C3D4:42:28\n0E0F1011:600:-12\n9A8B7C6D:3700:6"
+    if c in ("advert", "advert.zerohop"): return "OK - Advert sent"
+    if c == "reboot": return ""
+    return "Unknown command"
+
 def main():
     link = TcpLink(int(sys.argv[sys.argv.index("--tcp") + 1])) if "--tcp" in sys.argv else PtyLink()
+    if "--repeater" in sys.argv:
+        line = b""
+        while True:
+            r, _, _ = select.select(link.fds(), [], [], 0.1)
+            d = link.read(r) if r else None
+            for ch in (d or b""):
+                if ch == 10: continue
+                link.write(bytes([ch]))   # echo, as the firmware does
+                if ch != 13: line += bytes([ch]); continue
+                link.write(b"\n")
+                cmd = line.split(b"\0")[-1].decode(errors="replace").strip()   # (junk before a NUL: binary probes)
+                line = b""
+                rep = repeater_cmd(cmd)
+                if rep: link.write(b"  -> " + rep.encode() + b"\r\n")
     buf, timers = b"", []
     def out(p): link.write(b">" + struct.pack("<H", len(p)) + p)
     def later(dt, p): timers.append((time.time() + dt, p))

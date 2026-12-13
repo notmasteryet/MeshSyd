@@ -29,6 +29,11 @@ public:
     env->DeleteLocalRef(a);
     return ok;
   }
+  bool setDtr(bool on) override {
+    if (state() != 1 || !_cls || !_dtr) return false;
+    JNIEnv* env = (JNIEnv*)SDL_AndroidGetJNIEnv();
+    return env->CallStaticBooleanMethod(_cls, _dtr, jboolean(on));
+  }
   int read(uint8_t* buf, size_t cap, int timeout_ms) override {
     std::unique_lock<std::mutex> lk(_m);
     if (_q.empty() && _state == 1 && timeout_ms > 0)
@@ -67,6 +72,7 @@ public:
     if (_cls) return;
     _cls = (jclass)env->NewGlobalRef(cls);
     _write = env->GetStaticMethodID(_cls, "write", "([B)Z");
+    _dtr = env->GetStaticMethodID(_cls, "setDtr", "(Z)Z");
   }
   // After a failed attempt: forget it (state, queued bytes) and wait for the next choice.
   void reset() {
@@ -100,7 +106,7 @@ private:
   int _state = 0;   // 0 waiting, 1 open, -1 failed/unplugged/disconnected, -2 user quit, 2 TCP target given, 3 offline
   std::string _tcp;
   jclass _cls = nullptr;
-  jmethodID _write = nullptr;
+  jmethodID _write = nullptr, _dtr = nullptr;
 };
 
 AndroidLinkTransport g_link;

@@ -379,10 +379,83 @@ int MyMesh::waitSent(std::function<void(Client::Cb<SentInfo>)> send, uint32_t* a
   return si.flood ? MSG_SEND_SENT_FLOOD : MSG_SEND_SENT_DIRECT;
 }
 
+// ---- repeater mode (USB console) ----
+bool MyMesh::rptRun(const char* cmd, std::string* reply, int timeout_ms) {
+  meshsyd::Transport& t = _c.transport();
+  uint8_t b[512];
+  if (reply) reply->clear();
+  while (true) { int n = t.read(b, sizeof(b), 0); if (n < 0) { _connected = false; return false; } if (n == 0) break; }   // unasked output
+  std::string line = std::string(cmd) + "\r";
+  if (!t.write((const uint8_t*)line.data(), line.size())) { _connected = false; return false; }
+  std::string in;
+  uint32_t start = millis(), last = start;
+  bool echoed = false;
+  for (;;) {
+    int n = t.read(b, sizeof(b), 20);
+    if (n < 0) { _connected = false; return false; }
+    uint32_t now = millis();
+    if (n > 0) { in.append((const char*)b, size_t(n)); last = now; }
+    if (!echoed && in.find("\r\n") != std::string::npos) echoed = true;   // our line back, then the console's '\n'
+    bool got = in.find("  -> ") != std::string::npos;
+    bool multi = strncmp(cmd, "neighbors", 9) == 0;   // its reply has lines of its own: wait for quiet
+    if (got && in.size() >= 2 && in.compare(in.size() - 2, 2, "\r\n") == 0 && (!multi || now - last >= 60)) break;
+    if (echoed && !got && now - last >= 300) break;   // a command that answers nothing
+    if (now - start > uint32_t(timeout_ms)) { if (!echoed) return false; break; }
+  }
+  size_t r = in.find("  -> ");
+  if (reply && r != std::string::npos) {
+    *reply = in.substr(r + 5);
+    while (!reply->empty() && (reply->back() == '\n' || reply->back() == '\r')) reply->pop_back();
+  }
+  return true;
+}
+
+// Is a console on the other end? "\r" ends whatever is in its line buffer (e.g. our companion frames: they
+// hold no '\r'), then "ver" must answer. A companion ignores both (it only reads '<' frames).
+bool MyMesh::probeRepeater(int wait_ms) {
+  std::string r;
+  if (!rptRun("", &r, wait_ms)) return false;
+  if (!rptRun("ver", &r, wait_ms) || r.empty() || r == "Unknown command") return false;
+  _rpt_ver = r;
+  return true;
+}
+
+bool MyMesh::startRepeater(NodePrefs* prefs) {
+  std::string r;
+  auto get = [&](const char* key) {   // "get <key>" -> the value ("> value")
+    std::string c = std::string("get ") + key;
+    if (!rptRun(c.c_str(), &r) || r.compare(0, 2, "> ") != 0) return std::string();
+    return r.substr(2);
+  };
+  _rpt_role = get("role");
+  std::string name = get("name"), key = get("public.key"), radio = get("radio");
+  for (size_t i = 0; i < PUB_KEY_SIZE && 2 * i + 1 < key.size(); i++) _self_pub[i] = (uint8_t)strtoul(key.substr(2 * i, 2).c_str(), nullptr, 16);
+  _prefs = prefs;
+  if (prefs) {
+    snprintf(prefs->node_name, sizeof(prefs->node_name), "%s", name.empty() ? "Repeater" : name.c_str());
+    float f = 0, bw = 0; int sf = 0, cr = 0;
+    if (sscanf(radio.c_str(), "%f,%f,%d,%d", &f, &bw, &sf, &cr) == 4) { prefs->freq = f; prefs->bw = bw; prefs->sf = uint8_t(sf); prefs->cr = uint8_t(cr); }
+  }
+  _num_contacts = 0;
+  _rpt = true;
+  _offline = true;     // nothing goes to the companion side (pump, snapshots, commands)
+  _connected = true;
+  fprintf(stderr, "MeshSyd: repeater console: %s (%s, %s)\n", name.c_str(), _rpt_role.c_str(), _rpt_ver.c_str());
+  return true;
+}
+
 bool MyMesh::start(const char* app_name, NodePrefs* prefs, std::string* err) {
   _prefs = prefs;
   _connected = true;
+  _rpt = false; _offline = false;
   _gps_set = -1; _gps_fix = false; _next_vars = 0;   // a different node may have been connected before
+  if (probeRepeater(500)) return startRepeater(prefs);   // a repeater's USB console, not a companion
+  if (_connected && _c.transport().setDtr(true)) {   // nRF52 (RAK, T114...): its USB console speaks only with DTR up
+    delay(150);
+    if (probeRepeater(600)) return startRepeater(prefs);
+    _c.transport().setDtr(false);   // a companion: as before (DTR low)
+  }
+  if (!_connected) { if (err) *err = "the link closed"; return false; }
   SelfInfo self; bool ok = false;
   for (int attempt = 0; attempt < 4 && !ok; attempt++) {   // opening the port may reboot the node (~2 s)
     auto w = std::make_shared<Wait<SelfInfo>>();
@@ -392,6 +465,7 @@ bool MyMesh::start(const char* app_name, NodePrefs* prefs, std::string* err) {
     if (w->done && w->err == 0) { self = w->val; ok = true; }
     if (!_connected) break;
   }
+  if (!ok && _connected && probeRepeater(1500)) return startRepeater(prefs);   // a console that was still booting
   if (!ok) {
     if (err) *err = _connected ? "the node did not answer (is it running MeshCore companion firmware?)"
                                : "the connection to the node dropped (pairing? try again)";

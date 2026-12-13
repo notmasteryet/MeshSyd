@@ -34,6 +34,7 @@ struct ForwardTransport : Transport {
   Transport* t = nullptr;
   bool write(const uint8_t* d, size_t n) override { return t && t->write(d, n); }
   int read(uint8_t* b, size_t cap, int ms) override { return t ? t->read(b, cap, ms) : -1; }
+  bool setDtr(bool on) override { return t && t->setDtr(on); }
 };
 static ForwardTransport g_port;
 

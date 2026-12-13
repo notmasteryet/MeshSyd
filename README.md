@@ -257,6 +257,12 @@ host/build/meshsyd-desktop /dev/ttys004 --headless --script "wait 3000; shot hom
     node's key (a token the node signs, as public brokers want) or a user and password.
   Same broker, IATA and user/password in both: one connection does both. A refused login stops retrying
   until the settings change. Config in `<home>/mqtt.conf` (mode 0600).
+- Repeater mode: plug in a repeater, room server or sensor (their USB port is a text console, not the companion
+  protocol) and the app finds out by itself (it echoes; then `ver`, `get role`). Three tabs: Home (its stats
+  every 5 s: battery, uptime, noise floor, last packet, airtime, packet counts, its clock), Repeater (Console,
+  Neighbors, Advert flood / nearby only, Set its clock, Reboot) and Settings (the app's). Its own settings: in
+  the Console (`get`/`set ...`). nRF52 boards (RAK, T114...) answer only with DTR up: the probe raises it when
+  the first try gets nothing. Test without one: `fake_node.py --tcp 5000 --repeater`.
 - Not on the host yet: recently-heard list, Bluetooth settings (shown as off). The pocket (button) view is
   board-specific and not built here.
 - `MESHSYD_TRACE_TOUCH=1` prints which LVGL object each press lands on.

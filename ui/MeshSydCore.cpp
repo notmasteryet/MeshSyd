@@ -1373,6 +1373,7 @@ bool UITask::advertSend(bool flood) {
 }
 
 void UITask::sendAdvert(bool flood) {
+  if (rptMode()) { rptAction(flood ? 0 : 1); return; }   // the repeater's own advert, from its console
   if (noLink()) return;
   toast(advertSend(flood) ? (flood ? "Advert sent to the whole mesh" : "Advert sent to nearby nodes") : "Advert failed");
 }
@@ -1930,6 +1931,32 @@ void UITask::onLoginResult(const ContactInfo& contact, bool ok, uint8_t permissi
 
 // Neighbours: who the repeater hears directly (REQ_TYPE_GET_NEIGHBOURS, v0), strongest first.
 void UITask::requestNeighbors() {
+#ifdef MESHSYD_HOST
+  if (rptMode()) {   // "neighbors": "<8 hex>:<secs ago>:<snr x4>" per line, newest first, or "-none-"
+    std::string r;
+    memcpy(_detail_pub, the_mesh.selfPubKey(), 32);
+    memcpy(_nb_pub, _detail_pub, 6);
+    _nb_n = 0;
+    if (the_mesh.rptRun("neighbors", &r, 3000)) {
+      for (size_t p = 0; p < r.size() && _nb_n < CYD_MAX_NEIGHBORS; ) {
+        size_t e = r.find('\n', p); if (e == std::string::npos) e = r.size();
+        std::string ln = r.substr(p, e - p);
+        p = e + 1;
+        char hex[16]; unsigned long ago; int snr;
+        if (sscanf(ln.c_str(), "%15[0-9A-Fa-f]:%lu:%d", hex, &ago, &snr) != 3 || strlen(hex) < 8) continue;
+        CydNeighbor& nb = _nb[_nb_n++];
+        memset(nb.pub, 0, sizeof(nb.pub));
+        for (int k = 0; k < 4; k++) { char b2[3] = { hex[2 * k], hex[2 * k + 1], 0 }; nb.pub[k] = (uint8_t)strtoul(b2, nullptr, 16); }
+        nb.ago = ago; nb.snr4 = (int8_t)snr;
+      }
+    } else toast("No answer");
+    _nb_total = _nb_n;
+    _nb_pending = false;
+    _nb_at = millis();
+    _dirty = true;
+    return;
+  }
+#endif
   if (noLink()) return;
   uint8_t req[11] = { 0x06, 0, CYD_MAX_NEIGHBORS, 0, 0, 2 /* strongest first */, 6 /* key prefix bytes */ };
   uint32_t r = (uint32_t)millis() * 2654435761u ^ ++_tag_ctr;   // packet uniqueness
@@ -2203,7 +2230,102 @@ void UITask::consoleAppend(const char* prefix, const char* text) {
   _dirty = true;
 }
 
+// ---- repeater mode: the link is a repeater's USB console (host only; see MyMesh::rptRun) ----
+bool UITask::rptMode() const {
+#ifdef MESHSYD_HOST
+  return the_mesh.uiRepeater();
+#else
+  return false;
+#endif
+}
+
+#ifdef MESHSYD_HOST
+static double rpt_num(const std::string& js, const char* key) {   // {"key":123,...} -> 123 (0 when missing)
+  std::string q = std::string("\"") + key + "\":";
+  size_t p = js.find(q);
+  return p == std::string::npos ? 0 : atof(js.c_str() + p + q.size());
+}
+#endif
+
+void UITask::rptRefresh() {
+#ifdef MESHSYD_HOST
+  if (!rptMode()) return;
+  std::string r;
+  CydRpt& t = _rpt;
+  if (!t.board[0]) {   // once: what never changes while connected
+    if (the_mesh.rptRun("board", &r)) snprintf(t.board, sizeof(t.board), "%s", r.c_str());
+    if (the_mesh.rptRun("get radio", &r) && r.size() > 2) {
+      float f = 0, bw = 0; int sf = 0, cr = 0;
+      if (sscanf(r.c_str() + 2, "%f,%f,%d,%d", &f, &bw, &sf, &cr) == 4)
+        snprintf(t.radio, sizeof(t.radio), "%.3f \xC2\xB7 BW%g \xC2\xB7 SF%d/%d", f, bw, sf, cr);
+    }
+    if (the_mesh.rptRun("get tx", &r) && r.size() > 2) snprintf(t.tx, sizeof(t.tx), "%s", r.c_str() + 2);
+  }
+  if (the_mesh.rptRun("stats-core", &r)) {
+    t.batt_mv = rpt_num(r, "battery_mv"); t.uptime = rpt_num(r, "uptime_secs");
+    t.errors = rpt_num(r, "errors"); t.queue = rpt_num(r, "queue_len");
+  }
+  if (the_mesh.rptRun("stats-radio", &r)) {
+    t.noise = rpt_num(r, "noise_floor"); t.rssi = rpt_num(r, "last_rssi"); t.snr = rpt_num(r, "last_snr");
+    t.tx_air = rpt_num(r, "tx_air_secs"); t.rx_air = rpt_num(r, "rx_air_secs");
+  }
+  if (the_mesh.rptRun("stats-packets", &r)) {
+    t.recv = rpt_num(r, "recv"); t.sent = rpt_num(r, "sent"); t.flood_tx = rpt_num(r, "flood_tx");
+    t.direct_tx = rpt_num(r, "direct_tx"); t.flood_rx = rpt_num(r, "flood_rx"); t.direct_rx = rpt_num(r, "direct_rx");
+    t.recv_err = rpt_num(r, "recv_errors");
+  }
+  t.at = millis();
+  if (the_mesh.rptRun("clock", &r)) {   // "23:06 - 13/12/2026 UTC"
+    snprintf(t.clock, sizeof(t.clock), "%s", r.c_str());
+    int hh, mm, d, mo, y;
+    t.clock_epoch = 0;
+    if (sscanf(r.c_str(), "%d:%d - %d/%d/%d", &hh, &mm, &d, &mo, &y) == 5 && y >= 1970 && mo >= 1 && mo <= 12) {
+      y -= mo <= 2; long era = y / 400; unsigned yoe = unsigned(y - era * 400);   // days from civil (UTC)
+      unsigned doy = (153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5 + d - 1, doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+      long days = era * 146097 + long(doe) - 719468;
+      t.clock_epoch = uint32_t(days * 86400L + hh * 3600L + mm * 60L);
+    }
+  }
+  requestNeighbors();   // its count on Home
+  t.have = true;
+  _dirty = true;
+#endif
+}
+
+void UITask::rptAction(int a) {
+#ifdef MESHSYD_HOST
+  std::string r;
+  char cmd[32];
+  switch (a) {
+    case 0: snprintf(cmd, sizeof(cmd), "advert"); break;
+    case 1: snprintf(cmd, sizeof(cmd), "advert.zerohop"); break;
+    case 2:
+      if (!clock_valid()) { toast("This device's clock isn't set"); return; }
+      snprintf(cmd, sizeof(cmd), "time %lu", (unsigned long)now_epoch()); break;
+    default: snprintf(cmd, sizeof(cmd), "reboot"); break;
+  }
+  consoleAppend("> ", cmd);
+  bool ok = the_mesh.rptRun(cmd, &r, 3000);
+  consoleAppend("", !ok ? "(no answer)" : r.empty() ? "(done)" : r.c_str());
+  if (a == 3) { toast("Rebooting\xE2\x80\xA6"); return; }   // (USB drops: back to the connection screen)
+  if (ok && a <= 1 && r.find("OK") == 0) toast(a == 0 ? "Advert sent to the whole mesh" : "Advert sent to nearby nodes");
+  else toast(!ok ? "No answer" : r.empty() ? "Done" : r.c_str());
+  if (a == 2) { _rpt_next = 0; }   // show its new clock
+#endif
+}
+
 void UITask::sendCli(const char* cmd) {
+#ifdef MESHSYD_HOST
+  if (rptMode()) {   // the console itself: the reply comes back at once
+    consoleAppend("> ", cmd);
+    std::string r;
+    bool ok = the_mesh.rptRun(cmd, &r, 3000);
+    consoleAppend("", !ok ? "(no answer)" : r.empty() ? "(done)" : r.c_str());
+    if (strncmp(cmd, "set ", 4) == 0) { _rpt.board[0] = 0; _rpt_next = 0; }   // e.g. set radio: read it again
+    show(CydScreen::Console);
+    return;
+  }
+#endif
   if (noLink()) return;
   uint32_t timeout = 0;
   consoleAppend("> ", cmd);

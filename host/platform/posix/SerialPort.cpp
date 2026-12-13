@@ -57,6 +57,12 @@ bool SerialPort::write(const uint8_t* data, size_t len) {
   return len == 0;
 }
 
+bool SerialPort::setDtr(bool on) {   // DTR only: RTS stays low (with both, ESP32 auto-reset circuits reset)
+  if (_fd < 0) return false;
+  int bits = TIOCM_DTR;
+  return ioctl(_fd, on ? TIOCMBIS : TIOCMBIC, &bits) == 0;
+}
+
 int SerialPort::read(uint8_t* buf, size_t cap, int timeout_ms) {
   if (_fd < 0) return -1;
   pollfd p{ _fd, POLLIN, 0 };

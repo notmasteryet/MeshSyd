@@ -26,6 +26,8 @@ public:
   virtual bool write(const uint8_t* data, size_t len) = 0;
   // Reads what's available, waiting up to timeout_ms. Returns bytes read, 0 on timeout, -1 if closed.
   virtual int read(uint8_t* buf, size_t cap, int timeout_ms) = 0;
+  // Serial ports: raise/drop DTR (nRF52 USB consoles stay silent while it's low). false: not a serial port.
+  virtual bool setDtr(bool on) { (void)on; return false; }
 };
 
 using PubKey = std::array<uint8_t, proto::kPubKeySize>;
@@ -161,6 +163,7 @@ public:
   void setPathHashMode(uint8_t mode, DoneCb cb);   // bytes per hop in our floods' paths - 1 (0..2)
   void notePathHashMode(uint8_t mode) { _dev.path_hash_mode = mode; }   // after the node accepted it
   int commandTimeoutMs = 5000;
+  Transport& transport() { return _t; }   // raw access (repeater mode: a text console, not frames)
 
 private:
   struct Pending {

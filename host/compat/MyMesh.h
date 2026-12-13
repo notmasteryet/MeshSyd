@@ -85,6 +85,14 @@ public:
   // in <dir>/node.snap. Read-only: commands fail at once (nothing is sent). The MQTT feed still works.
   bool startOffline(const std::string& dir, NodePrefs* prefs, std::string* err);
   bool uiOffline() const { return _offline; }
+  // ---- repeater mode: the link is a repeater's (room server's, sensor's) USB console, not a companion. start()
+  // detects it (the console echoes, then answers "ver"). The app then runs offline-style (no companion commands)
+  // and talks to it with rptRun().
+  bool uiRepeater() const { return _rpt; }
+  // One console command: reply = the text after "  -> " ("" when it answers nothing). false: no echo / link lost.
+  bool rptRun(const char* cmd, std::string* reply, int timeout_ms = 1500);
+  const std::string& rptVer() const { return _rpt_ver; }
+  const std::string& rptRole() const { return _rpt_role; }
   void saveState() { saveSnapshot(); }   // now (it's also saved every 30 s when it changed)
   static bool hasSnapshot(const std::string& dir, std::string* name = nullptr);   // and the node's name
   void loop();                      // dispatch queued events, periodic radio stats / battery
@@ -169,6 +177,10 @@ private:
   Listener* _listener = nullptr;
   NodePrefs* _prefs = nullptr;
   bool _connected = false;
+  bool _rpt = false;
+  std::string _rpt_ver, _rpt_role;
+  bool probeRepeater(int wait_ms);
+  bool startRepeater(NodePrefs* prefs);
   bool _offline = false;
   std::string _off_ver, _off_date, _off_dev; uint8_t _off_phm = 0;   // offline: DEVICE_INFO from the snapshot
   std::vector<uint8_t> snapshot() const;

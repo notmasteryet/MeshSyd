@@ -87,6 +87,7 @@ public final class UsbLink {
             });
             io.start();
             NodeLink.writer = UsbLink::write;
+            NodeLink.dtr = (on) -> { UsbSerialPort p = port; try { if (p == null) return false; p.setDTR(on); return true; } catch (Exception e) { return false; } };
             Log.i(TAG, "USB open: " + drv.getClass().getSimpleName() + " " + drv.getDevice().getDeviceName());
             NodeLink.nativeOnState(1);
         } catch (Exception e) {
@@ -105,6 +106,7 @@ public final class UsbLink {
 
     private static void close() {
         if (io != null) { io.stop(); io = null; }
+        NodeLink.dtr = null;
         if (port != null) { try { port.close(); } catch (Exception ignored) { } port = null; }
     }
 
