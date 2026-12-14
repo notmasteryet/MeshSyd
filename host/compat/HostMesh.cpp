@@ -444,12 +444,17 @@ bool MyMesh::startRepeater(NodePrefs* prefs) {
   };
   _rpt_role = get("role");
   std::string name = get("name"), key = get("public.key"), radio = get("radio");
+  std::string tx = get("tx"), repeat = get("repeat"), phm = get("path.hash.mode");
+  _repeat = repeat != "off";
+  _rpt_phm = phm.empty() ? 0 : uint8_t(atoi(phm.c_str()) % 3);
+  _max_tx = 22;   // (the console doesn't say; the radio clamps to what it can)
   for (size_t i = 0; i < PUB_KEY_SIZE && 2 * i + 1 < key.size(); i++) _self_pub[i] = (uint8_t)strtoul(key.substr(2 * i, 2).c_str(), nullptr, 16);
   _prefs = prefs;
   if (prefs) {
     snprintf(prefs->node_name, sizeof(prefs->node_name), "%s", name.empty() ? "Repeater" : name.c_str());
     float f = 0, bw = 0; int sf = 0, cr = 0;
     if (sscanf(radio.c_str(), "%f,%f,%d,%d", &f, &bw, &sf, &cr) == 4) { prefs->freq = f; prefs->bw = bw; prefs->sf = uint8_t(sf); prefs->cr = uint8_t(cr); }
+    if (!tx.empty()) prefs->tx_power_dbm = int8_t(atoi(tx.c_str()));
   }
   _num_contacts = 0;
   _rpt = true;
@@ -1063,7 +1068,17 @@ bool MyMesh::uiSetDefaultScope(const char* name) {
   return ok;
 }
 
+// repeater mode: a console "set ..." that answers "OK..."
+static bool rpt_ok(const std::string& r) { return r.compare(0, 2, "OK") == 0; }
+
 bool MyMesh::uiSetPathHashSize(uint8_t bytes) {
+  if (_rpt) {
+    if (bytes < 1 || bytes > 3) return false;
+    std::string r, c = "set path.hash.mode " + std::to_string(bytes - 1);
+    if (!rptRun(c.c_str(), &r) || !rpt_ok(r)) return false;
+    _rpt_phm = uint8_t(bytes - 1);
+    return true;
+  }
   if (_offline || bytes < 1 || bytes > 3) return false;
   if (!waitOk([&](Client::DoneCb cb) { _c.setPathHashMode(uint8_t(bytes - 1), cb); })) return false;
   _c.notePathHashMode(uint8_t(bytes - 1));
@@ -1071,6 +1086,12 @@ bool MyMesh::uiSetPathHashSize(uint8_t bytes) {
 }
 
 bool MyMesh::uiSetRepeat(bool en) {
+  if (_rpt) {
+    std::string r;
+    if (!rptRun(en ? "set repeat on" : "set repeat off", &r) || !rpt_ok(r)) return false;
+    _repeat = en;
+    return true;
+  }
   if (!_prefs) return false;
   bool ok = waitOk([&](Client::DoneCb cb) {
     _c.setRadioParams(uint32_t(_prefs->freq * 1000 + 0.5f), uint32_t(_prefs->bw * 1000 + 0.5f), _prefs->sf, _prefs->cr, en, cb);
@@ -1081,6 +1102,13 @@ bool MyMesh::uiSetRepeat(bool en) {
 
 bool MyMesh::uiSetRadio(float freq, float bw, uint8_t sf, uint8_t cr) {
   if (!_prefs) return false;
+  if (_rpt) {   // saved; it takes effect after a reboot
+    char c[64]; snprintf(c, sizeof(c), "set radio %.3f,%.3f,%u,%u", freq, bw, sf, cr);
+    std::string r;
+    if (!rptRun(c, &r) || !rpt_ok(r)) return false;
+    _prefs->freq = freq; _prefs->bw = bw; _prefs->sf = sf; _prefs->cr = cr;
+    return true;
+  }
   uint32_t f = uint32_t(freq * 1000 + 0.5f), b = uint32_t(bw * 1000 + 0.5f);
   bool rep = _repeat;
   bool ok = waitOk([&](Client::DoneCb cb) { _c.setRadioParams(f, b, sf, cr, rep, cb); });
@@ -1095,6 +1123,12 @@ bool MyMesh::uiSetRadio(float freq, float bw, uint8_t sf, uint8_t cr) {
 }
 
 bool MyMesh::uiSetTxPower(int8_t dbm) {
+  if (_rpt && _prefs) {   // at once
+    std::string r, c = "set tx " + std::to_string(dbm);
+    if (!rptRun(c.c_str(), &r) || !rpt_ok(r)) return false;
+    _prefs->tx_power_dbm = dbm;
+    return true;
+  }
   if (!_prefs || !waitOk([&](Client::DoneCb cb) { _c.setTxPower(dbm, cb); })) return false;
   _prefs->tx_power_dbm = dbm;
   return true;

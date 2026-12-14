@@ -261,7 +261,7 @@ class PtyLink:
 
 # --repeater: a repeater's USB console instead of a companion (simple_repeater/main.cpp): every byte is echoed
 # ('\n' dropped), '\r' ends a line (then '\n'), the reply comes as "  -> <reply>\r\n" (none for some commands).
-RPT = {"name": "Ridge Repeater", "role": "repeater", "radio": "910.525,62.5,7,5", "tx": "22", "repeat": "on",
+RPT = {"name": "Ridge Repeater", "role": "repeater", "radio": "910.525,62.5,7,5", "tx": "22", "repeat": "on", "path.hash.mode": "0",
        "advert.interval": "120", "flood.advert.interval": "12", "lat": "35.4676", "lon": "-97.5164",
        "public.key": "C0C1C2C3C4C5C6C7C8C9CACBCCCDCECFD0D1D2D3D4D5D6D7D8D9DADBDCDDDEDF", "guest.password": "", "owner.info": ""}
 RPT_T0 = time.time()
@@ -275,13 +275,18 @@ if ROOM:
               (t0 + 600, "0E0F1011", "Thanks! Reaching it from the valley now"),
               (t0 + 1800, "C0C1C2C3", "Room rules: be nice, keep it on topic"),
               (t0 + 3000, "9A8B7C6D", "Anyone heard the net check last night?")]
+RPT_CLOCK_OFF = -3 * 3600
 def repeater_cmd(c):
     up = int(time.time() - RPT_T0)
     if c == "ver": return "v1.19.0 (Build: 10 Dec 2026)"
     if c == "board": return "Heltec V3"
-    if c == "clock":
-        return time.strftime("%H:%M - %d/%m/%Y UTC", time.gmtime())
-    if c.startswith("time "): return "OK - clock set"
+    global RPT_CLOCK_OFF
+    if c == "clock":   # starts 3 h behind; `time` sets it (forward only, as MeshCore)
+        return time.strftime("%H:%M - %d/%m/%Y UTC", time.gmtime(time.time() + RPT_CLOCK_OFF))
+    if c.startswith("time "):
+        t = int(c[5:])
+        if t < time.time() + RPT_CLOCK_OFF: return "ERR: clock cannot go backwards"
+        RPT_CLOCK_OFF = t - time.time(); return "OK - clock set"
     if c.startswith("get "):
         k = c[4:]
         return "> " + RPT[k] if k in RPT else "??: " + k

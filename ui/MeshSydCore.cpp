@@ -2408,6 +2408,8 @@ void UITask::rptRefresh() {
     t.direct_tx = rpt_num(r, "direct_tx"); t.flood_rx = rpt_num(r, "flood_rx"); t.direct_rx = rpt_num(r, "direct_rx");
     t.recv_err = rpt_num(r, "recv_errors");
   }
+  // its clock counted on from the last reading (exact to the second after we set it)
+  uint32_t counted = t.clock_epoch ? t.clock_epoch + uint32_t((millis() - t.at) / 1000) : 0;
   t.at = millis();
   if (the_mesh.rptRun("clock", &r)) {   // "23:06 - 13/12/2026 UTC"
     snprintf(t.clock, sizeof(t.clock), "%s", r.c_str());
@@ -2418,6 +2420,8 @@ void UITask::rptRefresh() {
       unsigned doy = (153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5 + d - 1, doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
       long days = era * 146097 + long(doe) - 719468;
       t.clock_epoch = uint32_t(days * 86400L + hh * 3600L + mm * 60L);
+      // the console gives minutes only: within that minute, keep the count (its seconds)
+      if (counted >= t.clock_epoch && counted < t.clock_epoch + 60) t.clock_epoch = counted;
     }
   }
   requestNeighbors();   // its count on Home
@@ -2430,12 +2434,13 @@ void UITask::rptAction(int a) {
 #ifdef MESHSYD_HOST
   std::string r;
   char cmd[32];
+  uint32_t set_to = 0;
   switch (a) {
     case 0: snprintf(cmd, sizeof(cmd), "advert"); break;
     case 1: snprintf(cmd, sizeof(cmd), "advert.zerohop"); break;
     case 2:
       if (!clock_valid()) { toast("This device's clock isn't set"); return; }
-      snprintf(cmd, sizeof(cmd), "time %lu", (unsigned long)now_epoch()); break;
+      snprintf(cmd, sizeof(cmd), "time %lu", (unsigned long)now_epoch()); set_to = now_epoch(); break;
     default: snprintf(cmd, sizeof(cmd), "reboot"); break;
   }
   consoleAppend("> ", cmd);
@@ -2444,7 +2449,10 @@ void UITask::rptAction(int a) {
   if (a == 3) { toast("Rebooting\xE2\x80\xA6"); return; }   // (USB drops: back to the connection screen)
   if (ok && a <= 1 && r.find("OK") == 0) toast(a == 0 ? "Advert sent to the whole mesh" : "Advert sent to nearby nodes");
   else toast(!ok ? "No answer" : r.empty() ? "Done" : r.c_str());
-  if (a == 2) { _rpt_next = 0; }   // show its new clock
+  if (a == 2) {   // show its new clock
+    if (ok && r.find("OK") == 0) { _rpt.clock_epoch = set_to; _rpt.at = millis(); }
+    _rpt_next = 0;
+  }
 #endif
 }
 
@@ -2864,6 +2872,10 @@ void UITask::radioApply() {
                _rf_sf != _node_prefs->sf || _rf_cr != _node_prefs->cr;
   if (radio && !the_mesh.uiSetRadio(_rf_freq, _rf_bw, _rf_sf, _rf_cr)) { toast("The node refused these settings"); return; }
   if (_rf_tx != _node_prefs->tx_power_dbm && !the_mesh.uiSetTxPower(_rf_tx)) { toast("The node refused this TX power"); return; }
+  if (rptMode() && radio) {   // a repeater saves them; its radio changes when it restarts
+    _rpt.board[0] = 0; _rpt_next = 0;   // (read again)
+    rptAskReboot();
+  } else
   toast("Radio settings applied");
   radioEditStart();
   _dirty = true;
@@ -2944,7 +2956,7 @@ bool UITask::offline() const {
 #endif
 }
 bool UITask::noLink() {
-  if (!offline()) return false;
+  if (!offline() || rptMode()) return false;
   toast("Offline \xC2\xB7 no node connected");
   return true;
 }

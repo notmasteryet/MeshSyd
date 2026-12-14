@@ -2652,6 +2652,25 @@ static void perms_modal() {
 
 static lv_obj_t* g_time_lbl = nullptr;
 static lv_obj_t* g_tz_lbl = nullptr;
+static uint32_t rpt_now(const CydRpt& t) {   // its clock now (read every 5 s; counted on in between)
+  return t.clock_epoch ? t.clock_epoch + uint32_t((millis() - t.at) / 1000) : 0;
+}
+
+// "Its clock is 5 min behind" (nothing within 2 min); returns d = its clock - ours, s
+static long rpt_clock_off(uint32_t rn, char* out, size_t n) {
+  out[0] = 0;
+  if (!rn || !clock_valid()) return 0;
+  long d = long(rn) - long(now_epoch());
+  if (d <= 120 && d >= -120) return d;
+  long a = d < 0 ? -d : d;
+  if (a < 3600) snprintf(out, n, "Its clock is %ld min %s", a / 60, d < 0 ? "behind" : "ahead");
+  else if (a < 172800) snprintf(out, n, "Its clock is %ld h %s", a / 3600, d < 0 ? "behind" : "ahead");
+  else snprintf(out, n, "Its clock is %ld days %s", a / 86400, d < 0 ? "behind" : "ahead");
+  return d;
+}
+
+static lv_obj_t* g_rpt_clk_lbl = nullptr;   // Settings > Clock, repeater mode: its clock
+
 static void time_refresh_label() {
   if (!g_modal) { g_time_lbl = g_tz_lbl = nullptr; return; }   // the clock dialog was closed some other way
   if (g_tz_lbl) {
@@ -2664,6 +2683,12 @@ static void time_refresh_label() {
   fmt_hm_parts(clock_valid() ? now_epoch() : 0, hm, sizeof(hm), &ap, clock_valid());
   snprintf(b, sizeof(b), "%s%s%s", hm, *ap ? " " : "", ap);
   lv_label_set_text(g_time_lbl, b);
+  if (g_rpt_clk_lbl) {
+    uint32_t rn = rpt_now(g_ui->rpt());
+    fmt_hm_parts(rn, hm, sizeof(hm), &ap, rn != 0);
+    snprintf(b, sizeof(b), "%s%s%s", rn ? hm : "--:--", *ap ? " " : "", ap);
+    lv_label_set_text(g_rpt_clk_lbl, b);
+  }
 }
 
 static void time_adjust_cb(lv_event_t* e) {
@@ -2715,11 +2740,44 @@ static void time_modal() {
   lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_t* hr = row(card, LV_SIZE_CONTENT, 6);
   lv_obj_set_flex_align(hr, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  label(hr, "Clock", &F16B, C_TXT);
+  const bool rpt = g_ui->rptMode();
+  label(hr, rpt ? "This device" : "Clock", &F16B, C_TXT);
   g_time_lbl = label(hr, "", &inter_17b, C_ACCENT);
   g_tz_lbl = nullptr;
+  g_rpt_clk_lbl = nullptr;
+  if (rpt) {   // a repeater / room on USB: its clock, set from ours (ours is the computer's or phone's)
+    lv_obj_t* rr = row(card, LV_SIZE_CONTENT, 6);
+    lv_obj_set_flex_align(rr, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    label(rr, g_ui->rptRoom() ? "The room" : "The repeater", &F16B, C_TXT);
+    g_rpt_clk_lbl = label(rr, "", &inter_17b, C_TXT);
+    time_refresh_label();
+    char off[64];
+    long d = rpt_clock_off(rpt_now(g_ui->rpt()), off, sizeof(off));
+    if (off[0]) {
+      lv_obj_t* ol = label(card, off, &F12, C_AMBER_TXT);
+      lv_obj_set_width(ol, lv_pct(100));
+    }
+    bool ahead = d > 120, can = clock_valid() && !ahead;
+    lv_obj_t* sb = row(card, 36, 6);
+    lv_obj_set_style_bg_color(sb, lv_color_hex(can ? C_ACCENT : C_CARD2), 0);
+    lv_obj_set_style_bg_opa(sb, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(sb, DPS(10), 0);
+    lv_obj_set_flex_align(sb, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    label(sb, "Set its clock to this time", &F12B, can ? C_ACC_INK : C_TXT3);
+    if (can) {
+      pressable(sb, 0x8AD8FF);
+      lv_obj_add_event_cb(sb, [](lv_event_t* e) { g_ui->rptAction(2); g_ui->rptRefresh(); time_modal(); }, LV_EVENT_CLICKED, nullptr);
+    }
+    if (ahead) {
+      lv_obj_t* al = label(card, "MeshCore can't move a clock back. A reboot resets it (unless the board keeps time); then set it.", &F10, C_TXT2);
+      lv_obj_set_style_text_font(al, &inter_10, 0);
+      lv_label_set_long_mode(al, LV_LABEL_LONG_WRAP);
+      lv_obj_set_width(al, lv_pct(100));
+    }
+  }
   time_refresh_label();
-  lv_obj_t* r = row(card, 36, 6);
+  lv_obj_t* r = rpt ? nullptr : row(card, 36, 6);
+  if (r) {
   lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   const char* lbl[] = { "\xE2\x88\x92" "10m", "\xE2\x88\x92" "1m", "+1m", "+10m" };
   const int32_t d[] = { -600, -60, 60, 600 };
@@ -2729,9 +2787,11 @@ static void time_modal() {
     lv_obj_center(label(b, lbl[i], &F12B, C_TXT));
     lv_obj_add_event_cb(b, time_adjust_cb, LV_EVENT_CLICKED, (void*)(intptr_t)d[i]);
   }
+  }
   int32_t off = 0; int n = 0;
-  bool have = mesh_time_offset(&off, &n);
-  lv_obj_t* mb = row(card, 36, 6);
+  bool have = !rpt && mesh_time_offset(&off, &n);
+  lv_obj_t* mb = rpt ? nullptr : row(card, 36, 6);
+  if (mb) {
   lv_obj_set_style_bg_color(mb, lv_color_hex(C_CARD2), 0);
   lv_obj_set_style_bg_opa(mb, LV_OPA_COVER, 0);
   lv_obj_set_style_radius(mb, DPS(10), 0);
@@ -2749,6 +2809,7 @@ static void time_modal() {
       g_ui->toast("Clock set to mesh time");
     }, LV_EVENT_CLICKED, nullptr);
   }
+  }
   lv_obj_t* zr = clock_row(card, "Time zone");
   clock_btn(zr, "\xE2\x88\x92", 34, false, tz_step_cb, (void*)(intptr_t)-1);
   g_tz_lbl = label(zr, "", &F12B, C_TXT);
@@ -2763,10 +2824,12 @@ static void time_modal() {
       g_ui->prefsChanged();
       time_modal();   // (the buttons show the new choice)
     }, (void*)(intptr_t)i);
-  lv_obj_t* hint = label(card, "After a reboot the phone app or mesh can correct the clock either way. Once confirmed, the app only moves it forward.", &F10, C_TXT2);
+  lv_obj_t* hint = rpt ? nullptr : label(card, "After a reboot the phone app or mesh can correct the clock either way. Once confirmed, the app only moves it forward.", &F10, C_TXT2);
+  if (hint) {
   lv_obj_set_style_text_font(hint, &inter_10, 0);
   lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
   lv_obj_set_width(hint, lv_pct(100));
+  }
   lv_obj_t* ok = row(card, 36, 0);
   lv_obj_set_style_bg_color(ok, lv_color_hex(C_ACCENT), 0);
   lv_obj_set_style_bg_opa(ok, LV_OPA_COVER, 0);
@@ -2774,7 +2837,7 @@ static void time_modal() {
   lv_obj_set_flex_align(ok, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   pressable(ok, 0x8AD8FF);
   label(ok, "Done", &F12B, C_ACC_INK);
-  lv_obj_add_event_cb(ok, [](lv_event_t* e) { g_time_lbl = g_tz_lbl = nullptr; close_modal(); g_ui->show(CydScreen::Settings); }, LV_EVENT_CLICKED, nullptr);
+  lv_obj_add_event_cb(ok, [](lv_event_t* e) { g_time_lbl = g_tz_lbl = g_rpt_clk_lbl = nullptr; close_modal(); g_ui->show(CydScreen::Settings); }, LV_EVENT_CLICKED, nullptr);
 }
 
 // =====================================================================
@@ -2817,8 +2880,10 @@ static std::string rpt_role_name(std::string role) {   // "room_server" -> "Room
   return role.empty() ? "Repeater" : role;
 }
 
-static uint32_t rpt_now(const CydRpt& t) {   // its clock now (read every 5 s; counted on in between)
-  return t.clock_epoch ? t.clock_epoch + uint32_t((millis() - t.at) / 1000) : 0;
+void UITask::rptAskReboot() {
+  confirm_modal("Saved. Reboot to apply?", "It keeps its current radio until it restarts. USB drops for a moment and the app "
+                "goes back to the connection screen.", "Reboot", [](lv_event_t* e) { close_modal(); g_ui->rptAction(3); },
+                nullptr, false);
 }
 
 void UITask::buildRptHome() {
@@ -2863,13 +2928,10 @@ void UITask::buildRptHome() {
     snprintf(date, sizeof(date), "%s, %d %s %d", WD[tm.tm_wday], tm.tm_mday, MO[tm.tm_mon], tm.tm_year + 1900);
   }
   label(clk, date, &F12, C_TXT2);
-  if (rn && clock_valid()) {   // its clock against ours
-    long d = long(rn) - long(now_epoch());
-    if (d > 120 || d < -120) {
-      char off[64]; long a = d < 0 ? -d : d;
-      if (a < 3600) snprintf(off, sizeof(off), "Its clock is %ld min %s", a / 60, d < 0 ? "behind" : "ahead");
-      else if (a < 172800) snprintf(off, sizeof(off), "Its clock is %ld h %s", a / 3600, d < 0 ? "behind" : "ahead");
-      else snprintf(off, sizeof(off), "Its clock is %ld days %s", a / 86400, d < 0 ? "behind" : "ahead");
+  {   // its clock against ours
+    char off[64];
+    rpt_clock_off(rn, off, sizeof(off));
+    if (off[0]) {
       lv_obj_t* uc = label(clk, off, &F10, C_AMBER_TXT);
       lv_obj_set_style_text_font(uc, &inter_10, 0);
     }
@@ -3072,7 +3134,19 @@ void UITask::buildSettings() {
   lv_obj_set_scroll_dir(body, LV_DIR_VER);
   style_scrollbar(body);
 
-  const bool rpt = rptMode();   // repeater mode: its settings are in its console; here only the app's
+  const bool rpt = rptMode();   // repeater mode: its radio, path hash size and repeat (the rest: its console)
+  if (rpt) {
+    lv_obj_t* g1 = group_box(body);
+    char radio[40];
+    snprintf(radio, sizeof(radio), "%.3f \xC2\xB7 SF%d", _node_prefs->freq, _node_prefs->sf);
+    settings_row(g1, I_SIGNAL, C_GREEN, "Radio", radio, false,
+                 [](lv_event_t* e) { g_ui->radioEditStart(); g_ui->show(CydScreen::RadioSettings); });
+    char phs[12]; snprintf(phs, sizeof(phs), "%u byte%s", the_mesh.uiPathHashSize(), the_mesh.uiPathHashSize() == 1 ? "" : "s");
+    settings_row(g1, I_HASH, C_GREEN, "Path hash size", phs, false,
+                 [](lv_event_t* e) { g_ui->cyclePathHashSize(); g_ui->show(CydScreen::Settings); }, false);
+    settings_row(g1, I_SYNC, C_GREEN, "Repeat packets", repeatOn() ? "On" : "Off", true,
+                 [](lv_event_t* e) { g_ui->toggleRepeat(); g_ui->show(CydScreen::Settings); }, false);
+  }
   if (!rpt) {
   lv_obj_t* g1 = group_box(body);
   settings_row(g1, I_USER, C_ACCENT, "Node", _node_prefs->node_name, false,
@@ -3148,7 +3222,15 @@ void UITask::buildSettings() {
 #endif
   char clk[32]; fmt_hm(clock_valid() ? now_epoch() : 0, clk, sizeof(clk));   // "15:37 · UTC-6"
   snprintf(clk + strlen(clk), sizeof(clk) - strlen(clk), _prefs.tz_hours == 0 ? " \xC2\xB7 UTC" : " \xC2\xB7 UTC%+d", _prefs.tz_hours);
-  settings_row(g3, I_CLOCK, C_GREEN, "Clock", clk, false, [](lv_event_t* e) { time_modal(); });
+  if (rptMode()) {   // its clock, and whether it's off
+    uint32_t rn = rpt_now(_rpt);
+    fmt_hm(rn, clk, sizeof(clk));
+    char off[64];
+    long d = rpt_clock_off(rn, off, sizeof(off));
+    if (off[0]) snprintf(clk, sizeof(clk), "%s", off + strlen("Its clock is "));   // "3 h behind"
+  }
+  settings_row(g3, I_CLOCK, C_GREEN, rptMode() ? (rptRoom() ? "Room clock" : "Repeater clock") : "Clock", clk, false,
+               [](lv_event_t* e) { time_modal(); });
 #ifndef MESHSYD_HOST   // the CYD's RGB LED; the apps have none
   settings_row(g3, I_BELL, C_RED, "Message LED", _prefs.msg_led ? "On" : "Off", true, [](lv_event_t* e) {
     g_ui->prefs().msg_led = !g_ui->prefs().msg_led;

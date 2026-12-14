@@ -625,6 +625,7 @@ public:
   void sendCli(const char* cmd);
   bool rptMode() const;            // host: a repeater's USB console is the link (Home / Repeater / Settings)
   void rptRefresh();                 // its stats now (blocking, a few hundred ms)
+  void rptAskReboot();               // its radio settings changed: they apply after a reboot
   void rptAction(int a);             // 0 advert (flood), 1 advert to neighbors, 2 set its clock, 3 reboot
   const CydRpt& rpt() const { return _rpt; }
   // A room server contact (companion): Message logs in (saved password, else the Join screen; empty = an open room;
