@@ -1,7 +1,7 @@
 #pragma once
 
 // MeshSyd: LVGL 8 interface for MeshCore companions. Drop-in replacement for companion-new (same UITask class).
-// Shared logic: MeshSydCore.cpp. Views: UITask.cpp (CYD 240x320 touch), pocket/UIPocket.cpp (C6 320x172 encoder).
+// Shared logic: core/*.cpp. Views: touch/*.cpp (CYD 240x320, desktop, Android, web), pocket/UIPocket.cpp (C6 320x172 encoder).
 
 #include <MeshCore.h>
 #include <helpers/ui/DisplayDriver.h>
@@ -468,7 +468,7 @@ private:
   int  totalUnread() const;
   void dropMsg(int slot);              // wipe one ring slot (stops its DM retry)
   void makeRoom();                     // ring full: free the oldest slot without emptying a quiet chat
-  // archive: messages moved out of the ring, in flash (MeshSydCore.cpp)
+  // archive: messages moved out of the ring, in flash (core/Messages.cpp)
   uint16_t _arch_first[CYD_MAX_CONVS] = {}, _arch_last[CYD_MAX_CONVS] = {};   // chunk numbers per chat
   uint8_t  _arch_any[CYD_MAX_CONVS] = {};
   unsigned long _arch_recycle_ms = 0;

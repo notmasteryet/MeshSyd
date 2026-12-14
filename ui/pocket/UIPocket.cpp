@@ -1,7 +1,7 @@
 // MeshSyd pocket view: Waveshare ESP32-C6-LCD-1.47 (ST7789 320x172 landscape) + rotary encoder.
 // Turn = move focus, press = select, hold the knob = the focused item's other action (on_hold()).
 // BOOT: click = back (on Home: screen off; when dark: wake), hold = Home.
-// Data and mesh logic live in ../MeshSydCore.cpp (shared with the CYD touch view).
+// Data and mesh logic live in ../core/ (shared with the CYD touch view).
 #include "meshsyd_ui.h"
 #include <SPIFFS.h>
 #include <helpers/AdvertDataHelpers.h>

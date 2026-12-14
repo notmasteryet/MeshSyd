@@ -58,6 +58,7 @@ if(EMSCRIPTEN OR (MESHSYD_DESKTOP AND SDL2_FOUND AND UNIX))
   FetchContent_MakeAvailable(mbedtls)
 
   file(GLOB MESHSYD_FONTS ${MESHSYD_UI}/fonts/*.c ${MESHSYD_UI}/fonts/hd/*.c ${MESHSYD_UI}/fonts/hd/*.cpp)
+  file(GLOB MESHSYD_UI_SRC CONFIGURE_DEPENDS ${MESHSYD_UI}/core/*.cpp ${MESHSYD_UI}/touch/*.cpp)
   add_executable(meshsyd-desktop
     app/main_sdl.cpp
     app/Pictures.cpp
@@ -65,13 +66,12 @@ if(EMSCRIPTEN OR (MESHSYD_DESKTOP AND SDL2_FOUND AND UNIX))
     mqtt/MqttFeed.cpp
     mqtt/SecureStream.cpp
     mqtt/Coop.cpp
-    ${MESHSYD_UI}/MeshSydCore.cpp
-    ${MESHSYD_UI}/UITask.cpp
+    ${MESHSYD_UI_SRC}
     ${MESHSYD_FONTS})
   # compat/ first: host versions of Arduino.h, MeshCore.h, MyMesh.h, target.h ...
   target_include_directories(meshsyd-desktop BEFORE PRIVATE ${MESHSYD_COMPAT} ${MESHSYD_UI} platform/posix mqtt)
   target_compile_definitions(meshsyd-desktop PRIVATE MESHSYD_HOST CYD_LVGL MESHSYD_DPI MESHSYD_MAX_W=4096 PIN_LED_R=4 PIN_LED_G=17 PIN_LED_B=16)
-  set_source_files_properties(${MESHSYD_UI}/MeshSydCore.cpp ${MESHSYD_UI}/UITask.cpp PROPERTIES COMPILE_OPTIONS "-Wno-unused-parameter;-Wno-missing-field-initializers;-Wno-sign-compare")
+  set_source_files_properties(${MESHSYD_UI_SRC} PROPERTIES COMPILE_OPTIONS "-Wno-unused-parameter;-Wno-missing-field-initializers;-Wno-sign-compare")
   target_compile_options(meshsyd-desktop PRIVATE -Wno-unused-parameter)
   if(EMSCRIPTEN)
     # meshsyd-web.html/.js/.wasm; the page shell and the link (Web Serial, Web Bluetooth) are in web/

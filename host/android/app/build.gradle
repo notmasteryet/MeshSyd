@@ -1,4 +1,4 @@
-// MeshSyd for Android: the CYD view (ui/UITask.cpp) + the host companion client, on SDL2.
+// MeshSyd for Android: the touch view (ui/touch/) + the host companion client, on SDL2.
 // The node connects over USB (OTG; CH340 = CYD, Espressif USB = C6) or TCP (WiFi companion, emulator).
 plugins { id 'com.android.application' }
 

@@ -32,6 +32,7 @@ FetchContent_MakeAvailable(mbedtls)
 
 file(GLOB FONTS ${UI}/fonts/*.c ${UI}/fonts/hd/*.c ${UI}/fonts/hd/*.cpp)   # hd: 2x/3x fonts + density
 # SDLActivity loads the last library in getLibraries(): "main"
+file(GLOB UI_SRC CONFIGURE_DEPENDS ${UI}/core/*.cpp ${UI}/touch/*.cpp)
 add_library(main SHARED
     ${HOST}/app/main_sdl.cpp
     ${HOST}/app/Pictures.cpp
@@ -44,8 +45,7 @@ add_library(main SHARED
     ${HOST}/companion/Console.cpp
     ${HOST}/platform/posix/SerialPort.cpp
     ${HOST}/platform/posix/TcpSocket.cpp
-    ${UI}/MeshSydCore.cpp
-    ${UI}/UITask.cpp
+    ${UI_SRC}
     ${FONTS})
 target_include_directories(main BEFORE PRIVATE ${COMPAT} ${UI} ${HOST}/companion ${HOST}/platform/posix ${HOST}/mqtt)
 target_compile_definitions(main PRIVATE MESHSYD_HOST CYD_LVGL MESHSYD_DPI MESHSYD_MAX_W=4096 PIN_LED_R=4 PIN_LED_G=17 PIN_LED_B=16)

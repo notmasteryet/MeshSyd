@@ -1,4 +1,4 @@
-// MeshSyd desktop: the CYD touch view (ui/UITask.cpp, unchanged) in an SDL2 window, driving a real
+// MeshSyd desktop: the touch view (ui/touch/, unchanged) in an SDL2 window, driving a real
 // MeshCore companion node over USB serial.
 //
 //   meshsyd-desktop <serial-port | host:port> [--scale N] [--size WxH] [--density D] [--headless] [--script "cmd; cmd; ..."]

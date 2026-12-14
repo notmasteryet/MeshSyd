@@ -6,7 +6,7 @@ MeshSyd is an LVGL 8.3 interface for MeshCore's companion radio firmware. It run
 
 | Board | View | Envs |
 |---|---|---|
-| Modified CYD (ESP32-2432S028) + LR1121, 240×320 portrait, resistive touch | `ui/UITask.cpp` | `CYD_LR1121_meshsyd`, `_debug`, `_usb` |
+| Modified CYD (ESP32-2432S028) + LR1121, 240×320 portrait, resistive touch | `ui/touch/` | `CYD_LR1121_meshsyd`, `_debug`, `_usb` |
 | Waveshare ESP32-C6-LCD-1.47 + SX1262, 320×172 landscape, rotary encoder | `ui/pocket/UIPocket.cpp` | `WS_C6_LCD147_meshsyd`, `_debug`, `_usb` |
 
 `_debug` adds serial logs; `_usb` also serves the companion protocol over USB (BLE stays on).
@@ -174,8 +174,9 @@ SPIFFS. Saved passwords are stored in plain text.
 
 ## Development notes
 
-- Layout: `ui/` = shared core (`MeshSydCore.cpp`, `meshsyd_ui.h`, `lv_conf.h`, fonts), CYD touch view
-  (`UITask.cpp`), pocket encoder view (`pocket/UIPocket.cpp`); `companion/` = the companion firmware;
+- Layout: `ui/` = shared core (`core/`: data, history, mesh actions and events, one file per area;
+  `UITask.h`, `meshsyd_ui.h`, `lv_conf.h`, fonts), the touch view (`touch/`: one file per group of screens, shared
+  helpers in `touch/touch.h`), the pocket encoder view (`pocket/UIPocket.cpp`); `companion/` = the companion firmware;
   `variants/` = boards; `tools/mkfont.py` = fonts.
 - `companion/` is MeshSyd's copy of upstream MeshCore's `examples/companion_radio`, with the on-device UI hooks
   (`ui*` helpers; extra UI events in `ui/MeshSydEvents.h`). Its first commit (`67ed7a2`) is upstream's code
@@ -232,7 +233,7 @@ host/build/meshsyd-cli /dev/ttyUSB0 dm Alice "hello"    # MeshSyd retry policy (
 
 ### Desktop app (SDL2)
 
-`meshsyd-desktop` is the CYD touch UI (`ui/UITask.cpp` + `ui/MeshSydCore.cpp`, compiled unchanged) in a
+`meshsyd-desktop` is the CYD touch UI (`ui/touch/` + `ui/core/`, compiled unchanged) in a
 240x320 window, driving a node over USB. Needs SDL2 (`brew install sdl2` / `apt install libsdl2-dev`);
 LVGL 8.3.11 is fetched by CMake.
 

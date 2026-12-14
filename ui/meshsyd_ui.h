@@ -111,7 +111,7 @@ static const char* I_BATT[] = { "\xEF\x89\x84", "\xEF\x89\x83", "\xEF\x89\x82", 
 #define LED_GREEN 2
 #define LED_AMBER (LED_RED | LED_GREEN)
 
-// ---- helpers (MeshSydCore.cpp) ----
+// ---- helpers (core/) ----
 uint32_t now_epoch();
 bool clock_valid();
 void local_tm(uint32_t epoch, struct tm* out);
