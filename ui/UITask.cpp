@@ -1144,11 +1144,12 @@ static void submit_text() {
   while (n && buf[n - 1] == ' ') buf[--n] = 0;
   // empty allowed: password (guest), route (direct), channel key (generate one), region (none), search (all),
   // MQTT field (clears a user / password; the feed checks the others)
-  if (!n && mode != 3 && mode != 5 && mode != 7 && mode != 10 && mode != 11 && mode != 12) return;
+  if (!n && mode != 3 && mode != 5 && mode != 7 && mode != 10 && mode != 11 && mode != 12 && mode != 16) return;
   g_ta = nullptr; g_count = nullptr;
   switch (mode) {
     case 1: { uint8_t r = g_route; g_route = CYD_ROUTE_AUTO; g_ui->sendCompose(buf, r); break; }
-    case 2: g_ui->setNodeName(buf); g_ui->show(CydScreen::NodeInfo); break;
+    case 2: g_ui->setNodeName(buf); g_ui->show(g_ui->rptMode() ? CydScreen::Settings : CydScreen::NodeInfo); break;
+    case 16: g_ui->rptSetPassword(buf); memset(buf, 0, sizeof(buf)); g_ui->show(CydScreen::Settings); break;
     case 3: g_ui->submitLogin(buf); break;
     case 4: g_ui->sendCli(buf); break;
     case 5: g_ui->pathEditTyped(buf); break;
@@ -1397,7 +1398,16 @@ void UITask::buildFeedInput() {
 }
 
 void UITask::buildEditName() {
-  input_screen("Node name", _node_prefs->node_name, 31, false, 2, CydScreen::NodeInfo, "");
+  input_screen(rptMode() ? "Name" : "Node name", _node_prefs->node_name, 31, false, 2,
+               rptMode() ? CydScreen::Settings : CydScreen::NodeInfo, rptMode() ? "Other nodes see it in its next advert." : "");
+}
+
+void UITask::buildRptPassword() {
+  bool admin = _rpt_pw_kind == 1;
+  input_screen(admin ? "Admin password" : "Guest password", admin ? "" : _rpt.guest, 15, true, 16, CydScreen::Settings,
+               admin ? "Logging in with it gives full control (settings, console). Must differ from the guest password."
+               : rptRoom() ? "Members join the room with it. Empty = anyone can join and post."
+                           : "Guests log in with it (status, read only). Empty = no guest password.");
 }
 
 void UITask::buildLogin() {
@@ -3138,6 +3148,12 @@ void UITask::buildSettings() {
 
   const bool rpt = rptMode();   // repeater mode: its radio, path hash size and repeat (the rest: its console)
   if (rpt) {
+    lv_obj_t* g0 = group_box(body);   // who it is, who may log in
+    settings_row(g0, I_USER, C_ACCENT, "Name", _node_prefs->node_name, false, [](lv_event_t* e) { g_ui->show(CydScreen::EditName); });
+    settings_row(g0, I_LOCK, C_AMBER, "Admin password", "Change", false,
+                 [](lv_event_t* e) { g_ui->_rpt_pw_kind = 1; g_ui->show(CydScreen::RptPassword); });
+    settings_row(g0, I_LOCK, 0xB392F0, "Guest password", _rpt.guest[0] ? _rpt.guest : rptRoom() ? "Open" : "None", true,
+                 [](lv_event_t* e) { g_ui->_rpt_pw_kind = 2; g_ui->show(CydScreen::RptPassword); });
     lv_obj_t* g1 = group_box(body);
     char radio[40];
     snprintf(radio, sizeof(radio), "%.3f \xC2\xB7 SF%d", _node_prefs->freq, _node_prefs->sf);
@@ -3369,6 +3385,7 @@ void UITask::show(CydScreen s) {
     case CydScreen::Contacts:     buildContacts(); break;
     case CydScreen::Settings:     buildSettings(); break;
     case CydScreen::EditName:     buildEditName(); break;
+    case CydScreen::RptPassword:  buildRptPassword(); break;
     case CydScreen::RegionName:   buildRegionName(); break;
     case CydScreen::FeedInput:    buildFeedInput(); break;
     case CydScreen::ContactSearch: buildContactSearch(); break;
@@ -3552,7 +3569,7 @@ void UITask::textKey(int key) {
 bool UITask::isTypingScreen() const {
   return _screen == CydScreen::Compose || _screen == CydScreen::EditName || _screen == CydScreen::Login ||
          _screen == CydScreen::RegionName || _screen == CydScreen::ContactSearch || _screen == CydScreen::FeedInput ||
-         _screen == CydScreen::RadioSettings ||
+         _screen == CydScreen::RadioSettings || _screen == CydScreen::RptPassword ||
          _screen == CydScreen::CliInput || _screen == CydScreen::PathInput ||
          _screen == CydScreen::ChannelName || _screen == CydScreen::ChannelKey ||
          _screen == CydScreen::ContactName || _screen == CydScreen::ContactKey || g_modal;

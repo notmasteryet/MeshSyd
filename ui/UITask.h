@@ -26,7 +26,7 @@ class BaseChatMesh;
 #define CYD_MSG_LEN 160
 #define CYD_CONSOLE_LEN 1536
 
-enum class CydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, Settings, EditName, ContactDetail, Login, Status, Console, CliInput, PathEdit, PathInput, ChannelName, ChannelKey, ChannelInfo, ContactName, ContactKey, ContactType, SharePick, Activity, MsgInfo, Neighbors, RegionName, ContactSearch, About, FeedInput, FeedSettings, RadioSettings, NodeInfo, Telemetry, Repeater };
+enum class CydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, Settings, EditName, ContactDetail, Login, Status, Console, CliInput, PathEdit, PathInput, ChannelName, ChannelKey, ChannelInfo, ContactName, ContactKey, ContactType, SharePick, Activity, MsgInfo, Neighbors, RegionName, ContactSearch, About, FeedInput, FeedSettings, RadioSettings, NodeInfo, Telemetry, Repeater, RptPassword };
 
 #ifdef MESHSYD_HOST
 void meshsyd_notify(const char* conv, const char* text);   // host: system notification (Android), else nothing
@@ -153,6 +153,7 @@ struct CydRpt {
   int noise = 0, rssi = 0; float snr = 0;
   uint32_t recv = 0, sent = 0, flood_tx = 0, direct_tx = 0, flood_rx = 0, direct_rx = 0, recv_err = 0;
   char clock[40] = "", board[32] = "", radio[40] = "", tx[8] = "";
+  char guest[20] = "";   // its guest password ("" = none: a room is then open to all)
   uint32_t clock_epoch = 0;   // its clock (UTC) when read, at millis() 'at'; 0: unknown
 };
 
@@ -625,7 +626,12 @@ public:
   void sendCli(const char* cmd);
   bool rptMode() const;            // host: a repeater's USB console is the link (Home / Repeater / Settings)
   void rptRefresh();                 // its stats now (blocking, a few hundred ms)
-  void rptAskReboot();               // its radio settings changed: they apply after a reboot
+  void rptAskReboot();
+  // its name and passwords (console: set name / password / set guest.password); guest: "" = none
+  bool rptSetName(const char* name);
+  void rptSetPassword(const char* pw);   // the one in _rpt_pw_kind (1 admin, 2 guest)
+  uint8_t _rpt_pw_kind = 0;
+  void buildRptPassword();               // its radio settings changed: they apply after a reboot
   void rptAction(int a);             // 0 advert (flood), 1 advert to neighbors, 2 set its clock, 3 reboot
   const CydRpt& rpt() const { return _rpt; }
   // A room server contact (companion): Message logs in (saved password, else the Join screen; empty = an open room;

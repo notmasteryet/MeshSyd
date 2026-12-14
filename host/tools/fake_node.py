@@ -294,6 +294,9 @@ def repeater_cmd(c):
     if c.startswith("get "):
         k = c[4:]
         return "> " + RPT[k] if k in RPT else "??: " + k
+    if c.startswith("password "):
+        if c[9:] == RPT["guest.password"]: return "Error, must differ from guest and ro passwords"
+        RPT["password"] = c[9:]; return "password now: " + c[9:]
     if c.startswith("set "):
         k, _, v = c[4:].partition(" ")
         if k in RPT: RPT[k] = v; return "OK"

@@ -261,8 +261,8 @@ host/build/meshsyd-desktop /dev/ttys004 --headless --script "wait 3000; shot hom
   protocol) and the app finds out by itself (it echoes; then `ver`, `get role`). Three tabs: Home (its stats
   every 5 s: battery, uptime, noise floor, last packet, airtime, packet counts, its clock), Repeater (Console,
   Neighbors, Advert flood / nearby only, Set its clock, Reboot) and Settings: its radio (frequency... apply after
-  a reboot, which the app offers; TX power at once), path hash size, repeat on/off, and its clock (set it to
-  this device's time). Its other settings: in the Console (`get`/`set ...`). nRF52 boards (RAK, T114...) answer only with DTR up: the probe raises it when
+  a reboot, which the app offers; TX power at once), path hash size, region, repeat on/off, its name, admin and guest passwords,
+  Restart, and its clock (set it to this device's time). Its other settings: in the Console (`get`/`set ...`). nRF52 boards (RAK, T114...) answer only with DTR up: the probe raises it when
   the first try gets nothing. Test without one: `fake_node.py --tcp 5000 --repeater`.
   A room server adds a Posts tab: its stored posts as a chat (authors by key), new ones every 5 s, and posting
   as the room (`room.post`). Needs MeshSyd's room firmware (`room/`, adds a `posts` console command):

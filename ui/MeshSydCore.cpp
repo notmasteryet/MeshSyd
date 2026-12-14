@@ -2395,6 +2395,8 @@ void UITask::rptRefresh() {
         snprintf(t.radio, sizeof(t.radio), "%.3f \xC2\xB7 BW%g \xC2\xB7 SF%d/%d", f, bw, sf, cr);
     }
     if (the_mesh.rptRun("get tx", &r) && r.size() > 2) snprintf(t.tx, sizeof(t.tx), "%s", r.c_str() + 2);
+    t.guest[0] = 0;
+    if (the_mesh.rptRun("get guest.password", &r) && r.compare(0, 2, "> ") == 0) snprintf(t.guest, sizeof(t.guest), "%s", r.c_str() + 2);
   }
   if (the_mesh.rptRun("stats-core", &r)) {
     t.batt_mv = rpt_num(r, "battery_mv"); t.uptime = rpt_num(r, "uptime_secs");
@@ -2428,6 +2430,35 @@ void UITask::rptRefresh() {
   requestNeighbors();   // its count on Home
   t.have = true;
   _dirty = true;
+#endif
+}
+
+bool UITask::rptSetName(const char* name) {
+#ifdef MESHSYD_HOST
+  std::string r, c = std::string("set name ") + name;
+  if (!the_mesh.rptRun(c.c_str(), &r, 3000) || r.compare(0, 2, "OK") != 0) {
+    toast(r.empty() ? "No answer" : r.c_str());   // e.g. "Error, bad chars"
+    return false;
+  }
+  snprintf(_node_prefs->node_name, sizeof(_node_prefs->node_name), "%s", name);
+  toast("Name saved (its next advert carries it)");
+  _dirty = true;
+  return true;
+#else
+  return false;
+#endif
+}
+
+void UITask::rptSetPassword(const char* pw) {
+#ifdef MESHSYD_HOST
+  bool admin = _rpt_pw_kind == 1;
+  if (admin && !pw[0]) { toast("The admin password can't be empty"); return; }
+  std::string r, c = admin ? std::string("password ") + pw : std::string("set guest.password ") + pw;
+  bool ok = the_mesh.rptRun(c.c_str(), &r, 3000) && (admin ? r.compare(0, 12, "password now") == 0 : r.compare(0, 2, "OK") == 0);
+  if (!ok) { toast(r.empty() ? "No answer" : r.c_str()); return; }   // e.g. "Error, must differ from ..."
+  if (!admin) snprintf(_rpt.guest, sizeof(_rpt.guest), "%s", pw);
+  toast(admin ? "Admin password changed" : pw[0] ? "Guest password changed"
+        : rptRoom() ? "No guest password: anyone can join" : "Guest password removed");
 #endif
 }
 
@@ -2914,6 +2945,7 @@ void UITask::nodeKeyImport(const char* hex) {
 void UITask::setNodeName(const char* name) {
   if (noLink()) return;
   if (!name || !name[0]) return;
+  if (rptMode()) { rptSetName(name); return; }
   strncpy(_node_prefs->node_name, name, sizeof(_node_prefs->node_name) - 1);
   _node_prefs->node_name[sizeof(_node_prefs->node_name) - 1] = 0;
   the_mesh.savePrefs();
