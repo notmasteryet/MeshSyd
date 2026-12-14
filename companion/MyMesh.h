@@ -184,6 +184,9 @@ protected:
   }
 
 public:
+  // MeshSyd: during onMessageRecv of a room post (TXT_TYPE_SIGNED_PLAIN), its author's key prefix
+  const uint8_t* uiLastSigner() const { return _signer; }
+  uint8_t _signer[4] = {};
   // On-device UI helpers (MeshSyd): same effect as the app's CMD_RESET_PATH / CMD_REMOVE_CONTACT / CMD_SEND_TRACE_PATH
   bool uiResetPath(const uint8_t* pub_key);
   int  uiAddChannel(const char* name, const uint8_t* secret16);   // returns slot or -1 (-2 = key already used)

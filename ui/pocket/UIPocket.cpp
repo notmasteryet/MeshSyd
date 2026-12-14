@@ -1099,7 +1099,8 @@ void UITask::buildContactDetail() {
     lv_obj_t* b = btn(grid, t, W, H, bg, fg, cb, nullptr, &F12);
     if (!first) first = b;
   };
-  if (person || ci.type == ADV_TYPE_ROOM) add("Message", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->contactMessage(); });
+  if (person) add("Message", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->contactMessage(); });
+  if (ci.type == ADV_TYPE_ROOM) add("Open room", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->contactMessage(); });   // joins, then its chat
   if (node) {
     add("Status", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->adminOpen(CydScreen::Status); });
     add("Console", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->adminOpen(CydScreen::Console); });
@@ -1110,7 +1111,8 @@ void UITask::buildContactDetail() {
   }
   if (node) add("Ping", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->contactPing(); });
   else add("Telemetry", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->telemetryOpen(); });
-  add("Can see me", C_CARD2, C_TXT, [](lv_event_t* e) { perms_modal(); });   // their telemetry permissions
+  if (!node) add("Can see me", C_CARD2, C_TXT, [](lv_event_t* e) { perms_modal(); });   // their telemetry permissions
+                                                                                     // (repeaters and rooms never ask)
   add("Reset path", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->contactResetPath(); });
   add("Edit path", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->pathEditOpen(); });
   if (_delete_armed) add("Confirm", 0x5A1F1F, C_RED, [](lv_event_t* e) { g_ui->contactDelete(); });

@@ -225,10 +225,14 @@ static void tab_bar(lv_obj_t* root, CydScreen active, int unread) {
   T rtabs[] = {   // repeater mode: its console is the link
     { CydScreen::Home, I_HOME, "Home" }, { CydScreen::Repeater, I_TOWER, "Repeater" }, { CydScreen::Settings, I_SLIDERS, "Settings" },
   };
-  const bool rpt = g_ui->rptMode();
-  const int ntabs = rpt ? 3 : 4;
+  T otabs[] = {   // a room server's: its posts too
+    { CydScreen::Home, I_HOME, "Home" }, { CydScreen::Conversation, I_CHAT, "Posts" }, { CydScreen::Repeater, I_TOWER, "Room" },
+    { CydScreen::Settings, I_SLIDERS, "Settings" },
+  };
+  const bool rpt = g_ui->rptMode(), room = g_ui->rptRoom();
+  const int ntabs = rpt && !room ? 3 : 4;
   for (int ti = 0; ti < ntabs; ti++) {
-    T& t = rpt ? rtabs[ti] : tabs[ti];
+    T& t = room ? otabs[ti] : rpt ? rtabs[ti] : tabs[ti];
     bool on = t.s == active;
     uint32_t c = on ? C_ACCENT : C_TXT2;
     lv_obj_t* b = col(bar, SW() / ntabs, 46, 2);   // four (repeater mode: three) equal tabs (60 px on the CYD; screens rebuild on resize)
@@ -238,7 +242,7 @@ static void tab_bar(lv_obj_t* root, CydScreen active, int unread) {
     label(b, t.icon, &icons_18, c);
     lv_obj_t* l = label(b, t.name, &F10, c);
     lv_obj_set_style_text_font(l, &inter_10, 0);
-    if (t.s == CydScreen::Chats && unread > 0) {
+    if ((t.s == CydScreen::Chats || t.s == CydScreen::Conversation) && unread > 0) {
       lv_obj_t* bd = badge(b, unread);
       lv_obj_add_flag(bd, LV_OBJ_FLAG_IGNORE_LAYOUT);
       lv_obj_align(bd, LV_ALIGN_TOP_MID, DPS(12), DPS(4));
@@ -827,6 +831,18 @@ void UITask::chatList(lv_obj_t* parent) {
 }
 
 void UITask::buildConversation() {
+  if (rptRoom()) {   // the room's posts, as a tab
+    if (_room_conv < 0) rptPollPosts();
+    _open_conv = _room_conv;
+    if (_open_conv < 0) { show(CydScreen::Home); return; }
+    _convs[_open_conv].unread = 0;
+    lv_obj_t* root = screen_root();
+    lv_obj_t* pane = col(root, lv_pct(100), 1, 0);   // the tab bar first: the chat scrolls to its end in the room left
+    lv_obj_set_flex_grow(pane, 1);
+    tab_bar(root, CydScreen::Conversation, totalUnread());
+    conversationPane(pane, false);
+    return;
+  }
   if (_open_conv < 0 || !_convs[_open_conv].used) { _open_conv = -1; show(CydScreen::Chats); return; }
   lv_obj_t* root = screen_root();
   if (!split_view()) { conversationPane(root, true); return; }
@@ -840,6 +856,12 @@ void UITask::buildConversation() {
 }
 
 static bool g_keep_top = false;   // next conversation build: stay at the top (older messages just added)
+
+// A room post whose author we couldn't name: the sender is their key prefix, 8 hex digits
+static bool room_key_sender(const char* s) {
+  for (int i = 0; i < 8; i++) if (!isxdigit((unsigned char)s[i]) || islower((unsigned char)s[i])) return false;
+  return s[8] == 0;
+}
 
 void UITask::conversationPane(lv_obj_t* parent, bool back) {
   const CydConv& c = _convs[_open_conv];
@@ -858,7 +880,7 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
   avatar(hd, 24, c.name, false, c.is_channel, c.is_channel ? nullptr : c.pub_prefix);
   lv_obj_t* tc = col(hd, 1, LV_SIZE_CONTENT);
   lv_obj_set_flex_grow(tc, 1);
-  if (c.is_channel) {
+  if (c.is_channel && !rptRoom()) {
     click_target(tc);
     lv_obj_add_event_cb(tc, [](lv_event_t* e) { g_ui->openChannelInfo(); }, LV_EVENT_CLICKED, nullptr);
   }
@@ -867,7 +889,8 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
   lv_obj_set_width(nm, lv_pct(100));
   lv_obj_set_height(nm, lv_font_get_line_height(&F12B));
   char sub[40];
-  if (c.is_channel) snprintf(sub, sizeof(sub), "channel \xC2\xB7 tap for key");
+  if (rptRoom()) snprintf(sub, sizeof(sub), "room \xC2\xB7 the posts it keeps");
+  else if (c.is_channel) snprintf(sub, sizeof(sub), "channel \xC2\xB7 tap for key");
   else {
     ContactInfo* ci = the_mesh.lookupContactByPubKey(c.pub_prefix, 6);
     if (ci) route_text(*ci, sub, sizeof(sub));
@@ -946,8 +969,14 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
     lv_obj_set_style_radius(b, DPS(12), 0);
     lv_obj_set_style_pad_hor(b, DPS(9), 0);
     lv_obj_set_style_pad_ver(b, DPS(6), 0);
-    if (c.is_channel && !m.out && m.sender[0]) {
-      lv_obj_t* sn = label(b, m.sender, &F10, missed ? 0x2F7EA8 : C_ACCENT);
+    if ((c.is_channel || c.type == ADV_TYPE_ROOM) && !m.out && m.sender[0]) {   // channel / room post: who said it
+      const char* who = m.sender;
+      if (!c.is_channel && room_key_sender(who)) {   // an author we had no name for then: maybe we do now
+        uint8_t k[4];
+        for (int i = 0; i < 4; i++) { unsigned v; sscanf(who + 2 * i, "%2X", &v); k[i] = v; }
+        if (const char* nm = nameForKey(k, 4)) who = nm;
+      }
+      lv_obj_t* sn = label(b, who, &F10, missed ? 0x2F7EA8 : C_ACCENT);
       lv_obj_set_style_text_font(sn, &inter_10, 0);
     }
     if (c.is_channel && !m.out && mentionsMe(m.text)) {   // mentions us: amber outline
@@ -1020,7 +1049,7 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
   }
   free(hs);
   if (!shown) {
-    lv_obj_t* e = label(list, c.is_channel ? "No messages on this channel yet" : "Say hello \xE2\x80\x94 messages appear here", &F12, C_TXT3);
+    lv_obj_t* e = label(list, rptRoom() ? "No posts in this room yet" : c.is_channel ? "No messages on this channel yet" : "Say hello \xE2\x80\x94 messages appear here", &F12, C_TXT3);
     lv_obj_set_width(e, lv_pct(100));
     lv_obj_set_style_text_align(e, LV_TEXT_ALIGN_CENTER, 0);
   }
@@ -1371,9 +1400,11 @@ void UITask::buildEditName() {
 
 void UITask::buildLogin() {
   ContactInfo* ci = the_mesh.lookupContactByPubKey(_detail_pub, 32);
-  char t[48]; snprintf(t, sizeof(t), "Log in to %s", ci ? ci->name : "node");
+  bool room = ci && ci->type == ADV_TYPE_ROOM;
+  char t[48]; snprintf(t, sizeof(t), room ? "Join %s" : "Log in to %s", ci ? ci->name : "node");
   input_screen(t, "", sizeof(_admin_pw) - 1, true, 3, CydScreen::ContactDetail,
-               _login_msg[0] ? _login_msg : "Admin password. Leave empty for guest access.");
+               _login_msg[0] ? _login_msg : room ? "Room password. Leave empty for an open room."
+                                                 : "Admin password. Leave empty for guest access.");
 }
 
 void UITask::buildCliInput() {
@@ -1594,7 +1625,8 @@ void UITask::buildContactDetail() {
     lv_obj_set_style_text_align(v, LV_TEXT_ALIGN_RIGHT, 0);
   }
 
-  {   // what this contact may ask us for (telemetry permissions, per contact)
+  if (ci.type != ADV_TYPE_REPEATER && ci.type != ADV_TYPE_ROOM) {   // what this contact may ask us for (telemetry
+    // permissions, per contact); repeaters and rooms never ask
     char pt[40];
     lv_obj_t* gp = group_box(body);
     settings_row(gp, I_BOLT, C_GREEN, "Can see my telemetry", contactPermsText(pt, sizeof(pt)), true,
@@ -1608,7 +1640,15 @@ void UITask::buildContactDetail() {
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     return r;
   };
-  if (node) {
+  bool room = ci.type == ADV_TYPE_ROOM;
+  if (room) {   // a room is for its chat; Status / Console are its admin's
+    lv_obj_t* r0 = pair();
+    action_btn(r0, I_CHAT, "Open room", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->contactMessage(); });
+    action_btn(r0, I_TOWER, "Ping", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->contactPing(); });
+    lv_obj_t* r1 = pair();
+    action_btn(r1, I_INFO, "Status", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->adminOpen(CydScreen::Status); });
+    action_btn(r1, I_SLIDERS, "Console", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->adminOpen(CydScreen::Console); });
+  } else if (node) {
     lv_obj_t* a0 = pair();
     action_btn(a0, I_INFO, "Status", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->adminOpen(CydScreen::Status); });
     action_btn(a0, I_SLIDERS, "Console", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->adminOpen(CydScreen::Console); });
@@ -1618,11 +1658,13 @@ void UITask::buildContactDetail() {
       action_btn(a3, I_TOWER, "Advert", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->repeaterAdvert(); });
     }
   }
-  lv_obj_t* a1 = pair();
-  if (person || ci.type == ADV_TYPE_ROOM)
-    action_btn(a1, I_CHAT, "Message", node ? C_CARD2 : C_ACCENT, node ? C_TXT : C_ACC_INK, [](lv_event_t* e) { g_ui->contactMessage(); });
-  if (node) action_btn(a1, I_TOWER, "Ping", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->contactPing(); });
-  else action_btn(a1, I_INFO, "Telemetry", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->telemetryOpen(); });
+  if (!room) {
+    lv_obj_t* a1 = pair();
+    if (person)
+      action_btn(a1, I_CHAT, "Message", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->contactMessage(); });
+    if (node) action_btn(a1, I_TOWER, "Ping", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->contactPing(); });
+    else action_btn(a1, I_INFO, "Telemetry", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->telemetryOpen(); });
+  }
   lv_obj_t* a2 = pair();
   action_btn(a2, I_SYNC, "Reset path", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->contactResetPath(); });
   action_btn(a2, I_SIGNAL, "Edit path", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->pathEditOpen(); });
@@ -1649,7 +1691,7 @@ void UITask::buildContactDetail() {
     pressable(fr, C_CARD);
     lv_obj_add_event_cb(fr, [](lv_event_t* e) { g_ui->forgetPassword(); }, LV_EVENT_CLICKED, nullptr);
     label(fr, I_LOCK, &icons_14, C_TXT2);
-    label(fr, hasSavedPassword(ci.id.pub_key) ? "Forget saved password" : "Log out", &F12, C_TXT2);
+    label(fr, hasSavedPassword(ci.id.pub_key) ? (room ? "Forget room password" : "Forget saved password") : "Log out", &F12, C_TXT2);
   }
 
   tab_bar(root, CydScreen::Contacts, totalUnread());
@@ -2769,6 +2811,12 @@ static void rpt_disconnect_btn(lv_obj_t* sb) {
   }, LV_EVENT_CLICKED, nullptr);
 }
 
+static std::string rpt_role_name(std::string role) {   // "room_server" -> "Room server"
+  for (auto& ch : role) if (ch == '_') ch = ' ';
+  if (!role.empty()) role[0] = toupper((unsigned char)role[0]);
+  return role.empty() ? "Repeater" : role;
+}
+
 static uint32_t rpt_now(const CydRpt& t) {   // its clock now (read every 5 s; counted on in between)
   return t.clock_epoch ? t.clock_epoch + uint32_t((millis() - t.at) / 1000) : 0;
 }
@@ -2834,8 +2882,7 @@ void UITask::buildRptHome() {
     lv_obj_set_style_pad_top(rl, DPS(2), 0);
   }
   {
-    std::string role = the_mesh.rptRole();
-    if (!role.empty()) role[0] = toupper((unsigned char)role[0]);
+    std::string role = rpt_role_name(the_mesh.rptRole());
     std::string ver = the_mesh.rptVer();
     size_t sp = ver.find(' '); if (sp != std::string::npos) ver.resize(sp);   // "v1.19.0 (Build: ...)" -> "v1.19.0"
     char wl[80]; snprintf(wl, sizeof(wl), "%s%s%s \xC2\xB7 %s \xC2\xB7 USB", role.empty() ? "Repeater" : role.c_str(),
@@ -2892,7 +2939,7 @@ void UITask::buildRptHome() {
   label(adv, I_TOWER, &icons_14, C_ACC_INK);
   label(adv, "Send advert", &F12B, C_ACC_INK);
 
-  tab_bar(root, CydScreen::Home, 0);
+  tab_bar(root, CydScreen::Home, totalUnread());
 }
 
 // Status (repeater mode): everything stats-core / -radio / -packets say
@@ -2932,13 +2979,13 @@ void UITask::buildRptStatus() {
   lv_obj_t* ul = label(body, "Updates every 5 s", &F10, C_TXT3);
   lv_obj_set_style_text_font(ul, &inter_10, 0);
 #endif
-  tab_bar(root, CydScreen::Repeater, 0);
+  tab_bar(root, CydScreen::Repeater, totalUnread());
 }
 
 // the Repeater tab: like a repeater contact's screen, run on the console instead of over the mesh
 void UITask::buildRepeater() {
   lv_obj_t* root = screen_root();
-  title_bar(root, "Repeater");
+  title_bar(root, rptRoom() ? "Room" : "Repeater");
   lv_obj_t* body = col(root, lv_pct(100), 1, 8);
   lv_obj_set_flex_grow(body, 1);
   lv_obj_set_style_pad_hor(body, DPS(10), 0);
@@ -2956,9 +3003,8 @@ void UITask::buildRepeater() {
   lv_obj_t* nm = label(tc, _node_prefs->node_name, &F16B, C_TXT);
   one_line(nm);
   lv_obj_set_width(nm, lv_pct(100));
-  std::string role = the_mesh.rptRole();
-  if (!role.empty()) role[0] = toupper((unsigned char)role[0]);
-  char kind[48]; snprintf(kind, sizeof(kind), "%s \xC2\xB7 USB", role.empty() ? "Repeater" : role.c_str());
+  std::string role = rpt_role_name(the_mesh.rptRole());
+  char kind[48]; snprintf(kind, sizeof(kind), "%s \xC2\xB7 USB", role.c_str());
   label(tc, kind, &F12, C_TXT2);
 
   lv_obj_t* card = col(body, lv_pct(100), LV_SIZE_CONTENT, 0);
@@ -3011,7 +3057,7 @@ void UITask::buildRepeater() {
   lv_obj_set_style_text_font(hint, &inter_10, 0);
   lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
   lv_obj_set_width(hint, lv_pct(100));
-  tab_bar(root, CydScreen::Repeater, 0);
+  tab_bar(root, CydScreen::Repeater, totalUnread());
 }
 
 void UITask::buildSettings() {
@@ -3489,6 +3535,9 @@ void UITask::loop() {
   }
 #endif
 
+  // room server: new posts every 5 s (one short command)
+  if (rptRoom() && now >= _room_next) { _room_next = now + 5000; rptPollPosts(); }
+  if (_names_dirty && (int32_t)(now - _names_save) >= 0) saveNames();
   // repeater mode: its stats on Home every 5 s (the console answers in milliseconds)
   if (rptMode() && (_screen == CydScreen::Home || _screen == CydScreen::Status) && _screen_on && !g_modal && !isTypingScreen() && now >= _rpt_next) {
     _rpt_next = now + 5000;

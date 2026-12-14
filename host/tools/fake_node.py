@@ -7,6 +7,7 @@ without hardware (demos, screenshots, UI work). Prints the pty path, then serves
   python3 host/tools/fake_node.py --tcp 5000 # like a WiFi companion; Android emulator: 10.0.2.2:5000
   python3 host/tools/fake_node.py --burst 300   # also queue 300 Public messages (history overflow tests)
   python3 host/tools/fake_node.py --tcp 5000 --repeater   # a repeater's USB console instead (repeater mode)
+  python3 host/tools/fake_node.py --tcp 5000 --repeater --room   # a room server's (room/ firmware: "posts")
 
 Serves: device query, app start, contacts, channels, queued messages, time, radio stats, battery,
 DM sends (ACKed after ~1.2 s), channel sends, adverts, reset path. Frame layouts follow
@@ -153,6 +154,14 @@ def handle(cmd, out, later):
     elif c == 26:  # SEND_LOGIN -> RESP_SENT, then PUSH_LOGIN_SUCCESS (admin)
         out(bytes([6, 1]) + struct.pack("<II", random.getrandbits(32), 4000))
         later(1.0, bytes([0x85, 1]) + bytes(cmd[1:7]) + struct.pack("<I", NOW) + bytes([3, 1]))
+        if bytes(cmd[1:7]) == pub(0x40)[:6]:   # the room: then the posts we missed (TXT_SIGNED_PLAIN: author's key prefix first)
+            for dt, who, txt in ((5400, pub(0x10)[:4], b"Room is up again after the storm"),
+                                 (3000, bytes.fromhex("9A8B7C6D"), b"Anyone near the lake with a solar node?"),
+                                 (900, pub(0x50)[:4], b"Net check-in at 8 tonight, room or Public")):
+                QUEUE.append(bytes([16, 30, 0, 0]) + pub(0x40)[:6] + bytes([1, 2]) + struct.pack("<I", NOW - dt) + who + txt)
+            later(1.5, bytes([0x83]))   # PUSH_MSG_WAITING
+            # later, the unknown author's advert (not added as a contact: PUSH_NEW_ADVERT): names their post
+            later(4.0, contact_frame(0x8A, (bytes.fromhex("9A8B7C6D") + bytes(28), 1, 0xFF, "Dana", NOW)))
     elif c == 50:  # SEND_BINARY_REQ: neighbours (0x06) -> PUSH_BINARY_RESPONSE
         tag = random.getrandbits(32)
         out(bytes([6, 1]) + struct.pack("<II", tag, 4000))
@@ -256,6 +265,16 @@ RPT = {"name": "Ridge Repeater", "role": "repeater", "radio": "910.525,62.5,7,5"
        "advert.interval": "120", "flood.advert.interval": "12", "lat": "35.4676", "lon": "-97.5164",
        "public.key": "C0C1C2C3C4C5C6C7C8C9CACBCCCDCECFD0D1D2D3D4D5D6D7D8D9DADBDCDDDEDF", "guest.password": "", "owner.info": ""}
 RPT_T0 = time.time()
+# --room (with --repeater): a room server's console, with stored posts and room/'s "posts [since]" command
+ROOM = "--room" in sys.argv
+if ROOM: RPT.update({"name": "Ridge Room", "role": "room_server"})
+POSTS = []   # (time, author key 8 hex, text)
+if ROOM:
+    t0 = int(time.time()) - 3600
+    POSTS += [(t0, "A1B2C3D4", "Morning all, the ridge repeater is back up"),
+              (t0 + 600, "0E0F1011", "Thanks! Reaching it from the valley now"),
+              (t0 + 1800, "C0C1C2C3", "Room rules: be nice, keep it on topic"),
+              (t0 + 3000, "9A8B7C6D", "Anyone heard the net check last night?")]
 def repeater_cmd(c):
     up = int(time.time() - RPT_T0)
     if c == "ver": return "v1.19.0 (Build: 10 Dec 2026)"
@@ -278,6 +297,14 @@ def repeater_cmd(c):
         return '{"recv":%d,"sent":%d,"flood_tx":%d,"direct_tx":%d,"flood_rx":%d,"direct_rx":%d,"recv_errors":%d}' % (
             1200 + up, 340 + up // 4, 300 + up // 5, 40, 1100 + up, 100, 7)
     if c == "neighbors": return "A1B2C3D4:42:28\n0E0F1011:600:-12\n9A8B7C6D:3700:6"
+    if ROOM and (c == "posts" or c.startswith("posts ")):
+        since = int(c[6:] or 0) if c.startswith("posts ") else 0
+        ps = [p for p in POSTS if p[0] > since]
+        return ("".join("%d %s %s\n" % p for p in ps), "%d posts" % len(ps))
+    if ROOM and c.startswith("room.post"):
+        m = c[9:].strip()
+        if not m: return "ERR empty message"
+        POSTS.append((max(int(time.time()), POSTS[-1][0] + 1 if POSTS else 0), "C0C1C2C3", m)); return "OK"
     if c in ("advert", "advert.zerohop"): return "OK - Advert sent"
     if c == "reboot": return ""
     return "Unknown command"
@@ -297,6 +324,7 @@ def main():
                 cmd = line.split(b"\0")[-1].decode(errors="replace").strip()   # (junk before a NUL: binary probes)
                 line = b""
                 rep = repeater_cmd(cmd)
+                if isinstance(rep, tuple): link.write(rep[0].encode()); rep = rep[1]   # lines printed before the reply
                 if rep: link.write(b"  -> " + rep.encode() + b"\r\n")
     buf, timers = b"", []
     def out(p): link.write(b">" + struct.pack("<H", len(p)) + p)

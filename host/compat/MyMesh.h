@@ -89,8 +89,11 @@ public:
   // detects it (the console echoes, then answers "ver"). The app then runs offline-style (no companion commands)
   // and talks to it with rptRun().
   bool uiRepeater() const { return _rpt; }
-  // One console command: reply = the text after "  -> " ("" when it answers nothing). false: no echo / link lost.
-  bool rptRun(const char* cmd, std::string* reply, int timeout_ms = 1500);
+  // During onMessageRecv of a room post (TXT_TYPE_SIGNED_PLAIN): its author's key prefix (4 bytes)
+  const uint8_t* uiLastSigner() const { return _signer; }
+  // One console command: reply = the text after "  -> " ("" when it answers nothing); lines = what it printed
+  // before that (e.g. "posts", "get acl"). false: no echo / link lost.
+  bool rptRun(const char* cmd, std::string* reply, int timeout_ms = 1500, std::string* lines = nullptr);
   const std::string& rptVer() const { return _rpt_ver; }
   const std::string& rptRole() const { return _rpt_role; }
   void saveState() { saveSnapshot(); }   // now (it's also saved every 30 s when it changed)
@@ -178,6 +181,7 @@ private:
   NodePrefs* _prefs = nullptr;
   bool _connected = false;
   bool _rpt = false;
+  uint8_t _signer[4] = {};
   std::string _rpt_ver, _rpt_role;
   bool probeRepeater(int wait_ms);
   bool startRepeater(NodePrefs* prefs);

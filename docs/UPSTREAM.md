@@ -12,6 +12,11 @@ MeshSyd's changes to MeshCore live in two places:
   UI-only events (login/status results, echoes, path updates, every received packet) are MeshSyd's own
   `ui/MeshSydEvents.h`, not MeshCore's `MeshEventListener`.
 
+- **Room server firmware**: `room/`, MeshSyd's copy of upstream `examples/simple_room_server` (first commit
+  `e41909e` unchanged; `room/UPSTREAM_BASE`), built by `tools/build_room.sh <board>_room_server [port]` with
+  MeshCore's own board envs. Adds a `posts [since]` console command (serial only) that lists the stored posts,
+  so the app shows a room plugged in over USB as a chat.
+
 The old fork branch `meshsyd-core` (everything in the fork, to `aa66179e`) stays on GitHub for older MeshSyd
 commits; the commit hashes in #3 refer to it.
 
@@ -105,9 +110,17 @@ Now MeshSyd's diff of `companion/` from `67ed7a2`; the events are `ui/MeshSydEve
   `MESHSYD_FEI_PROBE` register dump (wrapper, `probeReadRegs`, packet hash print). Removed from
   `meshsyd-patches` 2026-12-08 (MeshSyd `53abaed`/`2803960` point to it; the tag keeps them buildable).
 
+### 5. Room server: list the stored posts on the console (`room/`)
+- `posts [since]`: one line per stored post, oldest first, `<post time> <author key, 8 hex> <text>`, then
+  "  -> N posts". Serial only (like `get acl`). Lets a USB-connected app or script watch a room without being a
+  member over the radio; upstream already has `room.post <text>` for the other direction.
+- Small and self-contained; offer after #1-#3.
+
 ## Keep local (MeshSyd-specific)
 - `companion/` (from fork `ceaa11d2`): `MESHSYD_ANY_REPEAT_FREQ` — client repeat at any frequency (upstream limits it to its
   client-repeat list on purpose).
+- `companion/`: `uiLastSigner()` — a room post's author key prefix kept for the on-device UI (MeshCore's
+  `MeshEventListener::onMessageRecv` has no place for it; the app protocol already sends it).
 
 ## Not in the fork, but worth reporting upstream
 - Public observer brokers (mqtt.oklahomamesh.org, analyzer-us) accept observer JWT logins but silently ignore

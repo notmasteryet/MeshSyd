@@ -364,6 +364,25 @@ private:
   #define CYD_MAX_PWS 8
 #endif
   SavedPw   _pws[CYD_MAX_PWS];
+  // Names heard in adverts (any node, contact or not), newest first: names room post authors and other bare keys.
+  // App wide on the host ($MESHSYD_NAMES); /meshsyd_names on a device. Contacts are looked up first.
+  struct NameEntry { uint8_t pub[6]; char name[32]; };
+#ifdef MESHSYD_HOST
+  #define CYD_MAX_NAMES 4096
+#else
+  #define CYD_MAX_NAMES 192
+#endif
+  NameEntry* _names = nullptr;   // CYD_MAX_NAMES, allocated by loadNames
+  int        _names_n = 0;
+  bool       _names_dirty = false;
+  uint32_t   _names_save = 0;
+  void loadNames();
+  void saveNames();
+  void nameHeard(const uint8_t* pub, const char* name);
+public:
+  // A name for a key prefix (at least 4 bytes): a contact's, else one heard in an advert; nullptr if unknown
+  const char* nameForKey(const uint8_t* prefix, int len) const;
+private:
   // ignored contacts (flash, /meshsyd_ign): their DMs and their-name channel messages aren't shown.
   // The radio still ACKs their DMs, so they don't keep retrying.
   struct Ignored { uint8_t pub[6]; char name[32]; };
@@ -608,6 +627,15 @@ public:
   void rptRefresh();                 // its stats now (blocking, a few hundred ms)
   void rptAction(int a);             // 0 advert (flood), 1 advert to neighbors, 2 set its clock, 3 reboot
   const CydRpt& rpt() const { return _rpt; }
+  // A room server contact (companion): Message logs in (saved password, else the Join screen; empty = an open room;
+  // the posts we missed come then) and opens its chat, each post with its author.
+  void roomOpen();                   // the room in _detail_pub
+  bool rptRoom() const;              // ... and it's a room server: its posts are a chat (room/ firmware: "posts")
+  void rptPollPosts();               // new posts into the room's chat
+  int  roomConv() const { return _room_conv; }
+  int  _room_conv = -1;              // the room's chat (a channel-like conversation, chan_idx 0xFE)
+  uint32_t _room_since = 0;          // its newest post we have (the room's clock)
+  unsigned long _room_next = 0;
   void buildRptHome();
   void buildRepeater();
   void buildRptStatus();

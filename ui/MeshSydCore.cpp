@@ -897,6 +897,7 @@ int UITask::msgInfo(char (*lines)[96], uint8_t* kinds, int max) const {
   return n;
 }
 void UITask::onDiscoveredContact(ContactInfo& contact, bool is_new, uint8_t path_len, const uint8_t* path) {
+  nameHeard(contact.id.pub_key, contact.name);
   // Clock not set yet (no phone since reboot): adopt the advert timestamp of a node whose clock looks sane.
   uint32_t ts = contact.last_advert_timestamp;
   if (!clock_valid() && ts > CLOCK_SEED + 7 * 86400UL && ts < 2208988800UL /* 2040 */) {
@@ -966,6 +967,15 @@ void UITask::onMessageRecv(mesh::Packet* pkt, const ContactInfo& from, uint8_t t
     memcpy(n.pub, from.id.pub_key, 4); n.ts = sender_timestamp; n.h = h;
   }
   int k = findOrAddContactConv(from);
+  if (txt_type == TXT_TYPE_SIGNED_PLAIN && from.type == ADV_TYPE_ROOM) {   // a room post: who wrote it, and when
+    const uint8_t* a = the_mesh.uiLastSigner();
+    char who[24];   // an unknown author stays a key, named when the chat is drawn once we hear their advert
+    const char* nm = nameForKey(a, 4);
+    if (nm) snprintf(who, sizeof(who), "%s", nm);
+    else snprintf(who, sizeof(who), "%02X%02X%02X%02X", a[0], a[1], a[2], a[3]);
+    // posts we missed come in a row at login: their own time (the room's clock), not when they arrived
+    addMsg(k, false, who, text, sender_timestamp > CLOCK_SEED ? sender_timestamp : now_epoch(), 0, 0);
+  } else
   addMsg(k, false, from.name, text, clock_valid() ? now_epoch() : sender_timestamp, 0, 0);
   noteArrival(pkt);
   if (convMuted(k)) return;
@@ -1387,6 +1397,17 @@ void UITask::openConversation(int k) {
   show(CydScreen::Conversation);
 }
 
+// ---- rooms ----
+void UITask::roomOpen() {
+  ContactInfo* ci = the_mesh.lookupContactByPubKey(_detail_pub, 32);
+  if (!ci) return;
+  int k = findOrAddContactConv(*ci);
+  if (k < 0) return;
+  _open_conv = k;
+  if (isAdminFor(_detail_pub) || offline()) { show(CydScreen::Conversation); return; }   // logged in this session
+  adminOpen(CydScreen::Conversation);   // saved password: at once; else the Join screen
+}
+
 void UITask::openContact(int idx) {
   ContactInfo ci;
   if (!the_mesh.getContactByIdx(idx, ci)) return;
@@ -1398,6 +1419,7 @@ void UITask::openContact(int idx) {
 
 void UITask::contactMessage() {
   ContactInfo* ci = the_mesh.lookupContactByPubKey(_detail_pub, 32);
+  if (ci && ci->type == ADV_TYPE_ROOM) { roomOpen(); return; }
   if (ci) openConversation(findOrAddContactConv(*ci));
 }
 
@@ -1832,6 +1854,74 @@ void UITask::loadPasswords() {
   if (f) { f.read((uint8_t*)_pws, sizeof(_pws)); f.close(); }
 }
 
+// ---- names heard in adverts ----
+static const char* names_path() {
+#ifdef MESHSYD_HOST
+  return getenv("MESHSYD_NAMES");
+#else
+  return nullptr;
+#endif
+}
+
+void UITask::loadNames() {
+  if (!_names) _names = (NameEntry*)calloc(CYD_MAX_NAMES, sizeof(NameEntry));
+  if (!_names) return;
+  _names_n = 0;
+  if (const char* p = names_path()) {
+#ifdef MESHSYD_HOST
+    if (FILE* g = fopen(p, "rb")) { _names_n = fread(_names, sizeof(NameEntry), CYD_MAX_NAMES, g); fclose(g); }
+#endif
+  } else if (File f = SPIFFS.open("/meshsyd_names", "r")) {
+    _names_n = f.read((uint8_t*)_names, sizeof(NameEntry) * CYD_MAX_NAMES) / sizeof(NameEntry);
+    f.close();
+  }
+  for (int i = 0; i < _names_n; i++) _names[i].name[sizeof(_names[i].name) - 1] = 0;
+}
+
+void UITask::saveNames() {
+  _names_dirty = false;
+  if (!_names) return;
+  if (const char* p = names_path()) {
+#ifdef MESHSYD_HOST
+    if (FILE* g = fopen(p, "wb")) { fwrite(_names, sizeof(NameEntry), _names_n, g); fclose(g); }
+#endif
+    return;
+  }
+  File f = SPIFFS.open("/meshsyd_names", "w");
+  if (f) { f.write((const uint8_t*)_names, sizeof(NameEntry) * _names_n); f.close(); }
+}
+
+void UITask::nameHeard(const uint8_t* pub, const char* name) {
+  if (!_names || !name || !name[0]) return;
+  int i = 0;
+  while (i < _names_n && memcmp(_names[i].pub, pub, 6) != 0) i++;
+  if (i == 0 && _names_n && strncmp(_names[0].name, name, sizeof(_names[0].name) - 1) == 0) return;   // newest already
+  if (i == _names_n) { if (_names_n < CYD_MAX_NAMES) _names_n++; i = _names_n - 1; }   // new: the oldest goes
+  bool changed = i == _names_n - 1 || strncmp(_names[i].name, name, sizeof(_names[i].name) - 1) != 0;
+  memmove(&_names[1], &_names[0], sizeof(NameEntry) * i);   // to the front
+  memcpy(_names[0].pub, pub, 6);
+  strncpy(_names[0].name, name, sizeof(_names[0].name) - 1);
+  _names[0].name[sizeof(_names[0].name) - 1] = 0;
+  // flash wear: write new names and renames soon, re-orderings only now and then (the host: a file, cheap; and
+  // Android may end the app any time)
+#ifdef MESHSYD_HOST
+  const uint32_t soon = 2000, later = 60000;
+#else
+  const uint32_t soon = 20000, later = 600000;
+#endif
+  if (!_names_dirty) _names_save = millis() + (changed ? soon : later);
+  else if (changed && (int32_t)(_names_save - millis()) > (int32_t)soon) _names_save = millis() + soon;
+  _names_dirty = true;
+}
+
+const char* UITask::nameForKey(const uint8_t* prefix, int len) const {
+  if (len > 6) len = 6;
+  ContactInfo* ci = the_mesh.lookupContactByPubKey(prefix, len);
+  if (ci && ci->name[0]) return ci->name;
+  for (int i = 0; _names && i < _names_n; i++) if (memcmp(_names[i].pub, prefix, len) == 0) return _names[i].name;
+  return nullptr;
+}
+
 void UITask::savePasswords() {
 #ifdef MESHSYD_HOST
   if (const char* gp = getenv("MESHSYD_PW")) {
@@ -1923,6 +2013,10 @@ void UITask::onLoginResult(const ContactInfo& contact, bool ok, uint8_t permissi
   }
   rememberPassword(_admin_pub, _admin_pw);
   toast((permissions & 0x03) == 0x03 || (permissions & 0x01) ? "Logged in (admin)" : "Logged in");
+  if (_after_login == CydScreen::Conversation) {   // a room: its chat
+    ContactInfo* rc = the_mesh.lookupContactByPubKey(_admin_pub, 32);
+    if (rc) _open_conv = findOrAddContactConv(*rc);
+  }
   if (_after_login == CydScreen::Status) requestStatus();
   if (_after_login == CydScreen::Neighbors) requestNeighbors();
   show(_after_login);
@@ -2246,6 +2340,46 @@ static double rpt_num(const std::string& js, const char* key) {   // {"key":123,
   return p == std::string::npos ? 0 : atof(js.c_str() + p + q.size());
 }
 #endif
+
+bool UITask::rptRoom() const {
+#ifdef MESHSYD_HOST
+  return rptMode() && the_mesh.rptRole() == "room_server";
+#else
+  return false;
+#endif
+}
+
+// "posts <since>" (MeshSyd's room/ firmware): "<time> <author key, 8 hex> <text>" per line, oldest first
+void UITask::rptPollPosts() {
+#ifdef MESHSYD_HOST
+  if (!rptRoom()) return;
+  if (_room_conv < 0 || !_convs[_room_conv].used || !_convs[_room_conv].is_channel || _convs[_room_conv].chan_idx != 0xFE) {
+    _room_conv = findOrAddChannelConv(0xFE, _node_prefs->node_name);
+    if (_room_conv < 0) return;
+    _room_since = 0;   // saved history (this room's folder): go on after its newest post
+    for (int i = 0; i < CYD_MAX_MSGS; i++)
+      if (_msgs[i].conv == _room_conv && _msgs[i].ts > _room_since) _room_since = _msgs[i].ts;
+  }
+  const bool history = _room_since == 0;   // what it kept before we connected: not "unread"
+  char cmd[24]; snprintf(cmd, sizeof(cmd), "posts %lu", (unsigned long)_room_since);
+  std::string r, lines;
+  if (!the_mesh.rptRun(cmd, &r, 3000, &lines)) return;
+  if (r.find("posts") == std::string::npos) return;   // stock room firmware: "Unknown command"
+  const uint8_t* me = the_mesh.selfPubKey();
+  char mine[9]; snprintf(mine, sizeof(mine), "%02X%02X%02X%02X", me[0], me[1], me[2], me[3]);
+  for (size_t p = 0; p < lines.size(); ) {
+    size_t e = lines.find('\n', p); if (e == std::string::npos) e = lines.size();
+    std::string ln = lines.substr(p, e - p);
+    p = e + 1;
+    while (!ln.empty() && ln.back() == '\r') ln.pop_back();
+    unsigned long ts; char who[9]; int off = 0;
+    if (sscanf(ln.c_str(), "%lu %8[0-9A-Fa-f] %n", &ts, who, &off) < 2 || off <= 0 || ts <= _room_since) continue;
+    bool out = strcasecmp(who, mine) == 0;   // the room's own (room.post from here): ours
+    addMsg(_room_conv, out, out ? nullptr : who, ln.c_str() + off, (uint32_t)ts, 0, out ? 2 : 0, history);
+    _room_since = (uint32_t)ts;
+  }
+#endif
+}
 
 void UITask::rptRefresh() {
 #ifdef MESHSYD_HOST
@@ -2621,6 +2755,17 @@ bool UITask::fmtMentions(const char* in, char* out, size_t n) const {
 }
 
 void UITask::sendCompose(const char* text, uint8_t route) {
+#ifdef MESHSYD_HOST
+  if (rptRoom() && _open_conv == _room_conv) {   // a post as the room itself (its members get it over the mesh)
+    if (!text || !text[0]) return;
+    std::string cmd = std::string("room.post ") + text, r;
+    bool ok = the_mesh.rptRun(cmd.c_str(), &r, 3000);
+    if (!ok || r != "OK") toast(!ok ? "No answer" : r.c_str());
+    rptPollPosts();
+    show(CydScreen::Conversation);
+    return;
+  }
+#endif
   if (noLink()) return;
   _reply_to[0] = 0;
   if (_open_conv < 0 || !text || !text[0]) return;
@@ -2816,6 +2961,7 @@ void UITask::coreBegin(DisplayDriver* disp, SensorManager* sensors, NodePrefs* n
   if (rtc_hw_trusted) the_mesh.clock_trusted = true;   // a running DS3231 beats drifting repeater clocks
   loadPasswords();
   loadIgnored();
+  loadNames();
 
   makeFonts();
 

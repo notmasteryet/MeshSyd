@@ -380,29 +380,44 @@ int MyMesh::waitSent(std::function<void(Client::Cb<SentInfo>)> send, uint32_t* a
 }
 
 // ---- repeater mode (USB console) ----
-bool MyMesh::rptRun(const char* cmd, std::string* reply, int timeout_ms) {
+// The consoles echo what we type; our '\r' comes back as "\r\n" (repeater) or a bare "\r" (room server). The reply
+// is a line "  -> <text>"; some commands print lines of their own before it ("posts", "get acl").
+static size_t rpt_reply_at(const std::string& in) {   // "  -> " at a line's start (a post's text may hold one)
+  for (size_t p = in.find("  -> "); p != std::string::npos; p = in.find("  -> ", p + 1))
+    if (p > 0 && (in[p - 1] == '\r' || in[p - 1] == '\n')) return p;
+  return std::string::npos;
+}
+
+bool MyMesh::rptRun(const char* cmd, std::string* reply, int timeout_ms, std::string* lines) {
   meshsyd::Transport& t = _c.transport();
   uint8_t b[512];
   if (reply) reply->clear();
+  if (lines) lines->clear();
   while (true) { int n = t.read(b, sizeof(b), 0); if (n < 0) { _connected = false; return false; } if (n == 0) break; }   // unasked output
   std::string line = std::string(cmd) + "\r";
   if (!t.write((const uint8_t*)line.data(), line.size())) { _connected = false; return false; }
   std::string in;
   uint32_t start = millis(), last = start;
-  bool echoed = false;
+  const bool multi = strncmp(cmd, "neighbors", 9) == 0;   // its reply has lines of its own: wait for quiet
   for (;;) {
     int n = t.read(b, sizeof(b), 20);
     if (n < 0) { _connected = false; return false; }
     uint32_t now = millis();
     if (n > 0) { in.append((const char*)b, size_t(n)); last = now; }
-    if (!echoed && in.find("\r\n") != std::string::npos) echoed = true;   // our line back, then the console's '\n'
-    bool got = in.find("  -> ") != std::string::npos;
-    bool multi = strncmp(cmd, "neighbors", 9) == 0;   // its reply has lines of its own: wait for quiet
+    bool echoed = in.find('\r') != std::string::npos;   // our line came back
+    bool got = rpt_reply_at(in) != std::string::npos;
     if (got && in.size() >= 2 && in.compare(in.size() - 2, 2, "\r\n") == 0 && (!multi || now - last >= 60)) break;
     if (echoed && !got && now - last >= 300) break;   // a command that answers nothing
     if (now - start > uint32_t(timeout_ms)) { if (!echoed) return false; break; }
   }
-  size_t r = in.find("  -> ");
+  size_t r = rpt_reply_at(in);
+  if (lines) {   // between our echoed line and the reply
+    size_t b = in.find('\r');
+    b = b == std::string::npos ? 0 : b + 1;
+    if (b < in.size() && in[b] == '\n') b++;
+    size_t e = r == std::string::npos ? in.size() : r;
+    if (e > b) *lines = in.substr(b, e - b);
+  }
   if (reply && r != std::string::npos) {
     *reply = in.substr(r + 5);
     while (!reply->empty() && (reply->back() == '\n' || reply->back() == '\r')) reply->pop_back();
@@ -509,6 +524,7 @@ bool MyMesh::start(const char* app_name, NodePrefs* prefs, std::string* err) {
         ContactInfo* ci = lookupContactByPubKey(m.pub_prefix.data(), 6);
         ContactInfo anon;
         if (!ci) { memset(&anon, 0, sizeof(anon)); memcpy(anon.id.pub_key, m.pub_prefix.data(), 6); strcpy(anon.name, "Unknown"); ci = &anon; }
+        memcpy(_signer, m.signer.data(), 4);
         _listener->onMessageRecv(&_pkt, *ci, m.txt_type, m.sender_ts, m.text.c_str());
       }
     });

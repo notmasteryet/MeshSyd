@@ -46,7 +46,10 @@ bool parseMessage(const uint8_t* f, size_t n, InMessage& m) {
   m.path_len = f[i++];
   m.txt_type = f[i++];
   m.sender_ts = u32(f + i); i += 4;
-  if (!m.channel && m.txt_type == TXT_SIGNED_PLAIN) i += 4;   // signer's key prefix precedes the text
+  if (!m.channel && m.txt_type == TXT_SIGNED_PLAIN) {   // a room post: its author's key prefix precedes the text
+    if (n < i + 4) return false;
+    memcpy(m.signer.data(), f + i, 4); i += 4;
+  }
   if (i > n) return false;
   m.text.assign((const char*)f + i, n - i);
   return true;

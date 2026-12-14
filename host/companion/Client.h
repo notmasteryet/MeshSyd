@@ -83,6 +83,7 @@ struct InMessage {
   uint32_t sender_ts = 0;
   float snr = 0;
   std::string text;                      // channel: "Sender: text"
+  std::array<uint8_t, 4> signer{};       // room posts (TXT_SIGNED_PLAIN): the author's key prefix
 };
 
 struct SentInfo { bool flood = false; uint32_t ack = 0; uint32_t timeout_ms = 0; };

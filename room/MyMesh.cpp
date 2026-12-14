@@ -985,6 +985,22 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, char *command, char *reply
       Serial.printf("\n");
     }
     reply[0] = 0;
+  } else if (sender_timestamp == 0 && strncmp(command, "posts", 5) == 0 && (command[5] == 0 || command[5] == ' ')) {
+    // MeshSyd: the stored posts, oldest first, one line each: "<post time> <author key, 8 hex> <text>".
+    // "posts <since>": only those after that time (a viewer polling for new ones). Serial only.
+    uint32_t since = command[5] == ' ' ? (uint32_t)strtoul(&command[6], NULL, 10) : 0;
+    int n = 0;
+    for (int k = 0, idx = next_post_idx; k < MAX_UNSYNCED_POSTS; k++, idx = (idx + 1) % MAX_UNSYNCED_POSTS) {
+      const PostInfo& p = posts[idx];
+      if (p.post_timestamp == 0 || p.post_timestamp <= since) continue;
+      Serial.printf("%lu ", (unsigned long)p.post_timestamp);
+      mesh::Utils::printHex(Serial, p.author.pub_key, 4);
+      Serial.print(' ');
+      for (const char* c = p.text; *c; c++) Serial.print(*c == '\n' || *c == '\r' ? ' ' : *c);   // one line each
+      Serial.print('\n');
+      n++;
+    }
+    sprintf(reply, "%d posts", n);
   } else if (strncmp(command, "room.post", 9) == 0) {
     char* msg = command + 9;
     while (*msg == ' ') msg++;

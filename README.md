@@ -263,6 +263,15 @@ host/build/meshsyd-desktop /dev/ttys004 --headless --script "wait 3000; shot hom
   Neighbors, Advert flood / nearby only, Set its clock, Reboot) and Settings (the app's). Its own settings: in
   the Console (`get`/`set ...`). nRF52 boards (RAK, T114...) answer only with DTR up: the probe raises it when
   the first try gets nothing. Test without one: `fake_node.py --tcp 5000 --repeater`.
+  A room server adds a Posts tab: its stored posts as a chat (authors by key), new ones every 5 s, and posting
+  as the room (`room.post`). Needs MeshSyd's room firmware (`room/`, adds a `posts` console command):
+  `tools/build_room.sh RAK_4631_room_server /dev/cu.usbmodem...` (any `<board>_room_server` env of MeshCore).
+  Fake one: `fake_node.py --tcp 5000 --repeater --room`.
+- Rooms from a companion: a room server contact opens with Open room: it logs in (the saved password, else
+  a Join screen; empty = an open room), the posts we missed arrive, and the chat shows each post's author. Names
+  for keys come from contacts, else from a cache of names heard in adverts (app wide `meshsyd_names`; 192 on a
+  device, `/meshsyd_names`). The fake companion's room (OKC Room) sends three posts on login, one by an
+  unknown author whose advert comes a few seconds later.
 - Not on the host yet: recently-heard list, Bluetooth settings (shown as off). The pocket (button) view is
   board-specific and not built here.
 - `MESHSYD_TRACE_TOUCH=1` prints which LVGL object each press lands on.
