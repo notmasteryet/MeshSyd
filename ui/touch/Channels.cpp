@@ -36,9 +36,14 @@ void UITask::buildPathEdit() {
   char t[48]; snprintf(t, sizeof(t), "Route to %s", cp ? cp->name : "");
   sub_header(root, _pe_trace ? "Trace route" : t, _pe_trace ? CydScreen::Settings : CydScreen::ContactDetail);
 
+  // one scrolling page: the route, a trace's result and the hint grow with the hops; on a short screen
+  // (landscape) a fixed top part left the list no room
   lv_obj_t* body = col(root, lv_pct(100), 1, 6);
   lv_obj_set_flex_grow(body, 1);
   lv_obj_set_style_pad_hor(body, DPS(8), 0);
+  lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scroll_dir(body, LV_DIR_VER);
+  style_scrollbar(body);
 
   // current route as chips (tap a hop to remove it)
   lv_obj_t* rc = box(body, lv_pct(100), LV_SIZE_CONTENT, C_CARD, 10);
@@ -80,11 +85,7 @@ void UITask::buildPathEdit() {
   lv_obj_set_width(hint, lv_pct(100));
 
   // repeater picker, most recently heard first
-  lv_obj_t* list = col(body, lv_pct(100), 1, 0);
-  lv_obj_set_flex_grow(list, 1);
-  lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_scroll_dir(list, LV_DIR_VER);
-  style_scrollbar(list);
+  lv_obj_t* list = col(body, lv_pct(100), LV_SIZE_CONTENT, 0);
   const int CAP = 16;
   int idx[CAP]; uint64_t mod[CAP]; int n = 0;   // sort key: favourite, then last heard
   for (int i = MAX_ANON_CONTACTS; i < the_mesh.getTotalContactSlots(); i++) {

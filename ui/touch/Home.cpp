@@ -313,11 +313,20 @@ void UITask::buildHome() {
 #else
   const int ncards = 3;
 #endif
-  const lv_coord_t card_h = 66;   // caption, value, sparkline
-  lv_obj_t* stats = row(body, card_h, 6);
+  // A narrow right column (a short landscape screen under ~480 wide): the cards in two rows of two,
+  // caption and value only, so the text keeps its room.
+  const bool grid = two_col && SW() < 480 && ncards == 4;
+  const lv_coord_t card_h = grid ? 36 : 66;   // caption, value (, sparkline)
+  lv_obj_t* stats = row(body, grid ? LV_SIZE_CONTENT : card_h, 6);
+  if (grid) {
+    lv_obj_set_flex_flow(stats, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_style_pad_row(stats, DPS(5), 0);
+    lv_obj_set_style_pad_column(stats, DPS(5), 0);
+    lv_obj_set_style_pad_row(body, DPS(5), 0);
+  }
   struct S { const char* k; char v[12]; uint32_t col; } st[4] = {
     { "Heard 24h", "", C_TXT }, { "Last RX dBm", "", C_TXT }, { "Noise dBm", "", C_TXT }, { "Node battery", "", C_TXT } };
-  if ((two_col && SW() < 480) || SW() < 300 + 80 * (ncards - 3)) {   // narrow cards
+  if (!grid && ((two_col && SW() < 480) || SW() < 300 + 80 * (ncards - 3))) {   // narrow cards
     st[0].k = "Heard"; st[1].k = "RX dBm"; st[2].k = "Noise"; st[3].k = "Battery";
   }
   snprintf(st[3].v, sizeof(st[3].v), "%d%%", pct);
@@ -331,19 +340,20 @@ void UITask::buildHome() {
   st[2].col = noise_color(nf, _node_prefs->bw);
   g_spark[0] = g_spark[1] = nullptr;
   for (int i = 0; i < ncards; i++) {
-    lv_obj_t* c = col(stats, 1, card_h, 1);
-    lv_obj_set_flex_grow(c, 1);
+    lv_obj_t* c = col(stats, grid ? lv_pct(47) : 1, card_h, 1);
+    if (!grid) lv_obj_set_flex_grow(c, 1);   // grid: two to a row at 47% (LVGL sizes growing items from 0: no wrap)
+    if (grid) lv_obj_set_style_pad_ver(c, DPS(2), 0);
     lv_obj_set_style_bg_color(c, lv_color_hex(C_CARD), 0);
     lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(c, DPS(10), 0);
     lv_obj_set_style_pad_hor(c, DPS(8), 0);
-    lv_obj_set_style_pad_ver(c, DPS(7), 0);
+    if (!grid) lv_obj_set_style_pad_ver(c, DPS(7), 0);
     lv_obj_t* kl = label(c, st[i].k, &F10, C_TXT2);
     lv_obj_set_style_text_font(kl, &inter_10, 0);
     lv_obj_t* vl = label(c, st[i].v, &inter_17b, st[i].col);
     if (i == 1) g_rx_lbl = vl;
     if (i == 2) { g_noise_lbl = vl; g_noise_shown = nf; }
-    if (i >= 2) {   // history: now at the right, older to the left on a log scale
+    if (i >= 2 && !grid) {   // history: now at the right, older to the left on a log scale
       SparkCtx& sc = g_spark_ctx[i - 2];
       sc.s = i == 2 ? &_noise_hist : &_batt_hist; sc.kind = i == 2 ? SPARK_NOISE : SPARK_BATT; sc.bw = _node_prefs->bw;
       lv_obj_t* sp = sparkline(c, &sc, 14);   // the line runs 2 px inside the faint box
@@ -355,7 +365,7 @@ void UITask::buildHome() {
   spacer(body);
 
   // advert button
-  lv_obj_t* adv = row(body, 38, 7);
+  lv_obj_t* adv = row(body, grid ? 30 : 38, 7);
   lv_obj_set_style_bg_color(adv, lv_color_hex(C_ACCENT), 0);
   lv_obj_set_style_bg_opa(adv, LV_OPA_COVER, 0);
   lv_obj_set_style_radius(adv, DPS(10), 0);

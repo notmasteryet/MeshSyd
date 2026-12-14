@@ -231,13 +231,14 @@ bool rtc_hw_trusted = true;
 uint16_t HostBoard::getBattMilliVolts() { return the_mesh.battMilliVolts(); }
 int HostRadio::getNoiseFloor() const { return the_mesh.noiseFloor(); }
 float HostRadio::getLastRSSI() const { return the_mesh.lastRssi(); }
-uint32_t HostClock::getCurrentTime() { return uint32_t(time(nullptr)); }
+uint32_t HostClock::getCurrentTime() { return uint32_t(int64_t(time(nullptr)) + _offset); }
 uint32_t HostClock::getCurrentTimeUnique() {
   uint32_t t = getCurrentTime();
   _last_unique = t > _last_unique ? t : _last_unique + 1;
   return _last_unique;
 }
-void HostClock::setCurrentTime(uint32_t t) { the_mesh.setClock(t); }   // UI "use mesh time": tell the node
+// Settings > Clock (+/- minutes, mesh time): this app's time follows, and the node is told
+void HostClock::setCurrentTime(uint32_t t) { _offset = int64_t(t) - int64_t(time(nullptr)); the_mesh.setClock(t); }
 
 // =================================================================================================
 // MyMesh bridge

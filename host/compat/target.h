@@ -43,6 +43,7 @@ public:
   void setCurrentTime(uint32_t t);
 private:
   uint32_t _last_unique = 0;
+  int64_t _offset = 0;   // Settings > Clock adjustments, on top of the system clock (a handheld's may be off)
 };
 
 #define BUTTON_EVENT_NONE 0
