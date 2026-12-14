@@ -138,6 +138,15 @@ void Client::onPush(const uint8_t* f, size_t n) {
     case PUSH_LOG_RX_DATA:
       if (n >= 4 && events.onRawRx) events.onRawRx(int8_t(f[1]), int8_t(f[2]), f + 3, n - 3);
       return;
+    case PUSH_CONTACT_DELETED: {
+      if (n < 1 + kPubKeySize) break;
+      PubKey k; memcpy(k.data(), f + 1, kPubKeySize);
+      if (events.onContactDeleted) events.onContactDeleted(k);
+      return;
+    }
+    case PUSH_CONTACTS_FULL:
+      if (events.onContactsFull) events.onContactsFull();
+      return;
     case PUSH_ADVERT: case PUSH_PATH_UPDATED: {
       if (n < 1 + kPubKeySize) break;
       PubKey k; memcpy(k.data(), f + 1, kPubKeySize);

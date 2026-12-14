@@ -102,6 +102,9 @@ public:
     std::function<void(const Contact&)> onNewContact;            // advert from a node not in contacts
     std::function<void(const PubKey&)> onAdvert;                 // known contact re-advertised
     std::function<void(const PubKey&)> onPathUpdated;
+    // its contact table was full: it dropped its oldest contact for a new one (auto-add overwrite) / it couldn't add
+    std::function<void(const PubKey&)> onContactDeleted;
+    std::function<void()> onContactsFull;
     std::function<void(const uint8_t pub_prefix6[6], bool ok, uint8_t permissions)> onLoginResult;
     std::function<void(const uint8_t pub_prefix6[6], const uint8_t* data, size_t len)> onStatusResponse;
     // path_hashes: path_len bytes; path_snrs: one per hop (SNR*4); final_snr4: last leg to us (SNR*4)

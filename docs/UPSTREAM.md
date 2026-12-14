@@ -8,7 +8,8 @@ MeshSyd's changes to MeshCore live in two places:
 - **Companion firmware**: `companion/` in this repo, MeshSyd's copy of upstream `examples/companion_radio`.
   Its first commit (`67ed7a2`) is upstream's code unchanged, so `git diff 67ed7a2 -- companion` (or
   `git log 67ed7a2.. -- companion`) shows MeshSyd's changes; `companion/UPSTREAM_BASE` is the upstream commit
-  it follows and `tools/sync_companion.py` merges later upstream changes into it.
+  it follows and `tools/sync_companion.py` merges later upstream changes into it (`--copy room`: the same for
+  `room/`, the room server copy).
   UI-only events (login/status results, echoes, path updates, every received packet) are MeshSyd's own
   `ui/MeshSydEvents.h`, not MeshCore's `MeshEventListener`.
 
@@ -119,7 +120,7 @@ Now MeshSyd's diff of `companion/` from `67ed7a2`; the events are `ui/MeshSydEve
 ## Keep local (MeshSyd-specific)
 - `companion/` (from fork `ceaa11d2`): `MESHSYD_ANY_REPEAT_FREQ` — client repeat at any frequency (upstream limits it to its
   client-repeat list on purpose).
-- `companion/`: `uiLastSigner()` — a room post's author key prefix kept for the on-device UI (MeshCore's
+- `companion/`: room posts go to the UI as `MeshSydEvents::onRoomPost` with their author's key prefix (MeshCore's
   `MeshEventListener::onMessageRecv` has no place for it; the app protocol already sends it).
 
 ## Not in the fork, but worth reporting upstream

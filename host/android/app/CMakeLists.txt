@@ -41,6 +41,7 @@ add_library(main SHARED
     ${HOST}/mqtt/SecureStream.cpp
     ${HOST}/companion/Client.cpp
     ${HOST}/companion/Framer.cpp
+    ${HOST}/companion/Console.cpp
     ${HOST}/platform/posix/SerialPort.cpp
     ${HOST}/platform/posix/TcpSocket.cpp
     ${UI}/MeshSydCore.cpp

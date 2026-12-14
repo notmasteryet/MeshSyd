@@ -12,5 +12,9 @@ public:
   virtual void onEchoPacket(uint32_t ui_tag, const mesh::Packet* pkt) { }   // ...and that repeat itself (path, SNR)
   virtual void onPathUpdated(const ContactInfo& contact) { }          // a returned path set the contact's route
   virtual void onRxPacket(const mesh::Packet* pkt) { }                // every packet received (radio stats current)
+  // A room server's post (TXT_TYPE_SIGNED_PLAIN) and who wrote it (key prefix). Comes before the same message's
+  // MeshEventListener::onMessageRecv, which therefore skips these.
+  virtual void onRoomPost(mesh::Packet* pkt, const ContactInfo& room, const uint8_t* author_prefix4, uint32_t sender_timestamp,
+                          const char* text) { }
   virtual ~MeshSydEvents() { }
 };

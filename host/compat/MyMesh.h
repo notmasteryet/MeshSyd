@@ -12,6 +12,7 @@
 #include <helpers/AdvertDataHelpers.h>
 #include <helpers/TxtDataHelpers.h>
 #include "Client.h"
+#include "Console.h"
 
 #ifndef MAX_CONTACTS
   #define MAX_CONTACTS 200
@@ -65,6 +66,9 @@ public:
     virtual void onStatusResult(const ContactInfo& contact, const uint8_t* data, uint8_t len) {}
     virtual void onEchoHeard(uint32_t ui_tag, uint8_t count) {}
     virtual void onPathUpdated(const ContactInfo& contact) {}
+    // a room server's post (TXT_SIGNED_PLAIN) with its author; onMessageRecv doesn't get these
+    virtual void onRoomPost(mesh::Packet* pkt, const ContactInfo& room, const uint8_t* author_prefix4, uint32_t sender_timestamp,
+                            const char* text) {}
     virtual void onEchoPacket(uint32_t ui_tag, const mesh::Packet* pkt) {}
     // MQTT feed: an observer heard a trace on its way. snrs[0..reached-1] = SNR*4 measured by the first `reached`
     // nodes of hashes (hash size 1 << (flags & 3)); reached 0: our own transmission, before any hop.
@@ -87,19 +91,17 @@ public:
   bool uiOffline() const { return _offline; }
   // ---- repeater mode: the link is a repeater's (room server's, sensor's) USB console, not a companion. start()
   // detects it (the console echoes, then answers "ver"). The app then runs offline-style (no companion commands)
-  // and talks to it with rptRun().
+  // and talks to it through console() (host/companion/Console.h: the CLI's commands and reply formats).
   bool uiRepeater() const { return _rpt; }
-  // During onMessageRecv of a room post (TXT_TYPE_SIGNED_PLAIN): its author's key prefix (4 bytes)
-  const uint8_t* uiLastSigner() const { return _signer; }
-  // One console command: reply = the text after "  -> " ("" when it answers nothing); lines = what it printed
-  // before that (e.g. "posts", "get acl"). false: no echo / link lost.
-  bool rptRun(const char* cmd, std::string* reply, int timeout_ms = 1500, std::string* lines = nullptr);
+  meshsyd::Console& console() { return _con; }
+  // Why the last change failed, in the node's words (repeater mode: e.g. "ERR - repeat now deprecated"); "" if unknown
+  const std::string& uiLastError() const { return _err; }
   const std::string& rptVer() const { return _rpt_ver; }
   const std::string& rptRole() const { return _rpt_role; }
   void saveState() { saveSnapshot(); }   // now (it's also saved every 30 s when it changed)
   static bool hasSnapshot(const std::string& dir, std::string* name = nullptr);   // and the node's name
   void loop();                      // dispatch queued events, periodic radio stats / battery
-  bool connected() const { return _connected; }
+  bool connected() const { return _connected && !(_rpt && _con.dead()); }
   const uint8_t* selfPubKey() const { return _self_pub; }   // valid after start()
 
   // ---- read side ----
@@ -171,20 +173,21 @@ private:
   void pump(int timeout_ms);
   void defer(std::function<void()> f) { _events.push_back(std::move(f)); }
   void upsert(const meshsyd::Contact& c, bool* is_new);
+  void forget(const uint8_t* pub_key);
   void refreshContacts();
   void loadChannels();
   int  findChannelByIdx(int idx);
   static void toInfo(const meshsyd::Contact& c, ContactInfo& ci);
 
   meshsyd::Client& _c;
+  meshsyd::Console _con;   // repeater mode
+  std::string _err;
   Listener* _listener = nullptr;
   NodePrefs* _prefs = nullptr;
   bool _connected = false;
   bool _rpt = false;
   uint8_t _rpt_phm = 0;   // repeater mode: its path.hash.mode
-  uint8_t _signer[4] = {};
   std::string _rpt_ver, _rpt_role;
-  bool probeRepeater(int wait_ms);
   bool startRepeater(NodePrefs* prefs);
   bool _offline = false;
   std::string _off_ver, _off_date, _off_dev; uint8_t _off_phm = 0;   // offline: DEVICE_INFO from the snapshot

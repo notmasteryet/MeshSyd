@@ -542,7 +542,7 @@ void MyMesh::onSignedMessageRecv(const ContactInfo &from, mesh::Packet *pkt, uin
   markConnectionActive(from);
   // from.sync_since change needs to be persisted
   dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY);
-  memcpy(_signer, sender_prefix, 4);   // MeshSyd: the post's author, for the UI's onMessageRecv
+  if (_ui_events) _ui_events->onRoomPost(pkt, from, sender_prefix, sender_timestamp, text);   // MeshSyd: with its author
   queueMessage(from, TXT_TYPE_SIGNED_PLAIN, pkt, sender_timestamp, sender_prefix, 4, text);
 }
 

@@ -267,7 +267,7 @@ RPT = {"name": "Ridge Repeater", "role": "repeater", "radio": "910.525,62.5,7,5"
 RPT_T0 = time.time()
 # --room (with --repeater): a room server's console, with stored posts and room/'s "posts [since]" command
 ROOM = "--room" in sys.argv
-if ROOM: RPT.update({"name": "Ridge Room", "role": "room_server"})
+if ROOM: RPT.update({"name": "Ridge Room", "role": "room_server", "repeat": "off"})
 POSTS = []   # (time, author key 8 hex, text)
 if ROOM:
     t0 = int(time.time()) - 3600
@@ -294,6 +294,7 @@ def repeater_cmd(c):
     if c.startswith("get "):
         k = c[4:]
         return "> " + RPT[k] if k in RPT else "??: " + k
+    if ROOM and c == "set repeat on": return "ERR - repeat now deprecated"   # simple_room_server
     if c.startswith("password "):
         if c[9:] == RPT["guest.password"]: return "Error, must differ from guest and ro passwords"
         RPT["password"] = c[9:]; return "password now: " + c[9:]

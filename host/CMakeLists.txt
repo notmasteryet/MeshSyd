@@ -8,7 +8,7 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 add_compile_options(-Wall -Wextra)
 
-add_library(meshsyd_companion STATIC companion/Framer.cpp companion/Client.cpp)
+add_library(meshsyd_companion STATIC companion/Framer.cpp companion/Client.cpp companion/Console.cpp)
 target_include_directories(meshsyd_companion PUBLIC companion)
 
 if(UNIX AND NOT EMSCRIPTEN)
@@ -22,6 +22,9 @@ enable_testing()
 add_executable(test_client tests/test_client.cpp)
 target_link_libraries(test_client meshsyd_companion)
 add_test(NAME client COMMAND test_client)
+add_executable(test_console tests/test_console.cpp)
+target_link_libraries(test_console meshsyd_companion)
+add_test(NAME console COMMAND test_console)
 
 # ---- Desktop app: MeshSyd's LVGL UI (CYD view) on SDL2, talking to a node over USB ----
 option(MESHSYD_DESKTOP "Build the SDL2 desktop app" ON)

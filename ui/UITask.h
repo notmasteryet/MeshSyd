@@ -562,6 +562,9 @@ public:
 
   // MeshEventListener
   void onMessageRecv(mesh::Packet *pkt, const ContactInfo &from, uint8_t txt_type, uint32_t sender_timestamp, const char* text) override;
+  void onRoomPost(mesh::Packet* pkt, const ContactInfo& room, const uint8_t* author_prefix4, uint32_t sender_timestamp,
+                  const char* text) override;
+  void dmReceived(mesh::Packet* pkt, const ContactInfo& from, uint32_t sender_timestamp, const char* text, const uint8_t* author);
   void onChannelMessageRecv(mesh::Packet *pkt, ChannelDetails& channel_details, const char* text) override;
   void onQueueSizeChanged(int msgcount) override { }
   void onDiscoveredContact(ContactInfo &contact, bool is_new, uint8_t path_len, const uint8_t* path) override;
@@ -627,6 +630,7 @@ public:
   bool rptMode() const;            // host: a repeater's USB console is the link (Home / Repeater / Settings)
   void rptRefresh();                 // its stats now (blocking, a few hundred ms)
   void rptAskReboot();
+  const char* nodeError(const char* dflt) const;   // a failed change: the node's words, else dflt
   // its name and passwords (console: set name / password / set guest.password); guest: "" = none
   bool rptSetName(const char* name);
   void rptSetPassword(const char* pw);   // the one in _rpt_pw_kind (1 admin, 2 guest)

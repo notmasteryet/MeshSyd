@@ -3146,7 +3146,9 @@ void UITask::buildSettings() {
   lv_obj_set_scroll_dir(body, LV_DIR_VER);
   style_scrollbar(body);
 
-  const bool rpt = rptMode();   // repeater mode: its radio, path hash size and repeat (the rest: its console)
+  // The node's group. A companion: its identity is a screen of its own (Node). A repeater / room server on
+  // USB: name and passwords here, the same radio rows, and Restart (a new radio applies then).
+  const bool rpt = rptMode();
   if (rpt) {
     lv_obj_t* g0 = group_box(body);   // who it is, who may log in
     settings_row(g0, I_USER, C_ACCENT, "Name", _node_prefs->node_name, false, [](lv_event_t* e) { g_ui->show(CydScreen::EditName); });
@@ -3154,53 +3156,29 @@ void UITask::buildSettings() {
                  [](lv_event_t* e) { g_ui->_rpt_pw_kind = 1; g_ui->show(CydScreen::RptPassword); });
     settings_row(g0, I_LOCK, 0xB392F0, "Guest password", _rpt.guest[0] ? _rpt.guest : rptRoom() ? "Open" : "None", true,
                  [](lv_event_t* e) { g_ui->_rpt_pw_kind = 2; g_ui->show(CydScreen::RptPassword); });
-    lv_obj_t* g1 = group_box(body);
-    char radio[40];
-    snprintf(radio, sizeof(radio), "%.3f \xC2\xB7 SF%d", _node_prefs->freq, _node_prefs->sf);
-    settings_row(g1, I_SIGNAL, C_GREEN, "Radio", radio, false,
-                 [](lv_event_t* e) { g_ui->radioEditStart(); g_ui->show(CydScreen::RadioSettings); });
-    char phs[12]; snprintf(phs, sizeof(phs), "%u byte%s", the_mesh.uiPathHashSize(), the_mesh.uiPathHashSize() == 1 ? "" : "s");
-    settings_row(g1, I_HASH, C_GREEN, "Path hash size", phs, false,
-                 [](lv_event_t* e) { g_ui->cyclePathHashSize(); g_ui->show(CydScreen::Settings); }, false);
-    {   // its default scope (a room server too: its adverts, replies and post pushes)
-      char rg[34]; snprintf(rg, sizeof(rg), "%s", regionName()[0] ? regionName() : "None");
-      settings_row(g1, I_TOWER, C_ACCENT, "Region", rg, false, [](lv_event_t* e) { g_ui->show(CydScreen::RegionName); });
-    }
-    // MeshCore's room server can't turn repeat on ("repeat now deprecated"): only turn it off
-    if (!rptRoom() || repeatOn())
-      settings_row(g1, I_SYNC, C_GREEN, "Repeat packets", repeatOn() ? "On" : "Off", false,
-                   [](lv_event_t* e) { g_ui->toggleRepeat(); g_ui->show(CydScreen::Settings); }, false);
-    // a restart: a new radio takes effect then
-    settings_row(g1, I_SYNC, C_RED, "Restart", "", true, [](lv_event_t* e) {
-      confirm_modal(g_ui->rptRoom() ? "Restart the room server?" : "Restart the repeater?",
-                    "It reboots; USB drops for a moment and the app goes back to the connection screen.", "Restart",
-                    [](lv_event_t* e) { close_modal(); g_ui->rptAction(3); }, nullptr, true);
-    }, false);
   }
-  if (!rpt) {
   lv_obj_t* g1 = group_box(body);
-  settings_row(g1, I_USER, C_ACCENT, "Node", _node_prefs->node_name, false,
-               [](lv_event_t* e) { g_ui->show(CydScreen::NodeInfo); });
+  if (!rpt)
+    settings_row(g1, I_USER, C_ACCENT, "Node", _node_prefs->node_name, false, [](lv_event_t* e) { g_ui->show(CydScreen::NodeInfo); });
   char radio[40];
   snprintf(radio, sizeof(radio), "%.3f \xC2\xB7 SF%d", _node_prefs->freq, _node_prefs->sf);
   settings_row(g1, I_SIGNAL, C_GREEN, "Radio", radio, false,
                [](lv_event_t* e) { g_ui->radioEditStart(); g_ui->show(CydScreen::RadioSettings); });
-  char rg[34]; snprintf(rg, sizeof(rg), "%s", regionName()[0] ? regionName() : "None");
+  char rg[34]; snprintf(rg, sizeof(rg), "%s", regionName()[0] ? regionName() : "None");   // floods carry it
   settings_row(g1, I_TOWER, C_ACCENT, "Region", rg, false, [](lv_event_t* e) { g_ui->show(CydScreen::RegionName); });
   char phs[12]; snprintf(phs, sizeof(phs), "%u byte%s", the_mesh.uiPathHashSize(), the_mesh.uiPathHashSize() == 1 ? "" : "s");
   settings_row(g1, I_HASH, C_GREEN, "Path hash size", phs, false,
                [](lv_event_t* e) { g_ui->cyclePathHashSize(); g_ui->show(CydScreen::Settings); }, false);
-  char bt[24];
-  if (!isBluetoothEnabled()) snprintf(bt, sizeof(bt), "Off");
-  else if (hasConnection()) snprintf(bt, sizeof(bt), "Connected");
-  else snprintf(bt, sizeof(bt), "PIN %06lu", (unsigned long)the_mesh.getBLEPin());
 #ifndef MESHSYD_HOST   // the node's own Bluetooth; the apps can't change it (and may be using it)
-  settings_row(g1, I_BT, C_AMBER, "Bluetooth", bt, false, [](lv_event_t* e) { g_ui->toggleBluetooth(); }, false);
+  {
+    char bt[24];
+    if (!isBluetoothEnabled()) snprintf(bt, sizeof(bt), "Off");
+    else if (hasConnection()) snprintf(bt, sizeof(bt), "Connected");
+    else snprintf(bt, sizeof(bt), "PIN %06lu", (unsigned long)the_mesh.getBLEPin());
+    settings_row(g1, I_BT, C_AMBER, "Bluetooth", bt, false, [](lv_event_t* e) { g_ui->toggleBluetooth(); }, false);
+  }
 #else
-  (void)bt;
-#endif
-#ifdef MESHSYD_HOST
-  {   // the node's GPS, when it has one (custom var "gps"): tap toggles; the position is on Home
+  if (!rpt) {   // the node's GPS, when it has one (custom var "gps"): tap toggles; the position is on Home
     double la, lo, al; uint32_t age;
     int gs = the_mesh.uiGps(&la, &lo, &al, &age);
     char gv[40];
@@ -3211,9 +3189,16 @@ void UITask::buildSettings() {
                          [](lv_event_t* e) { g_ui->toggleGps(); g_ui->show(CydScreen::Settings); }, false);
   }
 #endif
-  settings_row(g1, I_SYNC, C_GREEN, "Repeat packets", repeatOn() ? "On" : "Off", true,
-               [](lv_event_t* e) { g_ui->toggleRepeat(); g_ui->show(CydScreen::Settings); }, false);
-  }
+  // MeshCore's room server can't turn repeat on ("repeat now deprecated"): only offer turning it off
+  if (!rptRoom() || repeatOn())
+    settings_row(g1, I_SYNC, C_GREEN, "Repeat packets", repeatOn() ? "On" : "Off", !rpt,
+                 [](lv_event_t* e) { g_ui->toggleRepeat(); g_ui->show(CydScreen::Settings); }, false);
+  if (rpt)
+    settings_row(g1, I_SYNC, C_RED, "Restart", "", true, [](lv_event_t* e) {
+      confirm_modal(g_ui->rptRoom() ? "Restart the room server?" : "Restart the repeater?",
+                    "It reboots; USB drops for a moment and the app goes back to the connection screen.", "Restart",
+                    [](lv_event_t* e) { close_modal(); g_ui->rptAction(3); }, nullptr, true);
+    }, false);
 
 #ifndef MESHSYD_HOST   // desktop/Android: the system's brightness
   // brightness

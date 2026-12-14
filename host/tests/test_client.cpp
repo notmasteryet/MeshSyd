@@ -240,7 +240,37 @@ static void testDmRetryNotConfirmedThenLateAck() {
   CHECK(last == DmSender::State::Delivered);
 }
 
+// The node's contact table was full: it overwrote its oldest contact and says which (PUSH_CONTACT_DELETED);
+// a room post carries its author's key prefix before the text (TXT_SIGNED_PLAIN)
+static void testPushesContactDeletedAndRoomPost() {
+  printf("pushes: contact deleted, contacts full, room post author\n");
+  FakeNode node;
+  Client c(node);
+  PubKey gone{}; bool full = false; InMessage got; bool msg = false;
+  c.events.onContactDeleted = [&](const PubKey& k) { gone = k; };
+  c.events.onContactsFull = [&]() { full = true; };
+  c.events.onMessage = [&](const InMessage& m) { got = m; msg = true; };
+  Bytes p{ PUSH_CONTACT_DELETED };
+  for (int i = 0; i < 32; i++) p.push_back(uint8_t(0x40 + i));
+  node.reply(p);
+  node.reply({ PUSH_CONTACTS_FULL });
+  // RESP_CONTACT_MSG_RECV_V3: snr, 2 reserved, 6 prefix, path_len, txt_type, ts, [author 4], text
+  Bytes m{ RESP_CONTACT_MSG_RECV_V3, 20, 0, 0, 0x9E, 0xF0, 0x2F, 0x52, 0x11, 0x22, 1, TXT_SIGNED_PLAIN };
+  put32(m, 1797206820);
+  for (uint8_t b : { 0xA1, 0xB2, 0xC3, 0xD4 }) m.push_back(b);
+  for (const char* t = "hello room"; *t; t++) m.push_back(uint8_t(*t));
+  node.responder = [&](const Bytes& cmd) {
+    if (cmd[0] == CMD_SYNC_NEXT_MESSAGE) { if (!msg) node.reply(m); else node.reply({ RESP_NO_MORE_MESSAGES }); }
+  };
+  node.reply({ PUSH_MSG_WAITING });
+  for (int i = 0; i < 50 && !(msg && full); i++) c.poll(1);
+  CHECK(gone[0] == 0x40 && gone[31] == 0x5F);
+  CHECK(full);
+  CHECK(msg && got.text == "hello room" && got.signer[0] == 0xA1 && got.signer[3] == 0xD4 && got.sender_ts == 1797206820u);
+}
+
 int main() {
+  testPushesContactDeletedAndRoomPost();
   testHandshakeWithBootGarbage();
   testContactsStream();
   testMessageWaitingDrain();

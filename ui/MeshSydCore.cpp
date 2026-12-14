@@ -947,7 +947,15 @@ void UITask::onMessageRecv(mesh::Packet* pkt, const ContactInfo& from, uint8_t t
     if (memcmp(from.id.pub_key, _admin_pub, 6) == 0) { _cli_pending = false; consoleAppend("", text); }
     return;
   }
-  if (txt_type != TXT_TYPE_PLAIN && txt_type != TXT_TYPE_SIGNED_PLAIN) return;
+  if (txt_type == TXT_TYPE_PLAIN) dmReceived(pkt, from, sender_timestamp, text, nullptr);   // (room posts: onRoomPost)
+}
+
+void UITask::onRoomPost(mesh::Packet* pkt, const ContactInfo& room, const uint8_t* author, uint32_t sender_timestamp, const char* text) {
+  dmReceived(pkt, room, sender_timestamp, text, author);
+}
+
+// A message to us: a DM, or a room's post (author = the writer's key prefix)
+void UITask::dmReceived(mesh::Packet* pkt, const ContactInfo& from, uint32_t sender_timestamp, const char* text, const uint8_t* author) {
   if (isIgnored(from.id.pub_key)) return;   // ACKed by the core already; just not shown
   // A sender's retry (its ACK from us got lost) arrives as a new packet with the same timestamp and text.
   // The core still ACKs it; we just don't show it twice.
@@ -967,8 +975,8 @@ void UITask::onMessageRecv(mesh::Packet* pkt, const ContactInfo& from, uint8_t t
     memcpy(n.pub, from.id.pub_key, 4); n.ts = sender_timestamp; n.h = h;
   }
   int k = findOrAddContactConv(from);
-  if (txt_type == TXT_TYPE_SIGNED_PLAIN && from.type == ADV_TYPE_ROOM) {   // a room post: who wrote it, and when
-    const uint8_t* a = the_mesh.uiLastSigner();
+  if (author) {   // a room post: who wrote it, and when
+    const uint8_t* a = author;
     char who[24];   // an unknown author stays a key, named when the chat is drawn once we hear their advert
     const char* nm = nameForKey(a, 4);
     if (nm) snprintf(who, sizeof(who), "%s", nm);
@@ -1708,7 +1716,7 @@ void UITask::openChannelInfo() {
 void UITask::cyclePathHashSize() {
   if (noLink()) return;
   uint8_t next = uint8_t(the_mesh.uiPathHashSize() % 3 + 1);
-  if (!the_mesh.uiSetPathHashSize(next)) { toast("Could not change the path hash size"); return; }
+  if (!the_mesh.uiSetPathHashSize(next)) { toast(nodeError("Could not change the path hash size")); return; }
   char t[40]; snprintf(t, sizeof(t), "Path hash size: %u byte%s", next, next == 1 ? "" : "s");
   toast(t);
   _dirty = true;
@@ -2026,22 +2034,18 @@ void UITask::onLoginResult(const ContactInfo& contact, bool ok, uint8_t permissi
 // Neighbours: who the repeater hears directly (REQ_TYPE_GET_NEIGHBOURS, v0), strongest first.
 void UITask::requestNeighbors() {
 #ifdef MESHSYD_HOST
-  if (rptMode()) {   // "neighbors": "<8 hex>:<secs ago>:<snr x4>" per line, newest first, or "-none-"
-    std::string r;
+  if (rptMode()) {   // its own neighbours, from its console
     memcpy(_detail_pub, the_mesh.selfPubKey(), 32);
     memcpy(_nb_pub, _detail_pub, 6);
     _nb_n = 0;
-    if (the_mesh.rptRun("neighbors", &r, 3000)) {
-      for (size_t p = 0; p < r.size() && _nb_n < CYD_MAX_NEIGHBORS; ) {
-        size_t e = r.find('\n', p); if (e == std::string::npos) e = r.size();
-        std::string ln = r.substr(p, e - p);
-        p = e + 1;
-        char hex[16]; unsigned long ago; int snr;
-        if (sscanf(ln.c_str(), "%15[0-9A-Fa-f]:%lu:%d", hex, &ago, &snr) != 3 || strlen(hex) < 8) continue;
+    std::vector<meshsyd::ConsoleNeighbor> v;
+    if (the_mesh.console().neighbors(&v)) {
+      for (auto& n : v) {
+        if (_nb_n >= CYD_MAX_NEIGHBORS) break;
         CydNeighbor& nb = _nb[_nb_n++];
         memset(nb.pub, 0, sizeof(nb.pub));
-        for (int k = 0; k < 4; k++) { char b2[3] = { hex[2 * k], hex[2 * k + 1], 0 }; nb.pub[k] = (uint8_t)strtoul(b2, nullptr, 16); }
-        nb.ago = ago; nb.snr4 = (int8_t)snr;
+        memcpy(nb.pub, n.prefix, 4);
+        nb.ago = n.secs_ago; nb.snr4 = n.snr4;
       }
     } else toast("No answer");
     _nb_total = _nb_n;
@@ -2264,7 +2268,7 @@ const char* UITask::regionName() const { return the_mesh.uiDefaultScope(); }
 void UITask::setRegion(const char* name) {
   if (noLink()) return;
   char t[48];
-  if (!the_mesh.uiSetDefaultScope(name)) { toast("Couldn't set the region"); return; }
+  if (!the_mesh.uiSetDefaultScope(name)) { toast(nodeError("Couldn't set the region")); return; }
   if (regionName()[0]) snprintf(t, sizeof(t), "Region: %s", regionName());
   else snprintf(t, sizeof(t), "No region");
   toast(t);
@@ -2280,7 +2284,7 @@ void UITask::toggleRepeat() {
   // MeshSyd firmware allows repeat at any frequency (MESHSYD_ANY_REPEAT_FREQ); a stock node
   // connected from the desktop/Android app only on 433 / 869.495 / 918 MHz
   if ((on && !the_mesh.uiRepeatAllowed()) || !the_mesh.uiSetRepeat(on)) {
-    if (rptMode()) snprintf(t, sizeof(t), on ? "It refused to turn repeat on" : "Couldn't turn repeat off");
+    if (rptMode()) snprintf(t, sizeof(t), "%s", nodeError(on ? "It refused to turn repeat on" : "Couldn't turn repeat off"));
     else if (on) snprintf(t, sizeof(t), "Not allowed on %.3f MHz", _node_prefs->freq);
     else snprintf(t, sizeof(t), "Couldn't turn repeat off");
     toast(t);
@@ -2325,7 +2329,7 @@ void UITask::consoleAppend(const char* prefix, const char* text) {
   _dirty = true;
 }
 
-// ---- repeater mode: the link is a repeater's USB console (host only; see MyMesh::rptRun) ----
+// ---- repeater mode: the link is a repeater's USB console (host only; MyMesh::console(), host/companion/Console.h) ----
 bool UITask::rptMode() const {
 #ifdef MESHSYD_HOST
   return the_mesh.uiRepeater();
@@ -2334,13 +2338,13 @@ bool UITask::rptMode() const {
 #endif
 }
 
+// Why a change failed: in the node's words when it said (a repeater's console: "ERR - repeat now deprecated")
+const char* UITask::nodeError(const char* dflt) const {
 #ifdef MESHSYD_HOST
-static double rpt_num(const std::string& js, const char* key) {   // {"key":123,...} -> 123 (0 when missing)
-  std::string q = std::string("\"") + key + "\":";
-  size_t p = js.find(q);
-  return p == std::string::npos ? 0 : atof(js.c_str() + p + q.size());
-}
+  if (rptMode() && !the_mesh.uiLastError().empty()) return the_mesh.uiLastError().c_str();
 #endif
+  return dflt;
+}
 
 bool UITask::rptRoom() const {
 #ifdef MESHSYD_HOST
@@ -2362,22 +2366,15 @@ void UITask::rptPollPosts() {
       if (_msgs[i].conv == _room_conv && _msgs[i].ts > _room_since) _room_since = _msgs[i].ts;
   }
   const bool history = _room_since == 0;   // what it kept before we connected: not "unread"
-  char cmd[24]; snprintf(cmd, sizeof(cmd), "posts %lu", (unsigned long)_room_since);
-  std::string r, lines;
-  if (!the_mesh.rptRun(cmd, &r, 3000, &lines)) return;
-  if (r.find("posts") == std::string::npos) return;   // stock room firmware: "Unknown command"
+  std::vector<meshsyd::ConsolePost> posts;
+  if (!the_mesh.console().posts(_room_since, &posts)) return;   // (a stock room firmware has no "posts")
   const uint8_t* me = the_mesh.selfPubKey();
-  char mine[9]; snprintf(mine, sizeof(mine), "%02X%02X%02X%02X", me[0], me[1], me[2], me[3]);
-  for (size_t p = 0; p < lines.size(); ) {
-    size_t e = lines.find('\n', p); if (e == std::string::npos) e = lines.size();
-    std::string ln = lines.substr(p, e - p);
-    p = e + 1;
-    while (!ln.empty() && ln.back() == '\r') ln.pop_back();
-    unsigned long ts; char who[9]; int off = 0;
-    if (sscanf(ln.c_str(), "%lu %8[0-9A-Fa-f] %n", &ts, who, &off) < 2 || off <= 0 || ts <= _room_since) continue;
-    bool out = strcasecmp(who, mine) == 0;   // the room's own (room.post from here): ours
-    addMsg(_room_conv, out, out ? nullptr : who, ln.c_str() + off, (uint32_t)ts, 0, out ? 2 : 0, history);
-    _room_since = (uint32_t)ts;
+  for (auto& p : posts) {
+    bool out = memcmp(p.author, me, 4) == 0;   // the room's own (room.post from here): ours
+    char who[9]; snprintf(who, sizeof(who), "%02X%02X%02X%02X", p.author[0], p.author[1], p.author[2], p.author[3]);
+    const char* nm = out ? nullptr : nameForKey(p.author, 4);
+    addMsg(_room_conv, out, out ? nullptr : nm ? nm : who, p.text.c_str(), p.ts, 0, out ? 2 : 0, history);
+    _room_since = p.ts;
   }
 #endif
 }
@@ -2385,47 +2382,31 @@ void UITask::rptPollPosts() {
 void UITask::rptRefresh() {
 #ifdef MESHSYD_HOST
   if (!rptMode()) return;
+  meshsyd::Console& con = the_mesh.console();
   std::string r;
   CydRpt& t = _rpt;
-  if (!t.board[0]) {   // once: what never changes while connected
-    if (the_mesh.rptRun("board", &r)) snprintf(t.board, sizeof(t.board), "%s", r.c_str());
-    if (the_mesh.rptRun("get radio", &r) && r.size() > 2) {
-      float f = 0, bw = 0; int sf = 0, cr = 0;
-      if (sscanf(r.c_str() + 2, "%f,%f,%d,%d", &f, &bw, &sf, &cr) == 4)
-        snprintf(t.radio, sizeof(t.radio), "%.3f \xC2\xB7 BW%g \xC2\xB7 SF%d/%d", f, bw, sf, cr);
-    }
-    if (the_mesh.rptRun("get tx", &r) && r.size() > 2) snprintf(t.tx, sizeof(t.tx), "%s", r.c_str() + 2);
+  if (!t.board[0]) {   // once: what doesn't change behind our back
+    if (con.run("board", &r)) snprintf(t.board, sizeof(t.board), "%s", r.c_str());
+    meshsyd::ConsoleRadio rd;
+    if (con.radio(&rd)) snprintf(t.radio, sizeof(t.radio), "%.3f \xC2\xB7 BW%g \xC2\xB7 SF%d/%d", rd.freq, rd.bw, rd.sf, rd.cr);
+    if (con.get("tx", &r)) snprintf(t.tx, sizeof(t.tx), "%s", r.c_str());
     t.guest[0] = 0;
-    if (the_mesh.rptRun("get guest.password", &r) && r.compare(0, 2, "> ") == 0) snprintf(t.guest, sizeof(t.guest), "%s", r.c_str() + 2);
+    if (con.get("guest.password", &r)) snprintf(t.guest, sizeof(t.guest), "%s", r.c_str());
   }
-  if (the_mesh.rptRun("stats-core", &r)) {
-    t.batt_mv = rpt_num(r, "battery_mv"); t.uptime = rpt_num(r, "uptime_secs");
-    t.errors = rpt_num(r, "errors"); t.queue = rpt_num(r, "queue_len");
-  }
-  if (the_mesh.rptRun("stats-radio", &r)) {
-    t.noise = rpt_num(r, "noise_floor"); t.rssi = rpt_num(r, "last_rssi"); t.snr = rpt_num(r, "last_snr");
-    t.tx_air = rpt_num(r, "tx_air_secs"); t.rx_air = rpt_num(r, "rx_air_secs");
-  }
-  if (the_mesh.rptRun("stats-packets", &r)) {
-    t.recv = rpt_num(r, "recv"); t.sent = rpt_num(r, "sent"); t.flood_tx = rpt_num(r, "flood_tx");
-    t.direct_tx = rpt_num(r, "direct_tx"); t.flood_rx = rpt_num(r, "flood_rx"); t.direct_rx = rpt_num(r, "direct_rx");
-    t.recv_err = rpt_num(r, "recv_errors");
+  meshsyd::ConsoleStats st;
+  if (con.stats(&st)) {
+    t.batt_mv = st.batt_mv; t.uptime = st.uptime; t.errors = st.errors; t.queue = st.queue;
+    t.noise = st.noise; t.rssi = st.rssi; t.snr = st.snr; t.tx_air = st.tx_air; t.rx_air = st.rx_air;
+    t.recv = st.recv; t.sent = st.sent; t.flood_tx = st.flood_tx; t.direct_tx = st.direct_tx;
+    t.flood_rx = st.flood_rx; t.direct_rx = st.direct_rx; t.recv_err = st.recv_err;
   }
   // its clock counted on from the last reading (exact to the second after we set it)
   uint32_t counted = t.clock_epoch ? t.clock_epoch + uint32_t((millis() - t.at) / 1000) : 0;
   t.at = millis();
-  if (the_mesh.rptRun("clock", &r)) {   // "23:06 - 13/12/2026 UTC"
-    snprintf(t.clock, sizeof(t.clock), "%s", r.c_str());
-    int hh, mm, d, mo, y;
-    t.clock_epoch = 0;
-    if (sscanf(r.c_str(), "%d:%d - %d/%d/%d", &hh, &mm, &d, &mo, &y) == 5 && y >= 1970 && mo >= 1 && mo <= 12) {
-      y -= mo <= 2; long era = y / 400; unsigned yoe = unsigned(y - era * 400);   // days from civil (UTC)
-      unsigned doy = (153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5 + d - 1, doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-      long days = era * 146097 + long(doe) - 719468;
-      t.clock_epoch = uint32_t(days * 86400L + hh * 3600L + mm * 60L);
-      // the console gives minutes only: within that minute, keep the count (its seconds)
-      if (counted >= t.clock_epoch && counted < t.clock_epoch + 60) t.clock_epoch = counted;
-    }
+  uint32_t ce = 0;
+  t.clock_epoch = 0;
+  if (con.clock(&ce)) {   // to the minute: within that minute, keep the count (its seconds)
+    t.clock_epoch = counted >= ce && counted < ce + 60 ? counted : ce;
   }
   requestNeighbors();   // its count on Home
   t.have = true;
@@ -2435,11 +2416,8 @@ void UITask::rptRefresh() {
 
 bool UITask::rptSetName(const char* name) {
 #ifdef MESHSYD_HOST
-  std::string r, c = std::string("set name ") + name;
-  if (!the_mesh.rptRun(c.c_str(), &r, 3000) || r.compare(0, 2, "OK") != 0) {
-    toast(r.empty() ? "No answer" : r.c_str());   // e.g. "Error, bad chars"
-    return false;
-  }
+  std::string err;
+  if (!the_mesh.console().setName(name, &err)) { toast(err.c_str()); return false; }   // e.g. "Error, bad chars"
   snprintf(_node_prefs->node_name, sizeof(_node_prefs->node_name), "%s", name);
   toast("Name saved (its next advert carries it)");
   _dirty = true;
@@ -2453,9 +2431,9 @@ void UITask::rptSetPassword(const char* pw) {
 #ifdef MESHSYD_HOST
   bool admin = _rpt_pw_kind == 1;
   if (admin && !pw[0]) { toast("The admin password can't be empty"); return; }
-  std::string r, c = admin ? std::string("password ") + pw : std::string("set guest.password ") + pw;
-  bool ok = the_mesh.rptRun(c.c_str(), &r, 3000) && (admin ? r.compare(0, 12, "password now") == 0 : r.compare(0, 2, "OK") == 0);
-  if (!ok) { toast(r.empty() ? "No answer" : r.c_str()); return; }   // e.g. "Error, must differ from ..."
+  std::string err;
+  meshsyd::Console& con = the_mesh.console();
+  if (!(admin ? con.setAdminPassword(pw, &err) : con.setGuestPassword(pw, &err))) { toast(err.c_str()); return; }
   if (!admin) snprintf(_rpt.guest, sizeof(_rpt.guest), "%s", pw);
   toast(admin ? "Admin password changed" : pw[0] ? "Guest password changed"
         : rptRoom() ? "No guest password: anyone can join" : "Guest password removed");
@@ -2464,25 +2442,26 @@ void UITask::rptSetPassword(const char* pw) {
 
 void UITask::rptAction(int a) {
 #ifdef MESHSYD_HOST
-  std::string r;
-  char cmd[32];
+  meshsyd::Console& con = the_mesh.console();
+  std::string err;
+  bool ok = false;
   uint32_t set_to = 0;
   switch (a) {
-    case 0: snprintf(cmd, sizeof(cmd), "advert"); break;
-    case 1: snprintf(cmd, sizeof(cmd), "advert.zerohop"); break;
+    case 0: case 1: ok = con.advert(a == 0, &err); break;
     case 2:
       if (!clock_valid()) { toast("This device's clock isn't set"); return; }
-      snprintf(cmd, sizeof(cmd), "time %lu", (unsigned long)now_epoch()); set_to = now_epoch(); break;
-    default: snprintf(cmd, sizeof(cmd), "reboot"); break;
+      set_to = now_epoch();
+      ok = con.setTime(set_to, &err);
+      break;
+    default: con.reboot(); break;
   }
-  consoleAppend("> ", cmd);
-  bool ok = the_mesh.rptRun(cmd, &r, 3000);
-  consoleAppend("", !ok ? "(no answer)" : r.empty() ? "(done)" : r.c_str());
+  consoleAppend("> ", con.lastCmd().c_str());   // (the Console screen's log)
+  consoleAppend("", con.lastReply().empty() ? "(no answer)" : con.lastReply().c_str());
   if (a == 3) { toast("Rebooting\xE2\x80\xA6"); return; }   // (USB drops: back to the connection screen)
-  if (ok && a <= 1 && r.find("OK") == 0) toast(a == 0 ? "Advert sent to the whole mesh" : "Advert sent to nearby nodes");
-  else toast(!ok ? "No answer" : r.empty() ? "Done" : r.c_str());
+  if (!ok) toast(err.c_str());
+  else toast(a == 0 ? "Advert sent to the whole mesh" : a == 1 ? "Advert sent to nearby nodes" : "Clock set");
   if (a == 2) {   // show its new clock
-    if (ok && r.find("OK") == 0) { _rpt.clock_epoch = set_to; _rpt.at = millis(); }
+    if (ok) { _rpt.clock_epoch = set_to; _rpt.at = millis(); }
     _rpt_next = 0;
   }
 #endif
@@ -2493,7 +2472,7 @@ void UITask::sendCli(const char* cmd) {
   if (rptMode()) {   // the console itself: the reply comes back at once
     consoleAppend("> ", cmd);
     std::string r;
-    bool ok = the_mesh.rptRun(cmd, &r, 3000);
+    bool ok = the_mesh.console().run(cmd, &r, 3000);
     consoleAppend("", !ok ? "(no answer)" : r.empty() ? "(done)" : r.c_str());
     if (strncmp(cmd, "set ", 4) == 0) { _rpt.board[0] = 0; _rpt_next = 0; }   // e.g. set radio: read it again
     show(CydScreen::Console);
@@ -2798,9 +2777,8 @@ void UITask::sendCompose(const char* text, uint8_t route) {
 #ifdef MESHSYD_HOST
   if (rptRoom() && _open_conv == _room_conv) {   // a post as the room itself (its members get it over the mesh)
     if (!text || !text[0]) return;
-    std::string cmd = std::string("room.post ") + text, r;
-    bool ok = the_mesh.rptRun(cmd.c_str(), &r, 3000);
-    if (!ok || r != "OK") toast(!ok ? "No answer" : r.c_str());
+    std::string err;
+    if (!the_mesh.console().roomPost(text, &err)) toast(err.c_str());
     rptPollPosts();
     show(CydScreen::Conversation);
     return;
@@ -2902,8 +2880,8 @@ void UITask::radioApply() {
   if (noLink()) return;
   bool radio = !feq(_rf_freq, _node_prefs->freq, 0.0005f) || !feq(_rf_bw, _node_prefs->bw, 0.05f) ||
                _rf_sf != _node_prefs->sf || _rf_cr != _node_prefs->cr;
-  if (radio && !the_mesh.uiSetRadio(_rf_freq, _rf_bw, _rf_sf, _rf_cr)) { toast("The node refused these settings"); return; }
-  if (_rf_tx != _node_prefs->tx_power_dbm && !the_mesh.uiSetTxPower(_rf_tx)) { toast("The node refused this TX power"); return; }
+  if (radio && !the_mesh.uiSetRadio(_rf_freq, _rf_bw, _rf_sf, _rf_cr)) { toast(nodeError("The node refused these settings")); return; }
+  if (_rf_tx != _node_prefs->tx_power_dbm && !the_mesh.uiSetTxPower(_rf_tx)) { toast(nodeError("The node refused this TX power")); return; }
   if (rptMode() && radio) {   // a repeater saves them; its radio changes when it restarts
     _rpt.board[0] = 0; _rpt_next = 0;   // (read again)
     rptAskReboot();

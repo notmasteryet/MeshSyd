@@ -241,7 +241,7 @@ void HostClock::setCurrentTime(uint32_t t) { the_mesh.setClock(t); }   // UI "us
 
 // =================================================================================================
 // MyMesh bridge
-MyMesh::MyMesh(Client& c) : _c(c) {
+MyMesh::MyMesh(Client& c) : _c(c), _con(c.transport()) {
   memset(_contacts, 0, sizeof(_contacts));
   memset(_channels, 0, sizeof(_channels));
 }
@@ -379,93 +379,26 @@ int MyMesh::waitSent(std::function<void(Client::Cb<SentInfo>)> send, uint32_t* a
   return si.flood ? MSG_SEND_SENT_FLOOD : MSG_SEND_SENT_DIRECT;
 }
 
-// ---- repeater mode (USB console) ----
-// The consoles echo what we type; our '\r' comes back as "\r\n" (repeater) or a bare "\r" (room server). The reply
-// is a line "  -> <text>"; some commands print lines of their own before it ("posts", "get acl").
-static size_t rpt_reply_at(const std::string& in) {   // "  -> " at a line's start (a post's text may hold one)
-  for (size_t p = in.find("  -> "); p != std::string::npos; p = in.find("  -> ", p + 1))
-    if (p > 0 && (in[p - 1] == '\r' || in[p - 1] == '\n')) return p;
-  return std::string::npos;
-}
-
-bool MyMesh::rptRun(const char* cmd, std::string* reply, int timeout_ms, std::string* lines) {
-  meshsyd::Transport& t = _c.transport();
-  uint8_t b[512];
-  if (reply) reply->clear();
-  if (lines) lines->clear();
-  while (true) { int n = t.read(b, sizeof(b), 0); if (n < 0) { _connected = false; return false; } if (n == 0) break; }   // unasked output
-  std::string line = std::string(cmd) + "\r";
-  if (!t.write((const uint8_t*)line.data(), line.size())) { _connected = false; return false; }
-  std::string in;
-  uint32_t start = millis(), last = start;
-  const bool multi = strncmp(cmd, "neighbors", 9) == 0;   // its reply has lines of its own: wait for quiet
-  for (;;) {
-    int n = t.read(b, sizeof(b), 20);
-    if (n < 0) { _connected = false; return false; }
-    uint32_t now = millis();
-    if (n > 0) { in.append((const char*)b, size_t(n)); last = now; }
-    bool echoed = in.find('\r') != std::string::npos;   // our line came back
-    bool got = rpt_reply_at(in) != std::string::npos;
-    if (got && in.size() >= 2 && in.compare(in.size() - 2, 2, "\r\n") == 0 && (!multi || now - last >= 60)) break;
-    // a command that answers nothing (the probe's empty line). Others may take a while: a "set" saves to flash
-    // first (~0.5 s on a RAK), so wait for their reply up to the timeout.
-    if (echoed && !got && !cmd[0] && now - last >= 300) break;
-    if (now - start > uint32_t(timeout_ms)) { if (!echoed) return false; break; }
-  }
-  size_t r = rpt_reply_at(in);
-  if (lines) {   // between our echoed line and the reply
-    size_t b = in.find('\r');
-    b = b == std::string::npos ? 0 : b + 1;
-    if (b < in.size() && in[b] == '\n') b++;
-    size_t e = r == std::string::npos ? in.size() : r;
-    if (e > b) *lines = in.substr(b, e - b);
-  }
-  if (reply && r != std::string::npos) {
-    *reply = in.substr(r + 5);
-    while (!reply->empty() && (reply->back() == '\n' || reply->back() == '\r')) reply->pop_back();
-  }
-  return true;
-}
-
-// Is a console on the other end? "\r" ends whatever is in its line buffer (e.g. our companion frames: they
-// hold no '\r'), then "ver" must answer. A companion ignores both (it only reads '<' frames).
-bool MyMesh::probeRepeater(int wait_ms) {
-  std::string r;
-  if (!rptRun("", &r, wait_ms)) return false;
-  if (!rptRun("ver", &r, wait_ms) || r.empty() || r == "Unknown command") return false;
-  _rpt_ver = r;
-  return true;
-}
-
+// ---- repeater mode (USB console): see Console.h ----
 bool MyMesh::startRepeater(NodePrefs* prefs) {
-  std::string r;
-  auto get = [&](const char* key) {   // "get <key>" -> the value ("> value")
-    std::string c = std::string("get ") + key;
-    if (!rptRun(c.c_str(), &r) || r.compare(0, 2, "> ") != 0) return std::string();
-    return r.substr(2);
-  };
-  _rpt_role = get("role");
-  std::string name = get("name"), key = get("public.key"), radio = get("radio");
-  std::string tx = get("tx"), repeat = get("repeat"), phm = get("path.hash.mode");
+  std::string name, key, tx, repeat, phm, scope;
+  _con.get("role", &_rpt_role);
+  _con.get("name", &name);
+  _con.get("public.key", &key);
+  _con.get("tx", &tx);
+  _con.get("repeat", &repeat);
+  _con.get("path.hash.mode", &phm);
   _repeat = repeat != "off";
   _rpt_phm = phm.empty() ? 0 : uint8_t(atoi(phm.c_str()) % 3);
   _max_tx = 22;   // (the console doesn't say; the radio clamps to what it can)
-  {   // its default scope (region): " default scope is <name>" / "<null>"
-    memset(_scope, 0, sizeof(_scope));
-    size_t at;
-    if (rptRun("region default", &r) && (at = r.find("scope is ")) != std::string::npos) {
-      std::string d = r.substr(at + 9);
-      while (!d.empty() && (d.back() == ' ' || d.back() == '\r')) d.pop_back();
-      if (!d.empty() && d[0] == '#') d.erase(0, 1);
-      if (d != "<null>") snprintf(_scope, sizeof(_scope), "%s", d.c_str());
-    }
-  }
+  memset(_scope, 0, sizeof(_scope));
+  if (_con.defaultScope(&scope)) snprintf(_scope, sizeof(_scope), "%s", scope.c_str());
   for (size_t i = 0; i < PUB_KEY_SIZE && 2 * i + 1 < key.size(); i++) _self_pub[i] = (uint8_t)strtoul(key.substr(2 * i, 2).c_str(), nullptr, 16);
   _prefs = prefs;
   if (prefs) {
     snprintf(prefs->node_name, sizeof(prefs->node_name), "%s", name.empty() ? "Repeater" : name.c_str());
-    float f = 0, bw = 0; int sf = 0, cr = 0;
-    if (sscanf(radio.c_str(), "%f,%f,%d,%d", &f, &bw, &sf, &cr) == 4) { prefs->freq = f; prefs->bw = bw; prefs->sf = uint8_t(sf); prefs->cr = uint8_t(cr); }
+    meshsyd::ConsoleRadio r;
+    if (_con.radio(&r)) { prefs->freq = r.freq; prefs->bw = r.bw; prefs->sf = uint8_t(r.sf); prefs->cr = uint8_t(r.cr); }
     if (!tx.empty()) prefs->tx_power_dbm = int8_t(atoi(tx.c_str()));
   }
   _num_contacts = 0;
@@ -482,10 +415,10 @@ bool MyMesh::start(const char* app_name, NodePrefs* prefs, std::string* err) {
   _rpt = false; _offline = false;
   _gps_set = -1; _gps_fix = false; _next_vars = 0;   // a different node may have been connected before
   const bool console = _c.transport().mayBeConsole();
-  if (console && probeRepeater(500)) return startRepeater(prefs);   // a repeater's USB console, not a companion
+  if (console && _con.probe(500, &_rpt_ver)) return startRepeater(prefs);   // a repeater's USB console, not a companion
   if (_connected && _c.transport().setDtr(true)) {   // nRF52 (RAK, T114...): its USB console speaks only with DTR up
     delay(150);
-    if (probeRepeater(600)) return startRepeater(prefs);
+    if (_con.probe(600, &_rpt_ver)) return startRepeater(prefs);
     _c.transport().setDtr(false);   // a companion: as before (DTR low)
   }
   if (!_connected) { if (err) *err = "the link closed"; return false; }
@@ -498,7 +431,7 @@ bool MyMesh::start(const char* app_name, NodePrefs* prefs, std::string* err) {
     if (w->done && w->err == 0) { self = w->val; ok = true; }
     if (!_connected) break;
   }
-  if (!ok && _connected && console && probeRepeater(1500)) return startRepeater(prefs);   // a console that was still booting
+  if (!ok && _connected && console && _con.probe(1500, &_rpt_ver)) return startRepeater(prefs);   // a console that was still booting
   if (!ok) {
     if (err) *err = _connected ? "the node did not answer (is it running MeshCore companion firmware?)"
                                : "the connection to the node dropped (pairing? try again)";
@@ -541,8 +474,8 @@ bool MyMesh::start(const char* app_name, NodePrefs* prefs, std::string* err) {
         ContactInfo* ci = lookupContactByPubKey(m.pub_prefix.data(), 6);
         ContactInfo anon;
         if (!ci) { memset(&anon, 0, sizeof(anon)); memcpy(anon.id.pub_key, m.pub_prefix.data(), 6); strcpy(anon.name, "Unknown"); ci = &anon; }
-        memcpy(_signer, m.signer.data(), 4);
-        _listener->onMessageRecv(&_pkt, *ci, m.txt_type, m.sender_ts, m.text.c_str());
+        if (m.txt_type == TXT_TYPE_SIGNED_PLAIN) _listener->onRoomPost(&_pkt, *ci, m.signer.data(), m.sender_ts, m.text.c_str());
+        else _listener->onMessageRecv(&_pkt, *ci, m.txt_type, m.sender_ts, m.text.c_str());
       }
     });
   };
@@ -552,6 +485,9 @@ bool MyMesh::start(const char* app_name, NodePrefs* prefs, std::string* err) {
     auto f = [this, ack]() { if (_listener) _listener->onACKRecv(ack); };
     if (_refresh_pending) _after_refresh.push_back(f); else defer(f);
   };
+  // its contact table was full and auto-add overwrote the oldest contact: drop ours too
+  _c.events.onContactDeleted = [this](const PubKey& k) { defer([this, k]() { forget(k.data()); }); };
+  _c.events.onContactsFull = []() { fprintf(stderr, "MeshSyd: the node's contact table is full\n"); };
   _c.events.onNewContact = [this](const Contact& c) {
     bool is_new = true;
     upsert(c, &is_new);
@@ -1037,13 +973,17 @@ bool MyMesh::setContactFlags(ContactInfo* ci, uint8_t flags) {
 bool MyMesh::uiRemoveContact(const uint8_t* pub_key) {
   PubKey k; memcpy(k.data(), pub_key, PUB_KEY_SIZE);
   if (!waitOk([&](Client::DoneCb cb) { _c.removeContact(k, cb); })) return false;
+  forget(pub_key);
+  return true;
+}
+
+void MyMesh::forget(const uint8_t* pub_key) {   // a contact the node no longer has
   for (int i = 0; i < _num_contacts; i++)
     if (memcmp(_contacts[i].id.pub_key, pub_key, PUB_KEY_SIZE) == 0) {
       memmove(&_contacts[i], &_contacts[i + 1], sizeof(ContactInfo) * size_t(_num_contacts - i - 1));
       _num_contacts--;
-      break;
+      return;
     }
-  return true;
 }
 
 bool MyMesh::uiSendTrace(const uint8_t* path, uint8_t path_len, uint8_t flags, uint32_t tag, uint32_t& est_timeout) {
@@ -1071,9 +1011,7 @@ bool MyMesh::uiSetDefaultScope(const char* name) {
   size_t n = strlen(name);
   if (n >= sizeof(_scope)) return false;
   if (_rpt) {   // a repeater: its region table's default (made, flood allowed, when it isn't there yet)
-    if (strchr(name, ' ')) return false;
-    std::string r, c = std::string("region default ") + (n ? name : "<null>");
-    if (!rptRun(c.c_str(), &r, 3000) || r.find("scope is now") == std::string::npos) return false;
+    if (!_con.setDefaultScope(name, &_err)) return false;
     memset(_scope, 0, sizeof(_scope)); memcpy(_scope, name, n);
     return true;
   }
@@ -1087,14 +1025,9 @@ bool MyMesh::uiSetDefaultScope(const char* name) {
   return ok;
 }
 
-// repeater mode: a console "set ..." that answers "OK..."
-static bool rpt_ok(const std::string& r) { return r.compare(0, 2, "OK") == 0; }
-
 bool MyMesh::uiSetPathHashSize(uint8_t bytes) {
   if (_rpt) {
-    if (bytes < 1 || bytes > 3) return false;
-    std::string r, c = "set path.hash.mode " + std::to_string(bytes - 1);
-    if (!rptRun(c.c_str(), &r, 3000) || !rpt_ok(r)) return false;
+    if (bytes < 1 || bytes > 3 || !_con.setPathHashMode(bytes - 1, &_err)) return false;
     _rpt_phm = uint8_t(bytes - 1);
     return true;
   }
@@ -1106,8 +1039,7 @@ bool MyMesh::uiSetPathHashSize(uint8_t bytes) {
 
 bool MyMesh::uiSetRepeat(bool en) {
   if (_rpt) {
-    std::string r;
-    if (!rptRun(en ? "set repeat on" : "set repeat off", &r, 3000) || !rpt_ok(r)) return false;
+    if (!_con.setRepeat(en, &_err)) return false;
     _repeat = en;
     return true;
   }
@@ -1122,9 +1054,8 @@ bool MyMesh::uiSetRepeat(bool en) {
 bool MyMesh::uiSetRadio(float freq, float bw, uint8_t sf, uint8_t cr) {
   if (!_prefs) return false;
   if (_rpt) {   // saved; it takes effect after a reboot
-    char c[64]; snprintf(c, sizeof(c), "set radio %.3f,%.3f,%u,%u", freq, bw, sf, cr);
-    std::string r;
-    if (!rptRun(c, &r, 3000) || !rpt_ok(r)) return false;
+    meshsyd::ConsoleRadio r; r.freq = freq; r.bw = bw; r.sf = sf; r.cr = cr;
+    if (!_con.setRadio(r, &_err)) return false;
     _prefs->freq = freq; _prefs->bw = bw; _prefs->sf = sf; _prefs->cr = cr;
     return true;
   }
@@ -1143,8 +1074,7 @@ bool MyMesh::uiSetRadio(float freq, float bw, uint8_t sf, uint8_t cr) {
 
 bool MyMesh::uiSetTxPower(int8_t dbm) {
   if (_rpt && _prefs) {   // at once
-    std::string r, c = "set tx " + std::to_string(dbm);
-    if (!rptRun(c.c_str(), &r, 3000) || !rpt_ok(r)) return false;
+    if (!_con.setTx(dbm, &_err)) return false;
     _prefs->tx_power_dbm = dbm;
     return true;
   }

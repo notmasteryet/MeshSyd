@@ -1,20 +1,22 @@
 #!/usr/bin/env python3
-"""Bring upstream MeshCore's examples/companion_radio changes into companion/ (MeshSyd's copy).
+"""Bring upstream MeshCore's example firmware changes into MeshSyd's copies of it:
+companion/ (examples/companion_radio) and room/ (examples/simple_room_server).
 
-companion/UPSTREAM_BASE holds the upstream commit companion/ is based on. This takes upstream's diff of
+<copy>/UPSTREAM_BASE holds the upstream commit the copy is based on. This takes upstream's diff of
 examples/companion_radio from that commit to <ref> and merges it into companion/ file by file (git merge-file:
 upstream's old and new versions come from the MeshCore repo). Conflicts are left as conflict markers to resolve
 here, like a rebase; then commit. UPSTREAM_BASE moves only when the merge was applied.
 
-  python3 tools/sync_companion.py                 # to upstream main (fetched into the meshcore/ submodule)
+  python3 tools/sync_companion.py                 # companion/ to upstream main (fetched into meshcore/)
   python3 tools/sync_companion.py <ref> --check   # only report what would happen
-Options: --repo PATH (a MeshCore clone that has the commits; default meshcore/),
+  python3 tools/sync_companion.py --copy room     # room/ instead
+Options: --copy companion|room, --repo PATH (a MeshCore clone that has the commits; default meshcore/),
          --fetch URL (default https://github.com/meshcore-dev/MeshCore, branch main; skipped with --no-fetch).
 """
 import argparse, os, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DIR = "examples/companion_radio"
+COPIES = {"companion": "examples/companion_radio", "room": "examples/simple_room_server"}
 
 def git(*a, cwd=ROOT, check=True, input=None):
     r = subprocess.run(["git", *a], cwd=cwd, capture_output=True, text=True, input=input)
@@ -27,9 +29,11 @@ p.add_argument("--repo", default=os.path.join(ROOT, "meshcore"))
 p.add_argument("--fetch", default="https://github.com/meshcore-dev/MeshCore")
 p.add_argument("--no-fetch", action="store_true")
 p.add_argument("--check", action="store_true")
+p.add_argument("--copy", choices=sorted(COPIES), default="companion")
 a = p.parse_args()
+COPY, DIR = a.copy, COPIES[a.copy]
 
-base_file = os.path.join(ROOT, "companion", "UPSTREAM_BASE")
+base_file = os.path.join(ROOT, COPY, "UPSTREAM_BASE")
 base = open(base_file).read().strip()
 if a.ref == "FETCH_HEAD" and not a.no_fetch:
     print(f"fetching {a.fetch} main ...")
@@ -46,7 +50,7 @@ if not log.strip():
 print(f"upstream commits touching {DIR} ({base}..{new}):\n{log}")
 
 # Per file, a 3-way merge with git merge-file: base = upstream at UPSTREAM_BASE, theirs = upstream at <ref>
-# (both read from the MeshCore repo, so nothing has to exist in this repo's objects), ours = companion/.
+# (both read from the MeshCore repo, so nothing has to exist in this repo's objects), ours = the copy.
 names = git("diff", "--name-status", base, new, "--", DIR, cwd=a.repo).stdout.split("\n")
 def blob(ref, path):
     r = git("show", f"{ref}:{path}", cwd=a.repo, check=False)
@@ -55,7 +59,7 @@ conflicts, problems, plan = [], [], []
 for line in filter(None, names):
     st, path = line.split("\t")[0], line.split("\t")[-1]
     name = os.path.basename(path)
-    ours_p = os.path.join(ROOT, "companion", name)
+    ours_p = os.path.join(ROOT, COPY, name)
     b, t = blob(base, path), blob(new, path)
     o = open(ours_p).read() if os.path.exists(ours_p) else None
     if t is None:   # deleted upstream
@@ -85,11 +89,11 @@ if a.check:
 if problems:
     sys.exit("not applied (see !! above); UPSTREAM_BASE unchanged")
 for name, what, content in plan:
-    path = os.path.join(ROOT, "companion", name)
+    path = os.path.join(ROOT, COPY, name)
     if what == "delete": os.remove(path)
     else: open(path, "w").write(content)
 open(base_file, "w").write(new + "\n")
 print(f"UPSTREAM_BASE -> {new}")
 if conflicts:
-    sys.exit("conflicts (" + ", ".join(conflicts) + "): resolve the <<<<<<< markers in companion/, build, then commit")
+    sys.exit("conflicts (" + ", ".join(conflicts) + "): resolve the <<<<<<< markers in " + COPY + "/, build, then commit")
 print("applied; build and test, then commit")
