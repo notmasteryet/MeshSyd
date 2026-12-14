@@ -1059,6 +1059,9 @@ void UITask::buildContactDetail() {
   bool person = ci.type == ADV_TYPE_CHAT;
   bool node = ci.type == ADV_TYPE_REPEATER || ci.type == ADV_TYPE_ROOM;
   lv_obj_t* hd = header(root, ci.name, true);
+  if (_login_pending && memcmp(_admin_pub, ci.id.pub_key, 6) == 0)   // in the header's subtitle until the reply
+    small(hd, ci.type == ADV_TYPE_ROOM ? "Joining\xE2\x80\xA6" : "Logging in\xE2\x80\xA6", C_ACCENT);
+  else
   small(hd, ci.type == ADV_TYPE_REPEATER ? "Repeater" : ci.type == ADV_TYPE_ROOM ? "Room server" : ci.type == ADV_TYPE_SENSOR ? "Sensor" : "Person", C_TXT2);
 
   lv_obj_t* body = row(root, 1, 8);
@@ -1820,6 +1823,8 @@ void UITask::buildNeighbors() {
   int n = mine ? _nb_n : 0;
   char h[64];
   if (_nb_pending && !n) snprintf(h, sizeof(h), "Asking for its neighbors\xE2\x80\xA6");
+  else if (_nb_pending) snprintf(h, sizeof(h), "Refreshing\xE2\x80\xA6");
+  else if (_nbk_pending) snprintf(h, sizeof(h), "Asking it for a neighbor's key\xE2\x80\xA6");
   else if (!n) snprintf(h, sizeof(h), mine && _nb_at ? "No neighbors heard yet \xC2\xB7 press to ask again" : "Press to ask");
   else snprintf(h, sizeof(h), "Heard directly: %u \xC2\xB7 press to refresh", _nb_total);
   lv_obj_t* hr = row(list, 24, 6);
@@ -1948,7 +1953,8 @@ static CydScreen back_of(CydScreen s, int open_conv) {
   }
 }
 
-// BOOT click: close a dialog, leave scroll/edit mode, leave the typing wheel, or go one screen back;
+// BOOT click: close a dialog, leave scroll/edit mode, leave the typing wheel, stop waiting for a reply, or go
+// one screen back;
 // on Home, turn the screen off.
 void UITask::goBack() {
   if (g_modal && wheel_active()) { close_modal(); return; }   // route menu over the typing wheel: keep the text
@@ -1957,6 +1963,7 @@ void UITask::goBack() {
   g_wheel = false; g_ta = nullptr;
   if (_screen == CydScreen::Compose && g_typing) { g_typing = false; show(CydScreen::Compose); return; }
   if (_screen == CydScreen::Home) { screenOff(); return; }
+  if (cancelScreenWait()) return;   // waiting for a reply: back stops waiting first, then goes back
   _delete_armed = false; _leave_armed = false;
   show(back_of(_screen, _open_conv));
 }

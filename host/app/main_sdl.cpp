@@ -170,6 +170,31 @@ int meshsyd_ime_inset();   // android_glue.cpp, from the activity's visible fram
 static float g_web_css = 2;   // CSS pixels per CYD pixel (chosen at start, see run())
 #endif
 
+static SDL_Renderer* g_ren = nullptr;   // nullptr: headless
+// The framebuffer to the window.
+static void present() {
+  SDL_Renderer* ren = g_ren;
+  if (!ren) return;
+  SDL_UpdateTexture(g_tex, nullptr, g_fb.data(), W * 2);
+  uint8_t b = display.gfx()->brightness;
+  uint8_t m = b == 0 ? 0 : uint8_t(96 + (159 * b) / 255);   // dim like a backlight; 0 = dark
+  SDL_SetTextureColorMod(g_tex, m, m, m);
+  SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+  if (g_big && g_big_k > 1) {
+    SDL_SetRenderTarget(ren, g_big);
+    SDL_RenderCopy(ren, g_tex, nullptr, nullptr);   // nearest, whole multiple
+    SDL_SetRenderTarget(ren, nullptr);
+    SDL_RenderClear(ren);
+    SDL_RenderCopy(ren, g_big, nullptr, &g_dst);  // smooth, exact fit
+  } else {
+    SDL_RenderClear(ren);
+    SDL_RenderCopy(ren, g_tex, nullptr, &g_dst);
+  }
+  SDL_RenderPresent(ren);
+}
+// UITask::busy(): draw and show the screen now, before something that blocks the loop
+void meshsyd_present_now() { lv_refr_now(nullptr); present(); }
+
 static void layoutPanel(SDL_Window* win, SDL_Renderer* ren) {
   int ow, oh, ww, wh;
   SDL_GetRendererOutputSize(ren, &ow, &oh);
@@ -210,7 +235,7 @@ static void windowToPanel(int x, int y) {
 }
 
 #ifdef __EMSCRIPTEN__
-static SDL_Window* g_win = nullptr; static SDL_Renderer* g_ren = nullptr;
+static SDL_Window* g_win = nullptr;
 extern "C" EMSCRIPTEN_KEEPALIVE void meshsyd_web_debug() {   // from the console: Module._meshsyd_web_debug()
   int ww = 0, wh = 0, ow = 0, oh = 0;
   if (g_win) SDL_GetWindowSize(g_win, &ww, &wh);
@@ -599,6 +624,7 @@ static int run(int argc, char** argv) {
     }
 #endif
     ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC | SDL_RENDERER_TARGETTEXTURE);
+    g_ren = ren;
     {
       int ow = 0, oh = 0, ww = 1, wh = 1;
       SDL_GetRendererOutputSize(ren, &ow, &oh);
@@ -666,8 +692,8 @@ static int run(int argc, char** argv) {
     while (!headless && SDL_PollEvent(&e)) {
       switch (e.type) {
         case SDL_QUIT: quit = true; break;
-        case SDL_APP_WILLENTERBACKGROUND: background = true; fprintf(stderr, "MeshSyd: background\n"); break;
-        case SDL_APP_DIDENTERFOREGROUND: background = false; g_fb_dirty = true; fprintf(stderr, "MeshSyd: foreground\n"); break;
+        case SDL_APP_WILLENTERBACKGROUND: background = true; g_ren = nullptr; fprintf(stderr, "MeshSyd: background\n"); break;
+        case SDL_APP_DIDENTERFOREGROUND: background = false; g_ren = ren; g_fb_dirty = true; fprintf(stderr, "MeshSyd: foreground\n"); break;
         case SDL_WINDOWEVENT:
           if (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {   // resize / rotation
             layoutPanel(win, ren);
@@ -774,22 +800,7 @@ static int run(int argc, char** argv) {
     if (!headless && !background && (g_fb_dirty || now - last_present > 250)) {
       g_fb_dirty = false;
       last_present = now;
-      SDL_UpdateTexture(g_tex, nullptr, g_fb.data(), W * 2);
-      uint8_t b = display.gfx()->brightness;
-      uint8_t m = b == 0 ? 0 : uint8_t(96 + (159 * b) / 255);   // dim like a backlight; 0 = dark
-      SDL_SetTextureColorMod(g_tex, m, m, m);
-      SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
-      if (g_big && g_big_k > 1) {
-        SDL_SetRenderTarget(ren, g_big);
-        SDL_RenderCopy(ren, g_tex, nullptr, nullptr);   // nearest, whole multiple
-        SDL_SetRenderTarget(ren, nullptr);
-        SDL_RenderClear(ren);
-        SDL_RenderCopy(ren, g_big, nullptr, &g_dst);  // smooth, exact fit
-      } else {
-        SDL_RenderClear(ren);
-        SDL_RenderCopy(ren, g_tex, nullptr, &g_dst);
-      }
-      SDL_RenderPresent(ren);
+      present();
     }
     {   // "Stay awake" (MQTT feed settings): connected to a node with the feed on
       static uint32_t next_awake = 0; static int awake = -1;

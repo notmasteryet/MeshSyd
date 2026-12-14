@@ -30,6 +30,7 @@ enum class CydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, S
 
 #ifdef MESHSYD_HOST
 void meshsyd_notify(const char* conv, const char* text);   // host: system notification (Android), else nothing
+void meshsyd_present_now();   // host: draw and show the screen at once (UITask::busy)
 void meshsyd_copy(const char* text);                       // host: to the clipboard
 void meshsyd_paste();   // host: the clipboard's text into the open field (the browser: a moment later)
 // MQTT feed settings (host/mqtt/MqttFeed.cpp). Fields: 0 server (host[:port]), 1 user, 2 password, 3 IATA.
@@ -526,6 +527,14 @@ public:
   void toggleFavourite();                           // the contact on ContactDetail (flags bit 0, shared with the app)
   static bool channelIsPublic(const ChannelDetails& cd);   // Public or a #hashtag channel: nothing to share
   void toast(const char* text);
+  // A toast shown at once, before something that blocks the loop (repeater mode: a console change waits up to
+  // seconds for the node to save it). Host only; elsewhere a plain toast.
+  void busy(const char* text);
+  bool stillWaiting(bool pending, const char* what);   // pending: toast "Still waiting for <what>…", true
+  // Stop waiting for a reply (the request is out already: a late reply is then ignored)
+  enum class Wait : uint8_t { Login, Status, Neighbors, NeighborKey, Cli, Telemetry, Ping, Trace };
+  void cancelWait(Wait w);
+  bool cancelScreenWait();   // the wait the current screen shows, if any (pocket: back cancels it); true if one
   void onTouchActivity();
   bool consumeWakeTouch();
   void endWakeTouch();

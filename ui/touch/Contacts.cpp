@@ -221,6 +221,10 @@ void UITask::buildContactDetail() {
                  [](lv_event_t* e) { perms_modal(); }, true);
   }
 
+  // waits on this page, until the reply or the timeout
+  if (_login_pending && memcmp(_admin_pub, ci.id.pub_key, 6) == 0)
+    wait_line(body, ci.type == ADV_TYPE_ROOM ? "Joining the room\xE2\x80\xA6" : "Logging in\xE2\x80\xA6", Wait::Login);
+  if (_ping_tag) wait_line(body, "Ping sent, waiting for the reply\xE2\x80\xA6", Wait::Ping);
   // actions: two per row
   bool node = ci.type == ADV_TYPE_REPEATER || ci.type == ADV_TYPE_ROOM;
   auto pair = [&](void) {

@@ -52,6 +52,8 @@ lv_obj_t* sub_header(lv_obj_t* root, const char* title, CydScreen back);
 void neighbor_menu(int i);
 void fmt_dur(uint32_t s, char* b, size_t n);
 lv_obj_t* chip(lv_obj_t* p, const char* text, uint32_t bg, uint32_t fg);
+// "Logging in…  [Cancel]": what we're waiting for, and a button that stops waiting (UITask::cancelWait)
+lv_obj_t* wait_line(lv_obj_t* p, const char* text, UITask::Wait w);
 void choice_modal(const char* title, const char* note, const char* const* names, int n, lv_event_cb_t cb,
                          int accent = 0);
 void picture_modal(const uint8_t* key4);

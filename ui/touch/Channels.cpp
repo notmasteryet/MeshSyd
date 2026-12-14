@@ -6,6 +6,21 @@
 static void pe_add_cb(lv_event_t* e) { g_ui->pathEditAdd((int)(intptr_t)lv_event_get_user_data(e)); }
 static void pe_rm_cb(lv_event_t* e) { g_ui->pathEditRemove((int)(intptr_t)lv_event_get_user_data(e)); }
 
+lv_obj_t* wait_line(lv_obj_t* p, const char* text, UITask::Wait w) {
+  lv_obj_t* r = row(p, 30, 6);
+  lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_ver(r, DPS(4), 0);
+  lv_obj_t* l = label(r, text, &F12, C_ACCENT);
+  lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+  lv_obj_set_flex_grow(l, 1);
+  lv_obj_t* b = chip(r, "Cancel", C_CARD2, C_TXT);
+  lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+  pressable(b, C_CARD);
+  lv_obj_add_event_cb(b, [](lv_event_t* e) { g_ui->cancelWait((UITask::Wait)(intptr_t)lv_event_get_user_data(e)); },
+                      LV_EVENT_CLICKED, (void*)(intptr_t)w);
+  return r;
+}
+
 lv_obj_t* chip(lv_obj_t* p, const char* text, uint32_t bg, uint32_t fg) {
   lv_obj_t* c = box(p, LV_SIZE_CONTENT, 24, bg, 12);
   lv_obj_set_style_pad_hor(c, DPS(9), 0);
@@ -50,7 +65,8 @@ void UITask::buildPathEdit() {
     lv_obj_add_event_cb(end, [](lv_event_t* e) { g_ui->traceToggleBack(); }, LV_EVENT_CLICKED, nullptr);
   } else chip(rc, cp->name, C_CARD2, C_TXT);
 
-  if (_pe_trace && _trace_result[0]) {
+  if (_pe_trace && _trace_tag) wait_line(body, _trace_result, Wait::Trace);
+  else if (_pe_trace && _trace_result[0]) {
     lv_obj_t* res = label(body, _trace_result, &F12, _trace_tag ? C_TXT2 : C_ACCENT);
     lv_label_set_long_mode(res, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(res, lv_pct(100));

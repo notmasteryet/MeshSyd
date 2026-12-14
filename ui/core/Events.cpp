@@ -464,6 +464,7 @@ void UITask::forgetPassword() {
 }
 
 void UITask::adminOpen(CydScreen target) {
+  if (stillWaiting(_login_pending && memcmp(_admin_pub, _detail_pub, 6) == 0, "the login")) return;
   if (isAdminFor(_detail_pub)) {
     if (target == CydScreen::Status && !_status_len) requestStatus();
     if (target == CydScreen::Neighbors && !_nb_pending &&
@@ -481,6 +482,7 @@ void UITask::adminOpen(CydScreen target) {
 
 void UITask::submitLogin(const char* password) {
   if (noLink()) return;
+  if (stillWaiting(_login_pending && memcmp(_admin_pub, _detail_pub, 6) == 0, "the login")) return;
   if (!clock_valid()) {
     // repeaters reject logins stamped earlier than the last one they accepted
     snprintf(_login_msg, sizeof(_login_msg), "Clock not set. Connect the phone app or wait for an advert.");
@@ -497,8 +499,7 @@ void UITask::submitLogin(const char* password) {
   _admin_ok = false;
   memcpy(_admin_pub, _detail_pub, 32);   // MyMesh lookups compare the full 32-byte key
   _status_len = 0;
-  toast("Logging in\xE2\x80\xA6");
-  show(CydScreen::ContactDetail);
+  show(CydScreen::ContactDetail);   // it says "Logging in…" until the reply or the timeout
 }
 
 void UITask::onLoginResult(const ContactInfo& contact, bool ok, uint8_t permissions) {
@@ -551,6 +552,7 @@ void UITask::requestNeighbors() {
   }
 #endif
   if (noLink()) return;
+  if (stillWaiting(_nb_pending && memcmp(_nb_pub, _detail_pub, 6) == 0, "its neighbors")) return;
   uint8_t req[11] = { 0x06, 0, CYD_MAX_NEIGHBORS, 0, 0, 2 /* strongest first */, 6 /* key prefix bytes */ };
   uint32_t r = (uint32_t)millis() * 2654435761u ^ ++_tag_ctr;   // packet uniqueness
   memcpy(&req[7], &r, 4);

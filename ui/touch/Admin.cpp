@@ -20,11 +20,16 @@ void UITask::buildNeighbors() {
   int n = mine ? _nb_n : 0;
   char h[64];
   if (_nb_pending && !n) snprintf(h, sizeof(h), "Asking for its neighbors\xE2\x80\xA6");
+  else if (_nb_pending) snprintf(h, sizeof(h), "Refreshing\xE2\x80\xA6");
+  else if (_nbk_pending) snprintf(h, sizeof(h), "Asking it for a neighbor's key\xE2\x80\xA6");
   else if (!n) snprintf(h, sizeof(h), mine && _nb_at ? "It hasn't heard any neighbors yet" : "No list yet \xE2\x80\x94 tap refresh");
   else if (_nb_total > n) snprintf(h, sizeof(h), "Heard directly: %u \xC2\xB7 strongest %d", _nb_total, n);
   else snprintf(h, sizeof(h), "Heard directly: %u", _nb_total);
-  lv_obj_t* hl = label(body, h, &F12, C_TXT2);
-  lv_obj_set_style_pad_ver(hl, DPS(6), 0);
+  if (_nb_pending || _nbk_pending) wait_line(body, h, _nb_pending ? Wait::Neighbors : Wait::NeighborKey);
+  else {
+    lv_obj_t* hl = label(body, h, &F12, C_TXT2);
+    lv_obj_set_style_pad_ver(hl, DPS(6), 0);
+  }
   for (int i = 0; i < n; i++) {
     const CydNeighbor& nb = _nb[i];
     lv_obj_t* r = row(body, 34, 8);
@@ -79,7 +84,8 @@ void UITask::buildTelemetry() {
   lv_obj_set_scroll_dir(body, LV_DIR_VER);
   style_scrollbar(body);
 
-  if (_tm_state != 2) {
+  if (_tm_state == 1) wait_line(body, "Asking for telemetry\xE2\x80\xA6", Wait::Telemetry);
+  else if (_tm_state != 2) {
     const char* m = _tm_state == 1 ? "Asking for telemetry\xE2\x80\xA6"
                   : _tm_state == 3 ? "No reply. They may be out of reach, or not share telemetry: MeshCore nodes don't, until their owner allows it."
                   : _tm_state == 4 ? "The request couldn't be sent." : "Tap refresh to ask for their telemetry.";
@@ -149,7 +155,8 @@ void UITask::buildStatus() {
   lv_obj_set_scroll_dir(body, LV_DIR_VER);
   style_scrollbar(body);
 
-  if (_status_len < 48) {
+  if (_status_len < 48 && _status_pending) wait_line(body, "Requesting status\xE2\x80\xA6", Wait::Status);
+  else if (_status_len < 48) {
     lv_obj_t* l = label(body, _status_pending ? "Requesting status\xE2\x80\xA6" : "No status yet \xE2\x80\x94 tap refresh", &F12, C_TXT2);
     lv_obj_set_style_pad_top(l, DPS(20), 0);
     lv_obj_set_width(l, lv_pct(100));
@@ -191,10 +198,13 @@ void UITask::buildStatus() {
       label(c, v[j], &F12B, C_TXT);
     }
   }
-  char upd[40]; unsigned long ago = (millis() - _status_at) / 1000;
-  snprintf(upd, sizeof(upd), _status_pending ? "Refreshing\xE2\x80\xA6" : "Updated %lus ago", ago);
-  lv_obj_t* ul = label(body, upd, &F10, C_TXT3);
-  lv_obj_set_style_text_font(ul, &inter_10, 0);
+  if (_status_len >= 48 && _status_pending) wait_line(body, "Refreshing\xE2\x80\xA6", Wait::Status);
+  else if (_status_len >= 48) {
+    char upd[40]; unsigned long ago = (millis() - _status_at) / 1000;
+    snprintf(upd, sizeof(upd), "Updated %lus ago", ago);
+    lv_obj_t* ul = label(body, upd, &F10, C_TXT3);
+    lv_obj_set_style_text_font(ul, &inter_10, 0);
+  }
   tab_bar(root, CydScreen::Contacts, totalUnread());
 }
 
@@ -233,7 +243,7 @@ void UITask::buildConsole() {
       last = l;
       p += n + (nl ? 1 : 0);
     }
-    if (_cli_pending) last = label(log, "\xE2\x80\xA6", &F12, C_TXT3);
+    if (_cli_pending) last = wait_line(log, "Waiting for the reply\xE2\x80\xA6", Wait::Cli);
   }
 
   // quick commands

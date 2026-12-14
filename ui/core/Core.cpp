@@ -357,3 +357,51 @@ void UITask::coreTick(unsigned long now) {
     if (_screen == CydScreen::Home || _screen == CydScreen::Chats) _dirty = true;
   }
 }
+
+bool UITask::stillWaiting(bool pending, const char* what) {
+  if (!pending) return false;
+  char t[64]; snprintf(t, sizeof(t), "Still waiting for %s\xE2\x80\xA6", what);
+  toast(t);
+  return true;
+}
+
+void UITask::cancelWait(Wait w) {
+  switch (w) {
+    case Wait::Login:       _login_pending = false; break;
+    case Wait::Status:      _status_pending = false; break;
+    case Wait::Neighbors:   _nb_pending = false; break;
+    case Wait::NeighborKey: _nbk_pending = false; break;
+    case Wait::Cli:         if (_cli_pending) { _cli_pending = false; consoleAppend("", "(cancelled)"); } break;
+    case Wait::Telemetry:   if (_tm_state == 1) _tm_state = 0; break;
+    case Wait::Ping:
+      _ping_tag = 0; _ping_result[0] = 0;
+      if (_obs_tag && _obs_ping) _obs_tag = 0;
+      break;
+    case Wait::Trace:
+      _trace_tag = 0; _trace_result[0] = 0;
+      if (_obs_tag && !_obs_ping) _obs_tag = 0;
+      break;
+  }
+  _dirty = true;
+}
+
+bool UITask::cancelScreenWait() {
+  bool login = _login_pending && memcmp(_admin_pub, _detail_pub, 6) == 0;
+  Wait w;
+  switch (_screen) {
+    case CydScreen::ContactDetail:
+      if (login) w = Wait::Login; else if (_ping_tag) w = Wait::Ping; else return false;
+      break;
+    case CydScreen::Status:    if (!_status_pending) return false; w = Wait::Status; break;
+    case CydScreen::Neighbors:
+      if (_nb_pending) w = Wait::Neighbors; else if (_nbk_pending) w = Wait::NeighborKey; else return false;
+      break;
+    case CydScreen::Telemetry: if (_tm_state != 1) return false; w = Wait::Telemetry; break;
+    case CydScreen::Console:   if (!_cli_pending) return false; w = Wait::Cli; break;
+    case CydScreen::PathEdit:  if (!_pe_trace || !_trace_tag) return false; w = Wait::Trace; break;
+    default: return false;
+  }
+  cancelWait(w);
+  toast("Cancelled");
+  return true;
+}

@@ -48,6 +48,7 @@ void UITask::radioApply() {
   if (noLink()) return;
   bool radio = !feq(_rf_freq, _node_prefs->freq, 0.0005f) || !feq(_rf_bw, _node_prefs->bw, 0.05f) ||
                _rf_sf != _node_prefs->sf || _rf_cr != _node_prefs->cr;
+  if (rptMode()) busy("Saving\xE2\x80\xA6");
   if (radio && !the_mesh.uiSetRadio(_rf_freq, _rf_bw, _rf_sf, _rf_cr)) { toast(nodeError("The node refused these settings")); return; }
   if (_rf_tx != _node_prefs->tx_power_dbm && !the_mesh.uiSetTxPower(_rf_tx)) { toast(nodeError("The node refused this TX power")); return; }
   if (rptMode() && radio) {   // a repeater saves them; its radio changes when it restarts

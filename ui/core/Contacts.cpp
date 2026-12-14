@@ -42,6 +42,7 @@ void UITask::roomOpen() {
 void UITask::openContact(int idx) {
   ContactInfo ci;
   if (!the_mesh.getContactByIdx(idx, ci)) return;
+  if (memcmp(_detail_pub, ci.id.pub_key, 6) != 0) _status_pending = false;   // its reply would be ignored now
   memcpy(_detail_pub, ci.id.pub_key, 32);
   _delete_armed = false;
   _ping_result[0] = 0; _ping_tag = 0;
@@ -91,6 +92,7 @@ void UITask::traceOpen() {
 // ends at the last hop; we get it only if we hear that hop (else the MQTT feed may show how far it got).
 void UITask::traceSend() {
   if (noLink()) return;
+  if (stillWaiting(_trace_tag != 0, "the trace")) return;
   if (!_pe_n) { toast("Add at least one repeater"); return; }
   uint8_t th = trace_hsz(_pe_hsz);
   if ((_trace_back ? 2 * _pe_n - 1 : _pe_n) * th > MAX_PATH_SIZE) { toast("Route too long to trace"); return; }
@@ -339,6 +341,7 @@ void UITask::openChannelInfo() {
 void UITask::cyclePathHashSize() {
   if (noLink()) return;
   uint8_t next = uint8_t(the_mesh.uiPathHashSize() % 3 + 1);
+  if (rptMode()) busy("Saving\xE2\x80\xA6");
   if (!the_mesh.uiSetPathHashSize(next)) { toast(nodeError("Could not change the path hash size")); return; }
   char t[40]; snprintf(t, sizeof(t), "Path hash size: %u byte%s", next, next == 1 ? "" : "s");
   toast(t);

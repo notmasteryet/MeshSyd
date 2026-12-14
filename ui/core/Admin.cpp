@@ -143,7 +143,7 @@ void UITask::neighborName(int i, bool route) {
 
 void UITask::neighborAdd(int i, bool route) {
   if (noLink()) return;
-  if (i < 0 || i >= _nb_n || _nbk_pending) return;
+  if (i < 0 || i >= _nb_n || stillWaiting(_nbk_pending, "the repeater")) return;
   // the full key: 37 bytes a neighbour, 3 to a reply (130-byte buffer), same order as the list
   int off = i > 0 ? i - 1 : 0;
   uint8_t req[11] = { 0x06, 0, 3, (uint8_t)(off & 0xFF), (uint8_t)(off >> 8), 2 /* strongest first */, 32 };
@@ -294,6 +294,7 @@ const char* UITask::regionName() const { return the_mesh.uiDefaultScope(); }
 void UITask::setRegion(const char* name) {
   if (noLink()) return;
   char t[48];
+  if (rptMode()) busy("Saving\xE2\x80\xA6");
   if (!the_mesh.uiSetDefaultScope(name)) { toast(nodeError("Couldn't set the region")); return; }
   if (regionName()[0]) snprintf(t, sizeof(t), "Region: %s", regionName());
   else snprintf(t, sizeof(t), "No region");
@@ -309,6 +310,7 @@ void UITask::toggleRepeat() {
   char t[48];
   // MeshSyd firmware allows repeat at any frequency (MESHSYD_ANY_REPEAT_FREQ); a stock node
   // connected from the desktop/Android app only on 433 / 869.495 / 918 MHz
+  if (rptMode()) busy("Saving\xE2\x80\xA6");
   if ((on && !the_mesh.uiRepeatAllowed()) || !the_mesh.uiSetRepeat(on)) {
     if (rptMode()) snprintf(t, sizeof(t), "%s", nodeError(on ? "It refused to turn repeat on" : "Couldn't turn repeat off"));
     else if (on) snprintf(t, sizeof(t), "Not allowed on %.3f MHz", _node_prefs->freq);
@@ -322,6 +324,7 @@ void UITask::toggleRepeat() {
 
 void UITask::requestStatus() {
   if (noLink()) return;
+  if (stillWaiting(_status_pending, "its status")) return;
   uint32_t timeout = 0;
   if (the_mesh.uiSendStatusReq(_detail_pub, timeout) == MSG_SEND_FAILED) { toast("Status request failed"); return; }
   _status_pending = true;
@@ -408,6 +411,7 @@ void UITask::telemetryOpen() {
 
 void UITask::requestTelemetry() {
   if (noLink()) return;
+  if (stillWaiting(_tm_state == 1 && memcmp(_tm_pub, _detail_pub, 6) == 0, "its telemetry")) return;
   // [type][inverse permission mask: 0 = everything they allow][3 reserved][4 random: packet uniqueness]
   uint8_t req[9] = { 0x03 /* REQ_TYPE_GET_TELEMETRY_DATA */, 0 };
   uint32_t r = (uint32_t)millis() * 2654435761u ^ ++_tag_ctr;
@@ -464,6 +468,7 @@ void UITask::telemetryModeCheck() {
 
 void UITask::contactPing() {
   if (noLink()) return;
+  if (stillWaiting(_ping_tag != 0, "the ping")) return;
   ContactInfo* ci = the_mesh.lookupContactByPubKey(_detail_pub, 32);
   if (!ci) return;
   bool fwd = ci->type == ADV_TYPE_REPEATER || ci->type == ADV_TYPE_ROOM;

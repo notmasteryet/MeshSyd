@@ -4,6 +4,13 @@
 #include "core.h"
 
 // ---- repeater mode: the link is a repeater's USB console (host only; MyMesh::console(), host/companion/Console.h) ----
+void UITask::busy(const char* text) {
+  toast(text);
+#ifdef MESHSYD_HOST
+  meshsyd_present_now();
+#endif
+}
+
 bool UITask::rptMode() const {
 #ifdef MESHSYD_HOST
   return the_mesh.uiRepeater();
@@ -91,6 +98,7 @@ void UITask::rptRefresh() {
 bool UITask::rptSetName(const char* name) {
 #ifdef MESHSYD_HOST
   std::string err;
+  busy("Saving\xE2\x80\xA6");
   if (!the_mesh.console().setName(name, &err)) { toast(err.c_str()); return false; }   // e.g. "Error, bad chars"
   snprintf(_node_prefs->node_name, sizeof(_node_prefs->node_name), "%s", name);
   toast("Name saved (its next advert carries it)");
@@ -107,6 +115,7 @@ void UITask::rptSetPassword(const char* pw) {
   if (admin && !pw[0]) { toast("The admin password can't be empty"); return; }
   std::string err;
   meshsyd::Console& con = the_mesh.console();
+  busy("Saving\xE2\x80\xA6");
   if (!(admin ? con.setAdminPassword(pw, &err) : con.setGuestPassword(pw, &err))) { toast(err.c_str()); return; }
   if (!admin) snprintf(_rpt.guest, sizeof(_rpt.guest), "%s", pw);
   toast(admin ? "Admin password changed" : pw[0] ? "Guest password changed"
@@ -120,6 +129,7 @@ void UITask::rptAction(int a) {
   std::string err;
   bool ok = false;
   uint32_t set_to = 0;
+  if (a != 3) busy(a == 2 ? "Setting its clock\xE2\x80\xA6" : "Sending advert\xE2\x80\xA6");
   switch (a) {
     case 0: case 1: ok = con.advert(a == 0, &err); break;
     case 2:
@@ -145,6 +155,8 @@ void UITask::sendCli(const char* cmd) {
 #ifdef MESHSYD_HOST
   if (rptMode()) {   // the console itself: the reply comes back at once
     consoleAppend("> ", cmd);
+    show(CydScreen::Console);   // the command in the log while it runs
+    busy("Running\xE2\x80\xA6");
     std::string r;
     bool ok = the_mesh.console().run(cmd, &r, 3000);
     consoleAppend("", !ok ? "(no answer)" : r.empty() ? "(done)" : r.c_str());
@@ -154,6 +166,7 @@ void UITask::sendCli(const char* cmd) {
   }
 #endif
   if (noLink()) return;
+  if (stillWaiting(_cli_pending, "the last reply")) return;   // replies carry no tag: one at a time
   uint32_t timeout = 0;
   consoleAppend("> ", cmd);
   if (the_mesh.uiSendCli(_admin_pub, cmd, timeout) == MSG_SEND_FAILED) consoleAppend("", "(send failed)");
