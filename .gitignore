@@ -3,3 +3,6 @@ platformio.local.ini
 .DS_Store
 host/build/
 host/build-web/
+host/rg35xx/build/
+host/rg35xx/dist/
+host/build-hh/

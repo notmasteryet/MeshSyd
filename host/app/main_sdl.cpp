@@ -2,6 +2,7 @@
 // MeshCore companion node over USB serial.
 //
 //   meshsyd-desktop <serial-port | host:port> [--scale N] [--size WxH] [--density D] [--headless] [--script "cmd; cmd; ..."]
+//   handheld build (MESHSYD_HANDHELD, host/rg35xx): no arguments = the node on USB; script: pad up|down|left|right|a|b|select|l1|r1
 //   script commands: wait <ms> · tap <x> <y> · hold <x> <y> [ms] · rclick <x> <y> · textsize <i> · size <W>x<H> (headless) · drag <x1> <y1> <x2> <y2> · key space|h · shot <file.bmp> · quit
 //   (coordinates in panel pixels, 240x320; used for screenshots and UI smoke tests)
 //   mouse = touch · Space = BOOT click (screen off/on) · H = BOOT hold (Home) · Esc = back (closes a dialog) · close = quit
@@ -20,6 +21,10 @@
 #include <vector>
 #include "Client.h"
 #include "TcpSocket.h"
+#ifdef MESHSYD_HANDHELD
+#include "UsbCdcPort.h"
+#include <limits.h>
+#endif
 #include "UITask.h"
 #ifndef __ANDROID__
 #include "icon_bmp.h"
@@ -171,6 +176,10 @@ static float g_web_css = 2;   // CSS pixels per CYD pixel (chosen at start, see 
 #endif
 
 static SDL_Renderer* g_ren = nullptr;   // nullptr: headless
+#ifdef MESHSYD_HANDHELD
+static SDL_Window* g_hh_win = nullptr;     // made for the wait screen, kept for the UI
+static SDL_Renderer* g_hh_ren = nullptr;
+#endif
 // The framebuffer to the window.
 static void present() {
   SDL_Renderer* ren = g_ren;
@@ -293,6 +302,11 @@ static void contextClick() {
     if (handlesLongPress(o)) { lv_event_send(o, LV_EVENT_LONG_PRESSED, nullptr); g_fb_dirty = true; return; }
 }
 
+#ifdef MESHSYD_HANDHELD
+#include "Handheld.inc"
+static meshsyd::UsbCdcPort g_usb;
+#endif
+
 static bool saveShot(const char* path) {
   SDL_Surface* src = SDL_CreateRGBSurfaceWithFormatFrom(g_fb.data(), W, H, 16, W * 2, SDL_PIXELFORMAT_RGB565);
   if (!src) return false;
@@ -342,6 +356,15 @@ struct Script {
     if (c == "link" && w.size() > 1) { ui_task.openLink(w[1].c_str()); pos++; resume_at = now + 200; return true; }
     if (c == "hwkb") { ui_task.setHardwareKeyboard(num(1) != 0); pos++; resume_at = now + 100; return true; }
     if (c == "textsize") { ui_task.prefs().text_size = uint8_t(num(1)); pos++; resume_at = now + 400; return true; }   // index, as Settings
+#ifdef MESHSYD_HANDHELD
+    if (c == "pad" && w.size() > 1) {   // handheld buttons: pad up|down|left|right|a|b|select|l1|r1 [hold ms]
+      static const char* names[] = { "", "up", "down", "left", "right", "a", "b", "select", "l1", "r1" };
+      int b = 0; for (int k = 1; k < 10; k++) if (w[1] == names[k]) b = k;
+      if (phase == 0) { hh::button(b, true); phase = 1; resume_at = now + uint32_t(w.size() > 2 ? num(2) : b == hh::B_A ? 120 : 30); }
+      else { hh::button(b, false); phase = 0; pos++; resume_at = now + 300; }
+      return true;
+    }
+#endif
     if (c == "rclick") { g_mx = num(1); g_my = num(2); contextClick(); pos++; resume_at = now + 300; return true; }   // right click
     if (c == "tap") {   // press for 80 ms, release, settle 300 ms
       if (phase == 0) { g_mx = num(1); g_my = num(2); g_mouse_down = true; phase = 1; resume_at = now + 80; }
@@ -501,6 +524,11 @@ int main(int argc, char** argv) {
 }
 
 static int run(int argc, char** argv) {
+#ifdef MESHSYD_HANDHELD
+  static char usb_arg[] = "usb";
+  static char* usb_argv[] = { argv[0], usb_arg, nullptr };
+  if (argc < 2) { argc = 2; argv = usb_argv; }   // muOS starts it with no arguments: the node on USB
+#endif
   if (argc < 2) { fprintf(stderr, "usage: %s <serial-port | host:port> [--scale N] [--size WxH] [--density D] [--headless] [--script \"...\"]\n", argv[0]); return 2; }
   bool headless = false;
   std::string script_src;
@@ -563,6 +591,38 @@ static int run(int argc, char** argv) {
     }
   }
 #endif
+#ifdef MESHSYD_HANDHELD
+  else if (!strcmp(argv[1], "usb")) {   // the handheld's USB-C OTG port, userspace CDC-ACM; a wait screen until a node answers
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK) != 0) return fail(std::string("SDL: ") + SDL_GetError());
+    SDL_ShowCursor(SDL_DISABLE);
+#ifdef __linux__
+    g_hh_win = SDL_CreateWindow("MeshSyd", 0, 0, 640, 480, SDL_WINDOW_FULLSCREEN);
+#else
+    g_hh_win = SDL_CreateWindow("MeshSyd", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 640, 480, 0);
+#endif
+    if (!g_hh_win) return fail(std::string("SDL window: ") + SDL_GetError());
+    g_hh_ren = SDL_CreateRenderer(g_hh_win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC | SDL_RENDERER_TARGETTEXTURE);
+    if (!g_hh_ren) g_hh_ren = SDL_CreateRenderer(g_hh_win, -1, 0);
+    std::string last; { FILE* f = fopen((base + "/last").c_str(), "r"); char b[16] = ""; if (f) { if (!fgets(b, sizeof(b), f)) b[0] = 0; fclose(f); } last = std::string(b).substr(0, 8); }
+    if (last.size() < 8) last.clear();
+    for (uint32_t hold = 0;; hold = 8000) {
+      int r = hh::waitForUsb(g_hh_ren, g_usb, &label, err, last, err.empty() ? 0 : hold);
+      if (r == 0) { SDL_Quit(); return 0; }
+      if (r == 2) {
+        if (the_mesh.startOffline(base + "/" + last, &g_prefs, &err)) { offline_id = last; break; }
+        continue;
+      }
+      g_port.t = &g_usb;
+      hh::drawWait(g_hh_ren, "Connecting to " + label + "...", "", "");
+      fprintf(stderr, "MeshSyd: connecting to %s ...\n", label.c_str());
+      if (the_mesh.start(kAppName, &g_prefs, &err)) break;
+      fprintf(stderr, "MeshSyd: %s: %s\n", label.c_str(), err.c_str());
+      err = label + ": " + err;
+      g_usb.close();
+      g_port.t = nullptr;
+    }
+  }
+#endif
   else {
     g_port.t = openTransport(argv[1], &err);   // /dev/... = USB serial, host:port = TCP (WiFi companion, fake node)
     if (!g_port.t) return fail(err);
@@ -615,6 +675,9 @@ static int run(int argc, char** argv) {
 #ifdef __EMSCRIPTEN__
     win = SDL_CreateWindow(title.c_str(), 0, 0, view_w, view_h, win_flags);   // the canvas fills the page
 #else
+#ifdef MESHSYD_HANDHELD
+    if (g_hh_win) win = g_hh_win; else
+#endif
     win = SDL_CreateWindow(title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, W * g_scale, H * g_scale, win_flags);
 #endif
 #ifndef __ANDROID__
@@ -622,6 +685,9 @@ static int run(int argc, char** argv) {
       SDL_SetWindowIcon(win, ic);   // docs/icon_source.png, 64x64
       SDL_FreeSurface(ic);
     }
+#endif
+#ifdef MESHSYD_HANDHELD
+    if (g_hh_ren) ren = g_hh_ren; else
 #endif
     ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC | SDL_RENDERER_TARGETTEXTURE);
     g_ren = ren;
@@ -658,6 +724,8 @@ static int run(int argc, char** argv) {
   ui_task.resize(W, H);
 #if defined(__EMSCRIPTEN__)
   ui_task.setHardwareKeyboard(!web_coarse_pointer());   // touch screens: the on-screen keyboard (no browser IME yet)
+#elif defined(MESHSYD_HANDHELD)
+  ui_task.setHardwareKeyboard(false);  // no keyboard: the on-screen one, driven by the D-pad
 #elif !defined(__ANDROID__)
   ui_task.setHardwareKeyboard(true);   // desktop: type on the computer's keyboard (Settings > Keyboard)
 #else
@@ -690,6 +758,9 @@ static int run(int argc, char** argv) {
 #endif
     SDL_Event e;
     while (!headless && SDL_PollEvent(&e)) {
+#ifdef MESHSYD_HANDHELD
+      if (hh::event(e)) continue;
+#endif
       switch (e.type) {
         case SDL_QUIT: quit = true; break;
         case SDL_APP_WILLENTERBACKGROUND: background = true; g_ren = nullptr; fprintf(stderr, "MeshSyd: background\n"); break;
@@ -767,6 +838,16 @@ static int run(int argc, char** argv) {
       restartToConnect("The node disconnected.");
 #endif
       fprintf(stderr, "MeshSyd: node disconnected\n");
+#ifdef MESHSYD_HANDHELD
+      if (!strcmp(argv[1], "usb")) {   // back to the wait screen: a fresh process (LVGL/UI are singletons)
+        the_mesh.saveState();
+        meshsyd::MqttFeed::get().shutdown();
+        g_usb.close();
+        SDL_Quit();
+        char self[PATH_MAX]; ssize_t n = readlink("/proc/self/exe", self, sizeof(self) - 1);
+        if (n > 0) { self[n] = 0; char* av[] = { self, nullptr }; execv(self, av); }
+      }
+#endif
 #ifdef __EMSCRIPTEN__
       the_mesh.saveState();
       web_status(3, "The node disconnected.");
@@ -774,6 +855,9 @@ static int run(int argc, char** argv) {
       quit = true;
     }
     ui_task.loop();
+#ifdef MESHSYD_HANDHELD
+    hh::tick(); if (hh::s_quit) quit = true;
+#endif
     {   // a picture was set or removed: show it
       static unsigned pics = meshsyd_pictures_generation();
       if (pics != meshsyd_pictures_generation()) { pics = meshsyd_pictures_generation(); ui_task.show(ui_task.screen()); }
