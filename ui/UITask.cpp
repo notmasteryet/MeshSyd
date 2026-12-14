@@ -1377,7 +1377,9 @@ void UITask::buildContactSearch() {
 }
 
 void UITask::buildRegionName() {
-  input_screen("Region", regionName(), 29, false, 10, CydScreen::Settings, "Floods (adverts, flooded DMs, channels) carry this region. Repeaters set up with regions pass only floods of regions they allow. Empty = none.");
+  input_screen("Region", regionName(), 29, false, 10, CydScreen::Settings, rptMode()
+               ? "Its default scope: its own floods (adverts, replies, a room's posts) carry this region. Repeaters set up with regions pass only floods of regions they allow. Empty = none."
+               : "Floods (adverts, flooded DMs, channels) carry this region. Repeaters set up with regions pass only floods of regions they allow. Empty = none.");
 }
 
 void UITask::buildFeedInput() {
@@ -3144,6 +3146,10 @@ void UITask::buildSettings() {
     char phs[12]; snprintf(phs, sizeof(phs), "%u byte%s", the_mesh.uiPathHashSize(), the_mesh.uiPathHashSize() == 1 ? "" : "s");
     settings_row(g1, I_HASH, C_GREEN, "Path hash size", phs, false,
                  [](lv_event_t* e) { g_ui->cyclePathHashSize(); g_ui->show(CydScreen::Settings); }, false);
+    {   // its default scope (a room server too: its adverts, replies and post pushes)
+      char rg[34]; snprintf(rg, sizeof(rg), "%s", regionName()[0] ? regionName() : "None");
+      settings_row(g1, I_TOWER, C_ACCENT, "Region", rg, false, [](lv_event_t* e) { g_ui->show(CydScreen::RegionName); });
+    }
     settings_row(g1, I_SYNC, C_GREEN, "Repeat packets", repeatOn() ? "On" : "Off", true,
                  [](lv_event_t* e) { g_ui->toggleRepeat(); g_ui->show(CydScreen::Settings); }, false);
   }
@@ -3304,7 +3310,7 @@ void UITask::buildSettings() {
 bool UITask::canGoBack() const { return g_modal || g_has_back || _screen != CydScreen::Home; }
 
 void UITask::goBack() {
-  if (g_modal) { close_modal(); g_time_lbl = g_tz_lbl = nullptr; return; }
+  if (g_modal) { close_modal(); g_time_lbl = g_tz_lbl = g_rpt_clk_lbl = nullptr; return; }
   if (g_has_back) { show(g_back); return; }
   if (_screen != CydScreen::Home) { show(CydScreen::Home); return; }
 #ifndef MESHSYD_HOST

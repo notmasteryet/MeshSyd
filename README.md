@@ -238,7 +238,7 @@ LVGL 8.3.11 is fetched by CMake.
 
 ```bash
 host/build/meshsyd-desktop /dev/ttyUSB0 [--scale N]   # default 2
-#   mouse = touch · Space = BOOT click (screen off/on) · H = BOOT hold (Home) · Esc = quit
+#   mouse = touch · Space = BOOT click (screen off/on) · H = BOOT hold (Home) · Esc = back (closes a dialog) · closing the window quits
 # no hardware? a fake node on a pseudo-terminal:
 python3 host/tools/fake_node.py            # prints e.g. /dev/ttys004   (--tcp 5000: serve TCP instead)
 host/build/meshsyd-desktop /dev/ttys004

@@ -448,6 +448,16 @@ bool MyMesh::startRepeater(NodePrefs* prefs) {
   _repeat = repeat != "off";
   _rpt_phm = phm.empty() ? 0 : uint8_t(atoi(phm.c_str()) % 3);
   _max_tx = 22;   // (the console doesn't say; the radio clamps to what it can)
+  {   // its default scope (region): " default scope is <name>" / "<null>"
+    memset(_scope, 0, sizeof(_scope));
+    size_t at;
+    if (rptRun("region default", &r) && (at = r.find("scope is ")) != std::string::npos) {
+      std::string d = r.substr(at + 9);
+      while (!d.empty() && (d.back() == ' ' || d.back() == '\r')) d.pop_back();
+      if (!d.empty() && d[0] == '#') d.erase(0, 1);
+      if (d != "<null>") snprintf(_scope, sizeof(_scope), "%s", d.c_str());
+    }
+  }
   for (size_t i = 0; i < PUB_KEY_SIZE && 2 * i + 1 < key.size(); i++) _self_pub[i] = (uint8_t)strtoul(key.substr(2 * i, 2).c_str(), nullptr, 16);
   _prefs = prefs;
   if (prefs) {
@@ -1058,6 +1068,13 @@ bool MyMesh::uiSetDefaultScope(const char* name) {
   if (name[0] == '#') name++;
   size_t n = strlen(name);
   if (n >= sizeof(_scope)) return false;
+  if (_rpt) {   // a repeater: its region table's default (made, flood allowed, when it isn't there yet)
+    if (strchr(name, ' ')) return false;
+    std::string r, c = std::string("region default ") + (n ? name : "<null>");
+    if (!rptRun(c.c_str(), &r) || r.find("scope is now") == std::string::npos) return false;
+    memset(_scope, 0, sizeof(_scope)); memcpy(_scope, name, n);
+    return true;
+  }
   uint8_t key[32] = {};
   if (n) {
     std::string tag = std::string("#") + name;

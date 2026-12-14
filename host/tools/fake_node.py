@@ -287,6 +287,10 @@ def repeater_cmd(c):
         t = int(c[5:])
         if t < time.time() + RPT_CLOCK_OFF: return "ERR: clock cannot go backwards"
         RPT_CLOCK_OFF = t - time.time(); return "OK - clock set"
+    if c == "region default": return " default scope is " + (RPT.get("region.default") or "<null>")
+    if c.startswith("region default "):
+        RPT["region.default"] = "" if c[15:] == "<null>" else c[15:]
+        return " default scope is now " + c[15:]
     if c.startswith("get "):
         k = c[4:]
         return "> " + RPT[k] if k in RPT else "??: " + k

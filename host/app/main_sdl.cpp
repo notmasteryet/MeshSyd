@@ -4,7 +4,7 @@
 //   meshsyd-desktop <serial-port | host:port> [--scale N] [--size WxH] [--density D] [--headless] [--script "cmd; cmd; ..."]
 //   script commands: wait <ms> · tap <x> <y> · hold <x> <y> [ms] · rclick <x> <y> · textsize <i> · size <W>x<H> (headless) · drag <x1> <y1> <x2> <y2> · key space|h · shot <file.bmp> · quit
 //   (coordinates in panel pixels, 240x320; used for screenshots and UI smoke tests)
-//   mouse = touch · Space = BOOT click (screen off/on) · H = BOOT hold (Home) · Esc / close = quit
+//   mouse = touch · Space = BOOT click (screen off/on) · H = BOOT hold (Home) · Esc = back (closes a dialog) · close = quit
 #include "MqttFeed.h"
 #include <SDL.h>
 #include <cstdio>
@@ -711,14 +711,14 @@ static int run(int argc, char** argv) {
                      k == SDLK_LEFT ? UITask::TK_LEFT : k == SDLK_RIGHT ? UITask::TK_RIGHT : k == SDLK_DELETE ? UITask::TK_DELETE :
                      k == SDLK_HOME ? UITask::TK_HOME : k == SDLK_END ? UITask::TK_END : 0;
             if (tk) ui_task.textKey(tk);
-            if (k == SDLK_AC_BACK) user_btn.pending = BUTTON_EVENT_CLICK;   // back: closes the editor
+            if (k == SDLK_AC_BACK || k == SDLK_ESCAPE) user_btn.pending = BUTTON_EVENT_CLICK;   // back: closes the editor
             break;
           }
-          if (k == SDLK_ESCAPE) quit = true;
 #ifndef __ANDROID__
           if (k == SDLK_SPACE) user_btn.pending = BUTTON_EVENT_CLICK;   // the CYD's BOOT button: back
 #endif
-          if (k == SDLK_AC_BACK || k == SDLK_BACKSPACE) user_btn.pending = BUTTON_EVENT_CLICK;   // back
+          // back: closes a dialog, else the previous screen (Esc used to quit: in the browser that left a black page)
+          if (k == SDLK_AC_BACK || k == SDLK_BACKSPACE || k == SDLK_ESCAPE) user_btn.pending = BUTTON_EVENT_CLICK;
           if (k == SDLK_h) user_btn.pending = BUTTON_EVENT_LONG_PRESS;                         // BOOT hold: Home
           break;
         }
