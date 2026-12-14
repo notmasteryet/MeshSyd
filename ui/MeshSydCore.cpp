@@ -2280,7 +2280,8 @@ void UITask::toggleRepeat() {
   // MeshSyd firmware allows repeat at any frequency (MESHSYD_ANY_REPEAT_FREQ); a stock node
   // connected from the desktop/Android app only on 433 / 869.495 / 918 MHz
   if ((on && !the_mesh.uiRepeatAllowed()) || !the_mesh.uiSetRepeat(on)) {
-    if (on) snprintf(t, sizeof(t), "Not allowed on %.3f MHz", _node_prefs->freq);
+    if (rptMode()) snprintf(t, sizeof(t), on ? "It refused to turn repeat on" : "Couldn't turn repeat off");
+    else if (on) snprintf(t, sizeof(t), "Not allowed on %.3f MHz", _node_prefs->freq);
     else snprintf(t, sizeof(t), "Couldn't turn repeat off");
     toast(t);
     return;

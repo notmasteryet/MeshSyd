@@ -407,7 +407,9 @@ bool MyMesh::rptRun(const char* cmd, std::string* reply, int timeout_ms, std::st
     bool echoed = in.find('\r') != std::string::npos;   // our line came back
     bool got = rpt_reply_at(in) != std::string::npos;
     if (got && in.size() >= 2 && in.compare(in.size() - 2, 2, "\r\n") == 0 && (!multi || now - last >= 60)) break;
-    if (echoed && !got && now - last >= 300) break;   // a command that answers nothing
+    // a command that answers nothing (the probe's empty line). Others may take a while: a "set" saves to flash
+    // first (~0.5 s on a RAK), so wait for their reply up to the timeout.
+    if (echoed && !got && !cmd[0] && now - last >= 300) break;
     if (now - start > uint32_t(timeout_ms)) { if (!echoed) return false; break; }
   }
   size_t r = rpt_reply_at(in);
@@ -1071,7 +1073,7 @@ bool MyMesh::uiSetDefaultScope(const char* name) {
   if (_rpt) {   // a repeater: its region table's default (made, flood allowed, when it isn't there yet)
     if (strchr(name, ' ')) return false;
     std::string r, c = std::string("region default ") + (n ? name : "<null>");
-    if (!rptRun(c.c_str(), &r) || r.find("scope is now") == std::string::npos) return false;
+    if (!rptRun(c.c_str(), &r, 3000) || r.find("scope is now") == std::string::npos) return false;
     memset(_scope, 0, sizeof(_scope)); memcpy(_scope, name, n);
     return true;
   }
@@ -1092,7 +1094,7 @@ bool MyMesh::uiSetPathHashSize(uint8_t bytes) {
   if (_rpt) {
     if (bytes < 1 || bytes > 3) return false;
     std::string r, c = "set path.hash.mode " + std::to_string(bytes - 1);
-    if (!rptRun(c.c_str(), &r) || !rpt_ok(r)) return false;
+    if (!rptRun(c.c_str(), &r, 3000) || !rpt_ok(r)) return false;
     _rpt_phm = uint8_t(bytes - 1);
     return true;
   }
@@ -1105,7 +1107,7 @@ bool MyMesh::uiSetPathHashSize(uint8_t bytes) {
 bool MyMesh::uiSetRepeat(bool en) {
   if (_rpt) {
     std::string r;
-    if (!rptRun(en ? "set repeat on" : "set repeat off", &r) || !rpt_ok(r)) return false;
+    if (!rptRun(en ? "set repeat on" : "set repeat off", &r, 3000) || !rpt_ok(r)) return false;
     _repeat = en;
     return true;
   }
@@ -1122,7 +1124,7 @@ bool MyMesh::uiSetRadio(float freq, float bw, uint8_t sf, uint8_t cr) {
   if (_rpt) {   // saved; it takes effect after a reboot
     char c[64]; snprintf(c, sizeof(c), "set radio %.3f,%.3f,%u,%u", freq, bw, sf, cr);
     std::string r;
-    if (!rptRun(c, &r) || !rpt_ok(r)) return false;
+    if (!rptRun(c, &r, 3000) || !rpt_ok(r)) return false;
     _prefs->freq = freq; _prefs->bw = bw; _prefs->sf = sf; _prefs->cr = cr;
     return true;
   }
@@ -1142,7 +1144,7 @@ bool MyMesh::uiSetRadio(float freq, float bw, uint8_t sf, uint8_t cr) {
 bool MyMesh::uiSetTxPower(int8_t dbm) {
   if (_rpt && _prefs) {   // at once
     std::string r, c = "set tx " + std::to_string(dbm);
-    if (!rptRun(c.c_str(), &r) || !rpt_ok(r)) return false;
+    if (!rptRun(c.c_str(), &r, 3000) || !rpt_ok(r)) return false;
     _prefs->tx_power_dbm = dbm;
     return true;
   }

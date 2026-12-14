@@ -3150,8 +3150,16 @@ void UITask::buildSettings() {
       char rg[34]; snprintf(rg, sizeof(rg), "%s", regionName()[0] ? regionName() : "None");
       settings_row(g1, I_TOWER, C_ACCENT, "Region", rg, false, [](lv_event_t* e) { g_ui->show(CydScreen::RegionName); });
     }
-    settings_row(g1, I_SYNC, C_GREEN, "Repeat packets", repeatOn() ? "On" : "Off", true,
-                 [](lv_event_t* e) { g_ui->toggleRepeat(); g_ui->show(CydScreen::Settings); }, false);
+    // MeshCore's room server can't turn repeat on ("repeat now deprecated"): only turn it off
+    if (!rptRoom() || repeatOn())
+      settings_row(g1, I_SYNC, C_GREEN, "Repeat packets", repeatOn() ? "On" : "Off", false,
+                   [](lv_event_t* e) { g_ui->toggleRepeat(); g_ui->show(CydScreen::Settings); }, false);
+    // a restart: a new radio takes effect then
+    settings_row(g1, I_SYNC, C_RED, "Restart", "", true, [](lv_event_t* e) {
+      confirm_modal(g_ui->rptRoom() ? "Restart the room server?" : "Restart the repeater?",
+                    "It reboots; USB drops for a moment and the app goes back to the connection screen.", "Restart",
+                    [](lv_event_t* e) { close_modal(); g_ui->rptAction(3); }, nullptr, true);
+    }, false);
   }
   if (!rpt) {
   lv_obj_t* g1 = group_box(body);
