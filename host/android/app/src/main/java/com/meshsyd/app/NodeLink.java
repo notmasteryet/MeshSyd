@@ -62,6 +62,12 @@ public final class NodeLink {
         if (a != null) a.runOnUiThread(() -> org.libsdl.app.MeshSydEdit.setKind(a, "1".equals(k) ? 1 : 0));
     }
 
+    /** The text field about to open: its text before the cursor, so the keyboard can delete it. */
+    public static void imeText(String before) {
+        MeshSydActivity a = activity;
+        if (a != null) a.runOnUiThread(() -> org.libsdl.app.MeshSydEdit.setText(a, before));
+    }
+
     /** "Stay awake" (native, "1"/"0"): hold or release the CPU and Wi-Fi locks. */
     public static void keepAwake(String on) {
         MeshSydActivity a = activity;

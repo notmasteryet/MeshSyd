@@ -586,6 +586,8 @@ public:
   enum TextKey { TK_BACKSPACE = 1, TK_ENTER, TK_LEFT, TK_RIGHT, TK_DELETE, TK_HOME, TK_END };
   bool textInputActive() const;            // a text field is open
   int textInputKind() const;               // 1 a message (sentence capitals), 0 another field (passwords, commands...)
+  const void* textInputField() const;      // the open field (identity: a new one is a new field)
+  void textInputBefore(char* buf, size_t n) const;   // its text up to the cursor (the system keyboard's view)
   bool deviceKeyboard() const;             // typing goes through the device keyboard (no on-screen one)
   void textInput(const char* utf8);
   void textKey(int key);

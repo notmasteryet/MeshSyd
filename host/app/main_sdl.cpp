@@ -419,6 +419,7 @@ static void meshsyd_keep_awake(bool) {}            // desktop: the computer's ow
 #else
 void meshsyd_keep_awake(bool on);                  // android_glue.cpp: CPU + Wi-Fi locks
 void meshsyd_ime_kind(int kind);                   // android_glue.cpp: the keyboard's input type
+void meshsyd_ime_text(const char* before);         // android_glue.cpp: the field's text before the cursor
 #endif
 #ifdef __ANDROID__
 // android/app/src/main/cpp/android_glue.cpp
@@ -501,6 +502,14 @@ static void syncTextInput(SDL_Window* win, SDL_Renderer* ren) {
 #ifdef __ANDROID__
   static int kind = -1;   // message (sentence capitals) or another field (none): before the keyboard shows
   if (want && ui_task.textInputKind() != kind) { kind = ui_task.textInputKind(); meshsyd_ime_kind(kind); }
+  // A field opened with text in it (editing a name...): the keyboard must see that text, or it has nothing to
+  // delete and backspace does nothing (Fire keyboard). SDL's hidden field starts empty; this fills it.
+  static const void* field = nullptr;
+  if (want && ui_task.textInputField() != field) {
+    field = ui_task.textInputField();
+    char before[256]; ui_task.textInputBefore(before, sizeof(before));
+    meshsyd_ime_text(before);
+  } else if (!want) field = nullptr;
 #endif
   if (want != on) { on = want; if (on) SDL_StartTextInput(); else SDL_StopTextInput(); }
   else if (on && again) SDL_StartTextInput();

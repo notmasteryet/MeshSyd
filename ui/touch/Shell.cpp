@@ -537,6 +537,16 @@ void UITask::applyKeyboardMode() {
 }
 bool UITask::textInputActive() const { return g_ta != nullptr; }
 int UITask::textInputKind() const { return _screen == CydScreen::Compose ? 1 : 0; }
+const void* UITask::textInputField() const { return g_ta; }
+void UITask::textInputBefore(char* buf, size_t n) const {
+  buf[0] = 0;
+  if (!g_ta || !n) return;
+  const char* t = lv_textarea_get_text(g_ta);
+  uint32_t cur = lv_textarea_get_cursor_pos(g_ta);   // characters, not bytes
+  uint32_t bytes = _lv_txt_encoded_get_byte_id(t, cur);
+  if (bytes >= n) bytes = n - 1;
+  memcpy(buf, t, bytes); buf[bytes] = 0;
+}
 bool UITask::deviceKeyboard() const { return g_dev_kb; }
 void UITask::setHardwareKeyboard(bool present) { g_hw_kb = present; applyKeyboardMode(); }
 void UITask::setDisconnectHandler(void (*cb)()) { g_disconnect_cb = cb; if (_screen == CydScreen::Home) _dirty = true; }

@@ -186,6 +186,7 @@ void androidConnected(const std::string& node_name, const std::string& id, bool 
 }
 void androidRestart(const std::string& why) { g_link.callJava("restart", why); }
 void meshsyd_ime_kind(int kind) { g_link.callJava("imeKind", kind ? "1" : "0"); }
+void meshsyd_ime_text(const char* before) { g_link.callJava("imeText", before ? before : ""); }
 void meshsyd_keep_awake(bool on) { g_link.callJava("keepAwake", on ? "1" : "0"); }
 void meshsyd_notify(const char* conv, const char* text) {
   fprintf(stderr, "MeshSyd: message in %s\n", conv);
