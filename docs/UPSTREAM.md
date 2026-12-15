@@ -118,6 +118,8 @@ Now MeshSyd's diff of `companion/` from `67ed7a2`; the events are `ui/MeshSydEve
 - Small and self-contained; offer after #1-#3.
 
 ## Keep local (MeshSyd-specific)
+- Protocol additions (companion codes, stats types, console commands): `docs/PROTOCOL_EXTENSIONS.md`, checked by
+  `tools/watch_upstream.py` (lines "EXT").
 - `companion/` (from fork `ceaa11d2`): `MESHSYD_ANY_REPEAT_FREQ` — client repeat at any frequency (upstream limits it to its
   client-repeat list on purpose).
 - `companion/`: room posts go to the UI as `MeshSydEvents::onRoomPost` with their author's key prefix (MeshCore's
