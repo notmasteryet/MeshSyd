@@ -201,6 +201,10 @@ public:
   int  uiSendLogin(const uint8_t* pub_key, const char* password, uint32_t& est_timeout);
   int  uiSendStatusReq(const uint8_t* pub_key, uint32_t& est_timeout);
   int  uiSendCli(const uint8_t* pub_key, const char* text, uint32_t& est_timeout);
+  // The UI read a conversation (kind 0 contact: key prefix, 1 channel: id6[0] index): a connected MeshSyd app
+  // clears its unread too (PUSH_MESHSYD_READ), once it has fetched the messages queued for it
+  void uiMarkRead(uint8_t kind, const uint8_t* id6);
+  void uiUnread(uint8_t kind, const uint8_t* id6);   // a new unread one there: a read still waiting is void
   // A request (REQ_TYPE_* + params) to a logged-in server; the reply comes to the listener's
   // onUnhandledResponse() with tag = the returned tag.
   int  uiSendRequest(const uint8_t* pub_key, const uint8_t* data, uint8_t len, uint32_t& tag, uint32_t& est_timeout);
@@ -284,6 +288,10 @@ private:
   BaseSerialInterface *_serial;
   MeshEventListener* _listener;
   MeshSydEvents* _ui_events = nullptr;
+  bool _app_meshsyd = false;     // the connected app is MeshSyd: it takes our own pushes
+  uint8_t _read_pend[4][7];      // reads to tell the app: [kind, id6]
+  uint8_t _read_n = 0;
+  void flushReads();
 
   ContactsIterator _iter;
   uint32_t _iter_filter_since;

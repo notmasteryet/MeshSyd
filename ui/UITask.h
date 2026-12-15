@@ -521,6 +521,12 @@ public:
   // navigation (public: used by LVGL event callbacks)
   void show(CydScreen s);
   void openConversation(int conv);
+  // Read on screen here: unread off, and the other side told (the radio's own UI <-> the MeshSyd app on it), when
+  // the chat or its newest message changed since the last time
+  void convRead(int conv);
+  void onConvRead(uint8_t kind, const uint8_t* id6) override;   // the other side read one
+  int8_t   _read_told_conv = -1;
+  uint32_t _read_told_ts = 0;
   void openContact(int contact_idx);
   void sendCompose(const char* text, uint8_t route = CYD_ROUTE_AUTO);
   // Channel replies: a mention "@[Name] " (the MeshCore apps' convention; the protocol has no reply id).
@@ -652,14 +658,13 @@ public:
   void sendCli(const char* cmd);
   // a sensor's Sensor screen (a sensor contact after login, or the sensor on USB): settings and readings
   CydSensor _sen = {};
-  uint8_t   _sen_pending = 0;           // CLI reply awaited: 1 settings list, 2 a setting change, 3 telemetry (USB)
+  uint8_t   _sen_pending = 0;           // CLI reply awaited: 1 settings list, 3 telemetry (USB)
   bool      _sen_tried = false;         // USB: the Sensor tab asked once already
   bool      _sen_fresh = false;         // the next "sensor list" page is the first: it replaces the list
   unsigned long _sen_deadline = 0;
   void sensorOpen();
   void sensorRefresh();                 // settings and readings
   void sensorRead();                    // readings only (telemetry)
-  void sensorSet(const char* key, const char* value);
   void sensorSend(uint8_t kind, const char* cmd);
   void sensorReply(const char* text);   // nullptr: no answer
   const CydSensor& sensorState() const { return _sen; }

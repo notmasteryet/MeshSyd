@@ -507,6 +507,10 @@ bool MyMesh::start(const char* app_name, NodePrefs* prefs, std::string* err) {
       if (ci && _listener) _listener->onUnhandledResponse(*ci, tag, d.data(), uint8_t(d.size() > 255 ? 255 : d.size()));
     });
   };
+  _c.events.onConvRead = [this](uint8_t kind, const uint8_t* id6) {
+    std::array<uint8_t, 6> id; memcpy(id.data(), id6, 6);
+    defer([this, kind, id]() { if (_listener) _listener->onConvRead(kind, id.data()); });   // after the messages before it
+  };
   _c.events.onLoginResult = [this](const uint8_t* prefix, bool ok2, uint8_t perms) {
     std::array<uint8_t, 6> p; memcpy(p.data(), prefix, 6);
     defer([this, p, ok2, perms]() {
@@ -1123,6 +1127,11 @@ int MyMesh::uiImportKey(const uint8_t key[64]) {
     }
   }
   return 1;
+}
+
+void MyMesh::uiMarkRead(uint8_t kind, const uint8_t* id6) {
+  if (!_connected || _offline || _rpt) return;
+  _c.markRead(kind, id6);
 }
 
 int MyMesh::uiSendCli(const uint8_t* pub_key, const char* text, uint32_t& est_timeout) {

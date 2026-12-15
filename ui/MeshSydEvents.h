@@ -16,5 +16,8 @@ public:
   // MeshEventListener::onMessageRecv, which therefore skips these.
   virtual void onRoomPost(mesh::Packet* pkt, const ContactInfo& room, const uint8_t* author_prefix4, uint32_t sender_timestamp,
                           const char* text) { }
+  // The app (MeshSyd on a computer/phone, CMD_MESHSYD_READ) read a conversation: kind 0 contact (id6 = key
+  // prefix), 1 channel (id6[0] = index)
+  virtual void onConvRead(uint8_t kind, const uint8_t* id6) { }
   virtual ~MeshSydEvents() { }
 };

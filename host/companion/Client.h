@@ -105,6 +105,7 @@ public:
     // its contact table was full: it dropped its oldest contact for a new one (auto-add overwrite) / it couldn't add
     std::function<void(const PubKey&)> onContactDeleted;
     std::function<void()> onContactsFull;
+    std::function<void(uint8_t kind, const uint8_t id6[6])> onConvRead;   // PUSH_MESHSYD_READ
     std::function<void(const uint8_t pub_prefix6[6], bool ok, uint8_t permissions)> onLoginResult;
     std::function<void(const uint8_t pub_prefix6[6], const uint8_t* data, size_t len)> onStatusResponse;
     // path_hashes: path_len bytes; path_snrs: one per hop (SNR*4); final_snr4: last leg to us (SNR*4)
@@ -151,6 +152,7 @@ public:
   void sendChannelText(uint8_t idx, uint32_t ts, const std::string& text, DoneCb cb);
   void resetPath(const PubKey& pub, DoneCb cb);
   void sendAdvert(bool flood, DoneCb cb);
+  void markRead(uint8_t kind, const uint8_t id6[6]);   // CMD_MESHSYD_READ (a stock node refuses it: ignored)
   void getTime(Cb<uint32_t> cb);
   void setTime(uint32_t epoch, DoneCb cb);
   void getRadioStats(Cb<RadioStats> cb);

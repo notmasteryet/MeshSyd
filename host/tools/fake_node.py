@@ -95,6 +95,9 @@ def handle(cmd, out, later):
     elif c == 1:  # APP_START
         out(bytes([5, 1, RADIO["tx"] & 255, 22]) + SELF["key"][32:] + struct.pack("<ii", 35_470_000, -97_520_000) + bytes(4)
             + struct.pack("<II", RADIO["freq"], RADIO["bw"]) + bytes([RADIO["sf"], RADIO["cr"]]) + b"Desk Pocket")
+        if os.environ.get("FAKE_READ_PUSH"):   # test: "kind:idhex:secs" -> PUSH_MESHSYD_READ (read on the device)
+            k, h, t = os.environ["FAKE_READ_PUSH"].split(":")
+            later(float(t), bytes([0xC1, int(k)]) + bytes.fromhex(h).ljust(6, b"\0"))
         if os.environ.get("FAKE_OVERHEAR"):   # raw rx log (0x88): adverts and traces heard on the air
             for dt, p in overheard(): later(dt, p)
     elif c == 4:  # GET_CONTACTS
@@ -156,6 +159,9 @@ def handle(cmd, out, later):
             p = set_path(prefix, 2, bytes([0x30, 0x20]))
             later(1.1, bytes([0x81]) + p)
         later(1.2, bytes([0x82]) + struct.pack("<II", ack, 1180))
+    elif c == 0xC0 and len(cmd) >= 8:   # MESHSYD_READ: the app read a conversation (MeshSyd firmware clears its unread)
+        print("read: %s %s" % ("channel" if cmd[1] else "contact", cmd[2:8].hex()), file=sys.stderr, flush=True)
+        out(bytes([0]))
     elif c == 13:  # RESET_PATH
         set_path(bytes(cmd[1:33]), 0xFF); out(bytes([0]))
     elif c in (3, 7, 8, 9, 15, 38): out(bytes([0]))   # 38: SET_OTHER_PARAMS (telemetry sharing)

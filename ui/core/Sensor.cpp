@@ -1,6 +1,6 @@
 // MeshSyd core: a sensor node's settings and readings, for any MeshCore sensor firmware.
 // Settings: the SensorManager's custom vars over the CLI (USB console, or a mesh login): "sensor list [start]"
-// -> "N vars\nkey=value\n...[... next:i]" (160-byte pages), "sensor set <key> <value>" -> "ok".
+// -> "N vars\nkey=value\n...[... next:i]" (160-byte pages); shown read-only (changes: the Console).
 // Readings: telemetry (Cayenne LPP). Over the mesh the usual request (no login needed if it shares it); on USB
 // the optional CLI command "telemetry" -> "> <LPP hex>" (a convention of ours: stock firmware lacks it).
 #include "meshsyd_ui.h"
@@ -33,16 +33,10 @@ void UITask::sensorRead() {
   if (_tm_state != 1) requestTelemetry();
 }
 
-void UITask::sensorSet(const char* key, const char* value) {
-  char cmd[80];
-  snprintf(cmd, sizeof(cmd), "sensor set %s %s", key, value);
-  sensorSend(2, cmd);
-}
-
 void UITask::sensorSend(uint8_t kind, const char* cmd) {
 #ifdef MESHSYD_HOST
   if (rptMode()) {   // its console: the answer comes back at once
-    busy(kind == 2 ? "Saving\xE2\x80\xA6" : "Asking\xE2\x80\xA6");
+    busy("Asking\xE2\x80\xA6");
     std::string r;
     bool ok = the_mesh.console().run(cmd, &r, 4000);
     consoleAppend("> ", cmd);   // (the Console screen's log)
@@ -100,11 +94,6 @@ void UITask::sensorReply(const char* text) {
       return;
     }
     if (rptMode()) sensorRead();   // USB: the readings after the settings (one command at a time)
-    return;
-  }
-  if (kind == 2) {   // "ok" or "can't find custom var"
-    if (!strncmp(text, "ok", 2) || !strncmp(text, "OK", 2)) { toast("Saved"); _sen_fresh = true; sensorSend(1, "sensor list"); }
-    else toast(text);
     return;
   }
   // kind 3, USB telemetry: "> 0174017302..." (LPP hex); "Unknown command" etc.: this firmware has none

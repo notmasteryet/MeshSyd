@@ -24,8 +24,7 @@ void UITask::showActivity() { show(CydScreen::Activity); }
 void UITask::openConversation(int k) {
   if (k < 0) return;
   _open_conv = k;
-  if (_convs[k].unread) { _convs[k].unread = 0; historyChanged(); }
-  show(CydScreen::Conversation);
+  show(CydScreen::Conversation);   // (marks it read)
 }
 
 // ---- rooms ----

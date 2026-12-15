@@ -360,7 +360,7 @@ void UITask::show(CydScreen s) {
   switch (s) {
     case CydScreen::Home:         buildHome(); break;
     case CydScreen::Chats:        buildChats(); break;
-    case CydScreen::Conversation: if (_open_conv >= 0) _convs[_open_conv].unread = 0; buildConversation(); break;
+    case CydScreen::Conversation: convRead(_open_conv); buildConversation(); break;
     case CydScreen::Compose:      buildCompose(); break;
     case CydScreen::Contacts:     buildContacts(); break;
     case CydScreen::Settings:     buildSettings(); break;

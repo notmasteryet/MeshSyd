@@ -1114,7 +1114,7 @@ void UITask::buildContactDetail() {
   }
   if (node) add("Ping", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->contactPing(); });
   else add("Telemetry", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->telemetryOpen(); });
-  if (!node) add("Can see me", C_CARD2, C_TXT, [](lv_event_t* e) { perms_modal(); });   // their telemetry permissions
+  if (!node && ci.type != ADV_TYPE_SENSOR) add("Can see me", C_CARD2, C_TXT, [](lv_event_t* e) { perms_modal(); });   // their telemetry permissions (sensors never ask)
                                                                                      // (repeaters and rooms never ask)
   add("Reset path", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->contactResetPath(); });
   add("Edit path", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->pathEditOpen(); });
@@ -1981,7 +1981,7 @@ void UITask::show(CydScreen s) {
   switch (s) {
     case CydScreen::Home:         buildHome(); break;
     case CydScreen::Chats:        buildChats(); break;
-    case CydScreen::Conversation: if (_open_conv >= 0) _convs[_open_conv].unread = 0; buildConversation(); break;
+    case CydScreen::Conversation: convRead(_open_conv); buildConversation(); break;
     case CydScreen::Compose:      buildCompose(); break;
     case CydScreen::Contacts:     buildContacts(); break;
     case CydScreen::Settings:     buildSettings(); break;

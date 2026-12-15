@@ -1,22 +1,7 @@
-// MeshSyd touch view: a sensor node — its readings (telemetry) and its settings (SensorManager custom vars) as a
-// form. Any MeshCore sensor firmware; the same screen for a sensor contact (after a login) and a sensor on USB.
+// MeshSyd touch view: a sensor node — its readings (telemetry) and its settings (SensorManager custom vars),
+// shown read-only (changes: its Console). Any MeshCore sensor firmware; the same screen for a sensor contact (after a login) and a sensor on USB.
 #include "meshsyd_ui.h"
 #include "touch.h"
-
-static char g_sen_key[16];   // the setting being edited (input mode 17)
-
-static void sensor_edit_cb(lv_event_t* e) {
-  int i = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target(e));
-  const CydSensor& s = g_ui->sensorState();
-  if (i < 0 || i >= s.nvar) return;
-  snprintf(g_sen_key, sizeof(g_sen_key), "%s", s.var[i].k);
-  input_screen(g_sen_key, s.var[i].v, 32, false, 17, CydScreen::Sensor, "The value as the sensor takes it (sensor set).");
-}
-
-void sensor_submit(const char* text) {   // input mode 17
-  g_ui->show(CydScreen::Sensor);
-  if (*text) g_ui->sensorSet(g_sen_key, text);
-}
 
 static void hint(lv_obj_t* body, const char* t) {
   lv_obj_t* m = label(body, t, &F10, C_TXT2);
@@ -67,17 +52,16 @@ void UITask::buildSensor() {
   // settings: its custom vars
   section(body, "Settings");
   if (_sen_pending == 1) wait_line(body, "Reading its settings\xE2\x80\xA6", Wait::Sensor);
-  else if (_sen_pending == 2) wait_line(body, "Saving\xE2\x80\xA6", Wait::Sensor);
   if (s.nvar) {
     lv_obj_t* gb = group_box(body);
     for (int i = 0; i < s.nvar; i++) {
-      lv_obj_t* r = settings_row(gb, I_SLIDERS, C_ACCENT, s.var[i].k, s.var[i].v, i == s.nvar - 1, sensor_edit_cb);
-      lv_obj_set_user_data(r, (void*)(intptr_t)i);
+      settings_row(gb, I_SLIDERS, C_ACCENT, s.var[i].k, s.var[i].v, i == s.nvar - 1, nullptr);   // read-only
     }
     if (s.total > s.nvar) {
       char t[80]; snprintf(t, sizeof(t), "%d more: its Console, \"sensor list %d\".", s.total - s.nvar, s.nvar);
       hint(body, t);
     }
+    hint(body, "To change one: its Console (top right), e.g. \"sensor set <name> <value>\" or the sensor's own command.");
   } else if (s.listed && !_sen_pending) hint(body, "It has no settings of its own (\"sensor list\"). Its Console takes any command.");
   else if (!_sen_pending) hint(body, "Not read yet. Tap refresh.");
 

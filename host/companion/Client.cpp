@@ -144,6 +144,9 @@ void Client::onPush(const uint8_t* f, size_t n) {
       if (events.onContactDeleted) events.onContactDeleted(k);
       return;
     }
+    case PUSH_MESHSYD_READ:
+      if (n >= 8 && events.onConvRead) events.onConvRead(f[1], f + 2);
+      return;
     case PUSH_CONTACTS_FULL:
       if (events.onContactsFull) events.onContactsFull();
       return;
@@ -284,6 +287,14 @@ void Client::sendAdvert(bool flood, DoneCb cb) {
   Pending p;
   p.payload = { CMD_SEND_SELF_ADVERT, uint8_t(flood ? 1 : 0) };
   expectOk(p, cb);
+  enqueue(std::move(p));
+}
+
+void Client::markRead(uint8_t kind, const uint8_t id6[6]) {
+  Pending p;
+  p.payload = { CMD_MESHSYD_READ, kind };
+  p.payload.insert(p.payload.end(), id6, id6 + 6);
+  expectOk(p, nullptr);
   enqueue(std::move(p));
 }
 

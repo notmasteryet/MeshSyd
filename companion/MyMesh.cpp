@@ -131,6 +131,9 @@
 #define PUSH_CODE_CONTROL_DATA          0x8E   // v8+
 #define PUSH_CODE_CONTACT_DELETED       0x8F // used to notify client app of deleted contact when overwriting oldest
 #define PUSH_CODE_CONTACTS_FULL         0x90 // used to notify client app that contacts storage is full
+// MeshSyd only (between this firmware and the MeshSyd app): a conversation was read, on either side
+#define CMD_MESHSYD_READ                0xC0 // [cmd, kind (0 contact, 1 channel), id[6]]
+#define PUSH_CODE_MESHSYD_READ          0xC1 // [code, kind, id[6]]: to the app when it is MeshSyd
 
 #define ERR_CODE_UNSUPPORTED_CMD        1
 #define ERR_CODE_NOT_FOUND              2
@@ -1076,6 +1079,7 @@ void MyMesh::handleCmdFrame(size_t len) {
     char *app_name = (char *)&cmd_frame[8];
     cmd_frame[len] = 0; // make app_name null terminated
     MESH_DEBUG_PRINTLN("App %s connected", app_name);
+    _app_meshsyd = strncmp(app_name, "meshsyd", 7) == 0;   // MeshSyd's own pushes: only to MeshSyd
 
     _iter_started = false; // stop any left-over ContactsIterator
     int i = 0;
@@ -1112,6 +1116,9 @@ void MyMesh::handleCmdFrame(size_t len) {
     memcpy(&out_frame[i], _prefs.node_name, tlen);
     i += tlen;
     _serial->writeFrame(out_frame, i);
+  } else if (cmd_frame[0] == CMD_MESHSYD_READ && len >= 8) {   // the app read a conversation: the UI too
+    if (_ui_events) _ui_events->onConvRead(cmd_frame[1], &cmd_frame[2]);
+    writeOKFrame();
   } else if (cmd_frame[0] == CMD_RUN_CLI_COMMAND && len >= 3) { // V14+
     int i = 1;
     char *text = (char *)&cmd_frame[i];
@@ -2607,6 +2614,7 @@ void MyMesh::loop() {
     checkCLIRescueCmd();
   } else {
     checkSerialInterface();
+    flushReads();
 #if defined(ENABLE_WIFI_INTERFACE) && defined(RP2040_PLATFORM) && !defined(ENABLE_USB_INTERFACE)
     // RP2040 WiFi builds are headless and have no way into the rescue CLI (that needs a
     // display + long-press), so serve config commands on the otherwise unused USB serial
@@ -2669,6 +2677,35 @@ int MyMesh::uiSendStatusReq(const uint8_t* pub_key, uint32_t& est_timeout) {
   int r = sendRequest(*c, REQ_TYPE_GET_STATUS, tag, est_timeout);
   if (r != MSG_SEND_FAILED) { clearPendingReqs(); memcpy(&pending_status, c->id.pub_key, 4); }
   return r;
+}
+
+void MyMesh::uiMarkRead(uint8_t kind, const uint8_t* id6) {
+  for (int i = 0; i < _read_n; i++)
+    if (_read_pend[i][0] == kind && memcmp(&_read_pend[i][1], id6, 6) == 0) return;   // already waiting
+  if (_read_n == 4) { memmove(_read_pend[0], _read_pend[1], 3 * 7); _read_n = 3; }      // full: the oldest goes
+  _read_pend[_read_n][0] = kind;
+  memcpy(&_read_pend[_read_n][1], id6, 6);
+  _read_n++;
+}
+
+void MyMesh::uiUnread(uint8_t kind, const uint8_t* id6) {
+  for (int i = 0; i < _read_n; i++)
+    if (_read_pend[i][0] == kind && memcmp(&_read_pend[i][1], id6, 6) == 0) {
+      _read_n--;
+      memmove(_read_pend[i], _read_pend[i + 1], (_read_n - i) * 7);
+      return;
+    }
+}
+
+// After the app has every queued message (else one fetched later would count as unread there again)
+void MyMesh::flushReads() {
+  if (!_read_n || !_app_meshsyd || !_serial->isConnected() || offline_queue_len > 0 || _serial->isWriteBusy()) return;
+  uint8_t f[8];
+  f[0] = PUSH_CODE_MESHSYD_READ;
+  memcpy(&f[1], _read_pend[0], 7);
+  _serial->writeFrame(f, 8);
+  _read_n--;
+  memmove(_read_pend[0], _read_pend[1], _read_n * 7);
 }
 
 int MyMesh::uiSendCli(const uint8_t* pub_key, const char* text, uint32_t& est_timeout) {

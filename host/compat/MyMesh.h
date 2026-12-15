@@ -78,6 +78,8 @@ public:
     // An advert or trace the node's radio heard (from its raw rx log); path_len as in the packet header.
     virtual void onOverheard(uint8_t type, uint8_t path_len, const uint8_t* path, const uint8_t* pl, size_t n, int8_t snr4) {}
     virtual bool onUnhandledResponse(const ContactInfo& from, uint32_t tag, const uint8_t* data, uint8_t len) { return false; }
+    // MeshSyd firmware: a conversation was read on the device (kind 0 contact: key prefix; 1 channel: id6[0] index)
+    virtual void onConvRead(uint8_t kind, const uint8_t* id6) {}
     virtual ~Listener() {}
   };
 
@@ -162,6 +164,8 @@ public:
   uint8_t uiPathHashSize() const { return uint8_t((_rpt ? _rpt_phm : _offline ? _off_phm : _c.device().path_hash_mode) + 1); }
   uint32_t ui_fwd_count = 0;                      // not reported over the companion protocol
   int  uiSendCli(const uint8_t* pub_key, const char* text, uint32_t& est_timeout);
+  // A conversation was read here: the node's own UI (MeshSyd firmware) clears its unread count too
+  void uiMarkRead(uint8_t kind, const uint8_t* id6);
   // Echo counting from the node's raw rx log (PUSH_LOG_RX_DATA): our channel text is rebuilt exactly; DMs and
   // adverts are matched by their src/dest hashes or our key, then by the exact bytes of the first one heard.
   void uiTrackNextTx(uint32_t ui_tag, uint8_t payload_type) { _track_tag = ui_tag; _track_type = payload_type; }

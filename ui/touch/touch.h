@@ -42,7 +42,6 @@ void chat_menu(int k);
 lv_obj_t* split_panes(lv_obj_t* root, lv_obj_t** left);
 void update_count();
 void submit_text();
-void sensor_submit(const char* text);   // Sensor.cpp: input mode 17
 int telemetry_card(lv_obj_t* body, const uint8_t* data, int len, const char* first_k = nullptr, const char* first_v = nullptr);   // Admin.cpp
 extern bool g_dev_kb;
 extern bool g_hw_kb;

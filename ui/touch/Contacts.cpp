@@ -213,8 +213,8 @@ void UITask::buildContactDetail() {
     lv_obj_set_style_text_align(v, LV_TEXT_ALIGN_RIGHT, 0);
   }
 
-  if (ci.type != ADV_TYPE_REPEATER && ci.type != ADV_TYPE_ROOM) {   // what this contact may ask us for (telemetry
-    // permissions, per contact); repeaters and rooms never ask
+  if (ci.type != ADV_TYPE_REPEATER && ci.type != ADV_TYPE_ROOM && ci.type != ADV_TYPE_SENSOR) {   // what this contact
+    // may ask us for (telemetry permissions, per contact); repeaters, rooms and sensors never ask
     char pt[40];
     lv_obj_t* gp = group_box(body);
     settings_row(gp, I_BOLT, C_GREEN, "Can see my telemetry", contactPermsText(pt, sizeof(pt)), true,

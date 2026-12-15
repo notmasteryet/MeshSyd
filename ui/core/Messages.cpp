@@ -63,6 +63,8 @@ static void conv_set_last(CydConv& c, const CydMsg& m) {
   else snprintf(c.last, sizeof(c.last), "%s", m.text);
 }
 
+static bool conv_id(const CydConv& c, uint8_t& kind, uint8_t id[6]);   // (below: read on both sides)
+
 void UITask::addMsg(int conv, bool out, const char* sender, const char* text, uint32_t ts, uint32_t ack, uint8_t status, bool quiet) {
   if (conv < 0) return;
   if (_msg_count == CYD_MAX_MSGS) {
@@ -82,11 +84,46 @@ void UITask::addMsg(int conv, bool out, const char* sender, const char* text, ui
   bool viewing = _screen_on && (_screen == CydScreen::Conversation || _screen == CydScreen::Compose) && _open_conv == conv;
   if (!out && !viewing && !quiet && !c.muted) {
     c.unread++;
+#ifndef MESHSYD_HOST
+    uint8_t kind, id[6];   // unread here again: a read the app hasn't been told yet no longer holds
+    if (conv_id(c, kind, id)) the_mesh.uiUnread(kind, id);
+#endif
     ledFlash(c.is_channel ? LED_GREEN : LED_AMBER, 3);
     _led_remind = millis();
   }
   _dirty = true;
   historyChanged();
+}
+
+// ---- read on both sides: the radio's UI and the MeshSyd app connected to it ----
+// kind 0 contact (id: key prefix), 1 channel (id[0]: the node's channel index); false: neither (room/feed tabs)
+static bool conv_id(const CydConv& c, uint8_t& kind, uint8_t id[6]) {
+  memset(id, 0, 6);
+  if (!c.used) return false;
+  if (c.is_channel) { if (c.chan_idx >= MAX_GROUP_CHANNELS) return false; kind = 1; id[0] = c.chan_idx; }
+  else { kind = 0; memcpy(id, c.pub_prefix, 6); }
+  return true;
+}
+
+void UITask::convRead(int k) {
+  if (k < 0 || k >= CYD_MAX_CONVS || !_convs[k].used) return;
+  CydConv& c = _convs[k];
+  if (c.unread) { c.unread = 0; historyChanged(); }
+  if (!_screen_on) return;   // (a rebuild with the screen off: nobody read it)
+  if (k == _read_told_conv && c.last_ts == _read_told_ts) return;
+  _read_told_conv = int8_t(k); _read_told_ts = c.last_ts;
+  uint8_t kind, id[6];
+  if (conv_id(c, kind, id)) the_mesh.uiMarkRead(kind, id);
+}
+
+void UITask::onConvRead(uint8_t kind, const uint8_t* id6) {
+  for (int k = 0; k < CYD_MAX_CONVS; k++) {
+    CydConv& c = _convs[k];
+    uint8_t ck, id[6];
+    if (!conv_id(c, ck, id) || ck != kind || (kind == 1 ? id[0] != id6[0] : memcmp(id, id6, 6) != 0)) continue;
+    if (c.unread) { c.unread = 0; historyChanged(); _dirty = true; }
+    return;
+  }
 }
 
 // ---- deleting history (local only) ----
