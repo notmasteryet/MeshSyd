@@ -20,6 +20,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
+import android.hardware.usb.UsbManager;
 import android.os.Handler;
 import android.os.ParcelUuid;
 import android.text.InputType;
@@ -63,6 +64,16 @@ public class MeshSydActivity extends SDLActivity {
     private enum State { LIST, CONNECTING, CONNECTED }
     private State state = State.LIST;
     private String pending = "";        // target being connected
+    private boolean usbShown = false;   // the list shows a plugged-in USB node
+    private final Handler usbPoll = new Handler();
+    // The list: a node plugged in (or out) meanwhile shows at once (the attach intent isn't always delivered)
+    private final Runnable usbCheck = new Runnable() {
+        @Override public void run() {
+            if (state != State.LIST) return;
+            if (UsbLink.hasDevice(MeshSydActivity.this) != usbShown) render();
+            usbPoll.postDelayed(this, 1500);
+        }
+    };
     private String message = "";        // why we're on the list (failed attempt, disconnected)
     private Recent.Entry failedEntry;   // the node that just failed to connect (offers "Open offline")
     private boolean autoAfterPermissions;
@@ -124,6 +135,7 @@ public class MeshSydActivity extends SDLActivity {
         super.onNewIntent(in);
         setIntent(in);
         takeLink(in);
+        if (in != null && UsbManager.ACTION_USB_DEVICE_ATTACHED.equals(in.getAction()) && state == State.LIST) render();
     }
 
     /** The fullscreen window doesn't resize for the system keyboard: report how much of it the keyboard
@@ -257,9 +269,12 @@ public class MeshSydActivity extends SDLActivity {
         Notifier.foreground = true;
         Notifier.cancelAll(this);
         if (state == State.LIST) { startScan(); renderNearby(); }   // Bluetooth may have been switched on meanwhile
+        usbPoll.removeCallbacks(usbCheck);
+        usbPoll.postDelayed(usbCheck, 1500);
     }
 
     @Override protected void onPause() {
+        usbPoll.removeCallbacks(usbCheck);
         Notifier.foreground = false;
         super.onPause();
     }
@@ -283,6 +298,8 @@ public class MeshSydActivity extends SDLActivity {
         state = State.LIST;
         render();
         if (!needBtPermissions()) startScan();
+        usbPoll.removeCallbacks(usbCheck);
+        usbPoll.postDelayed(usbCheck, 1500);
     }
 
     // ---- Bluetooth: paired + scanned MeshCore nodes (Nordic UART service) ----
@@ -453,7 +470,8 @@ public class MeshSydActivity extends SDLActivity {
             }
         }
 
-        if (UsbLink.hasDevice(this)) {
+        usbShown = UsbLink.hasDevice(this);
+        if (usbShown) {
             section("USB");
             row(column, "U", "USB serial node", "Plugged in", v -> connect("usb"), null);
         }
