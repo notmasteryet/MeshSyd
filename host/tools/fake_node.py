@@ -87,6 +87,60 @@ def mqtt_copies(copies):   # test: observers reporting a trace, one more hop eve
     time.sleep(0.5); c.loop_stop()
 
 
+# ---- a tiny MQTT 3.1.1 broker (FAKE_BROKER=port): the app's feed connects to 127.0.0.1:port and gets scripted
+# observer reports (sent DMs, their ACKs, DMs to us: FAKE_DM_IN=secs). Accepts any login; QoS 0 only.
+BROKER = []   # connected client sockets
+
+def broker_start(port):
+    import threading
+    srv = socket.socket(); srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", port)); srv.listen(4)
+    def client(c):
+        buf = b""
+        while True:
+            d = c.recv(4096)
+            if not d: break
+            buf += d
+            while len(buf) >= 2:
+                n, mul, i = 0, 1, 1
+                while i < len(buf) and buf[i] & 0x80: n += (buf[i] & 0x7F) * mul; mul *= 128; i += 1
+                if i >= len(buf): break
+                n += buf[i] * mul; i += 1
+                if len(buf) < i + n: break
+                t, body, buf = buf[0] >> 4, buf[i:i + n], buf[i + n:]
+                if t == 1: c.sendall(bytes([0x20, 2, 0, 0])); BROKER.append(c)          # CONNECT -> CONNACK
+                elif t == 8: c.sendall(bytes([0x90, 3]) + body[:2] + bytes([0]))       # SUBSCRIBE -> SUBACK
+                elif t == 12: c.sendall(bytes([0xD0, 0]))                              # PINGREQ -> PINGRESP
+        if c in BROKER: BROKER.remove(c)
+    def accept():
+        while True:
+            c, _ = srv.accept()
+            threading.Thread(target=client, args=(c,), daemon=True).start()
+    threading.Thread(target=accept, daemon=True).start()
+
+def broker_pub(delay, origin, raw, snr, rssi):
+    import json, threading
+    def go():
+        js = json.dumps({"origin": origin, "type": "PACKET", "raw": raw.hex().upper(), "SNR": "%.2f" % snr, "RSSI": str(rssi)}).encode()
+        topic = b"meshcore/OKC/" + origin.encode() + b"/packets"
+        body = struct.pack(">H", len(topic)) + topic + js
+        n, rl = len(body), b""
+        while True:
+            b = n % 128; n //= 128
+            rl += bytes([b | (0x80 if n else 0)])
+            if not n: break
+        for c in list(BROKER):
+            try: c.sendall(bytes([0x30]) + rl + body)
+            except OSError: pass
+    threading.Timer(delay, go).start()
+
+def broker_dm(delay, dest, src, body):   # two observers hear one DM packet: 1 hop and 2 hops
+    broker_pub(delay, "Obs-North", bytes([(2 << 2) | 1, 1, 0x30]) + bytes([dest, src]) + body, 6.5, -95)
+    broker_pub(delay + 0.4, "Obs-East", bytes([(2 << 2) | 1, 2, 0x30, 0x20]) + bytes([dest, src]) + body, -3.25, -112)
+
+if os.environ.get("FAKE_BROKER"): broker_start(int(os.environ["FAKE_BROKER"]))
+
+
 def handle(cmd, out, later):
     c = cmd[0]
     if os.environ.get('FAKE_NODE_LOG'): print(f'cmd {c} len {len(cmd)} path_len {cmd[34] if c == 9 and len(cmd) > 34 else "-"}', file=sys.stderr, flush=True)
@@ -98,6 +152,14 @@ def handle(cmd, out, later):
         if os.environ.get("FAKE_READ_PUSH"):   # test: "kind:idhex:secs" -> PUSH_MESHSYD_READ (read on the device)
             k, h, t = os.environ["FAKE_READ_PUSH"].split(":")
             later(float(t), bytes([0xC1, int(k)]) + bytes.fromhex(h).ljust(6, b"\0"))
+        if os.environ.get("FAKE_DM_IN"):   # a DM from Carol: an observer's copy first, then our radio's, then another
+            t = float(os.environ["FAKE_DM_IN"])
+            broker_pub(t, "Obs-North", bytes([(2 << 2) | 1, 1, 0x30, SELF["key"][32], 0x50]) + bytes(20), 5.25, -98)
+            import threading
+            threading.Timer(t + 0.8, lambda: QUEUE.append(bytes([16, 32, 0, 0]) + pub(0x50)[:6] + bytes([1, 0]) +
+                                                       struct.pack("<I", int(time.time())) + b"Are you on MQTT too?")).start()
+            later(t + 0.9, bytes([0x83]))
+            broker_pub(t + 1.6, "Obs-East", bytes([(2 << 2) | 1, 2, 0x30, 0x20, SELF["key"][32], 0x50]) + bytes(20), -1.5, -109)
         if os.environ.get("FAKE_OVERHEAR"):   # raw rx log (0x88): adverts and traces heard on the air
             for dt, p in overheard(): later(dt, p)
     elif c == 4:  # GET_CONTACTS
@@ -157,6 +219,10 @@ def handle(cmd, out, later):
             QUEUE.append(bytes([16, 30, 0, 0]) + prefix + bytes([1, 1]) + struct.pack("<I", int(time.time())) + rep.encode()[:160])
             later(2.2 if "read" in txt else 1.2, bytes([0x83]))   # PUSH_MSG_WAITING
             return
+        if os.environ.get("FAKE_BROKER"):   # observers hear our DM, then its ACK (direct, plain crc)
+            broker_dm(0.5, prefix[0], SELF["key"][32], bytes(random.getrandbits(8) for _ in range(22)))
+            broker_pub(1.5, "Obs-North", bytes([(3 << 2) | 2, 0]) + struct.pack("<I", ack), 7.0, -93)
+        if os.environ.get("FAKE_NO_ACK"): return   # our radio never hears the ACK (only the observers do)
         if flood:   # like a real node: the ACK comes back with a path (2 hops: Ridge Repeater, then 0x20…)
             p = set_path(prefix, 2, bytes([0x30, 0x20]))
             later(1.1, bytes([0x81]) + p)

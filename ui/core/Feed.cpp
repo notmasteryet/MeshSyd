@@ -18,34 +18,110 @@ static bool same_msg(const CydMsg& m, int conv, const char* sender, const char* 
 // MQTT sightings are keyed by the message itself (received messages have no tag), kept in RAM for Details.
 static uint32_t seen_key(const CydMsg& m) { return (m.ts * 2654435761u) ^ (uint32_t(m.conv) << 1) ^ m.out; }
 
-void UITask::noteSeen(CydMsg& m, const mesh::Packet* pkt) {
-  if (m.attempts < 255) m.attempts++;
+void UITask::noteSeen(CydMsg& m, const mesh::Packet* pkt, uint8_t kind) {
+  // channel messages keep their count in the history; DMs only in RAM (attempts is the DM's send count)
+  if (kind == 0 && _convs[m.conv].is_channel && m.attempts < 255) m.attempts++;
   FeedSeen& s = _seen[_seen_head];
-  _seen_head = uint8_t((_seen_head + 1) % 48);
+  _seen_head = uint8_t((_seen_head + 1) % 64);
   memset(&s, 0, sizeof(s));
-  s.key = seen_key(m); s.ms = millis(); s.path_len = pkt->path_len;
-  uint8_t n = pkt->getPathHashCount(), hsz = pkt->getPathHashSize();
-  if (n && n * hsz <= (int)sizeof(pkt->path)) memcpy(s.hop, &pkt->path[(n - 1) * hsz], hsz >= 2 ? 2 : 1);
+  s.key = seen_key(m); s.ms = millis(); s.kind = kind; s.path_len = pkt->path_len;
+  size_t pb = size_t(pkt->getPathHashCount()) * pkt->getPathHashSize();
+  memcpy(s.path, pkt->path, pb < sizeof(s.path) ? pb : sizeof(s.path));
+  s.sig = pkt->has_sig; s.snr4 = int8_t(pkt->snr * 4); s.rssi = pkt->rssi;
   snprintf(s.origin, sizeof(s.origin), "%s", pkt->origin);
   _dirty = true;
-  historyChanged();
+  if (_convs[m.conv].is_channel) historyChanged();
 }
 
+int UITask::seenCount(const CydMsg& m, uint8_t kind) const {
+  if (kind == 0 && _convs[m.conv].is_channel) return m.attempts;
+  uint32_t k = seen_key(m); int c = 0;
+  for (const FeedSeen& s : _seen) if (s.ms && s.key == k && s.kind == kind) c++;
+  return c;
+}
+
+// Details: each observer's report, oldest first: who, the route it heard (repeater names), its signal, when.
 int UITask::seenLines(const CydMsg* m, char (*lines)[96], uint8_t* kinds, int n, int max) const {
-  if (!m->attempts || n >= max) return n;
+  int heard = seenCount(*m, 0), acks = m->out ? seenCount(*m, 1) : 0;
+  if ((!heard && !acks) || n >= max) return n;
   kinds[n] = 0;
-  snprintf(lines[n++], 96, "Seen on MQTT by %u observer%s", m->attempts, m->attempts == 1 ? "" : "s");
-  uint32_t k = seen_key(*m);
-  for (int i = 0; i < 48 && n < max; i++) {
-    const FeedSeen& s = _seen[(_seen_head + i) % 48];
+  if (acks) snprintf(lines[n++], 96, "On MQTT: heard by %d observer%s \xC2\xB7 its ACK by %d", heard, heard == 1 ? "" : "s", acks);
+  else snprintf(lines[n++], 96, "Seen on MQTT by %d observer%s", heard, heard == 1 ? "" : "s");
+  uint32_t k = seen_key(*m), t0 = 0; bool any = false;
+  for (int i = 0; i < 64 && n < max; i++) {
+    const FeedSeen& s = _seen[(_seen_head + i) % 64];
     if (!s.ms || s.key != k) continue;
+    if (!any) { t0 = s.ms; any = true; }
     uint8_t hops = s.path_len & 63, hsz = (s.path_len >> 6) + 1;
-    char via[40] = "";
-    if (hops) { char who[32]; hop_name(s.hop, hsz > 2 ? 2 : hsz, who, sizeof(who)); snprintf(via, sizeof(via), " \xC2\xB7 last %s", who); }
-    kinds[n] = 2;
-    snprintf(lines[n++], 96, "MQTT  %s \xC2\xB7 %u hop%s%s", s.origin[0] ? s.origin : "an observer", hops, hops == 1 ? "" : "s", via);
+    char route[48];
+    if (!hops) snprintf(route, sizeof(route), "no repeater");
+    else {   // the repeaters it came through, first to last (names where we know them)
+      size_t l = 0; route[0] = 0;
+      for (int h = 0; h < hops && (h + 1) * hsz <= (int)sizeof(s.path) && l + 4 < sizeof(route); h++) {
+        char who[32]; hop_name(&s.path[h * hsz], hsz > 2 ? 2 : hsz, who, sizeof(who));
+        l += snprintf(route + l, sizeof(route) - l, "%s%s", h ? " > " : "", who);
+      }
+      if (l >= sizeof(route) - 1) strcpy(route + sizeof(route) - 4, "\xE2\x80\xA6");
+    }
+    char sig[32] = "";
+    if (s.sig) snprintf(sig, sizeof(sig), " \xC2\xB7 SNR %.1f \xC2\xB7 %d dBm", s.snr4 / 4.0f, s.rssi);
+    unsigned long d = s.ms - t0;
+    kinds[n] = s.kind ? 3 : 2;
+    snprintf(lines[n++], 96, "+%lu.%lu s  %s%s \xC2\xB7 %s%s", d / 1000, d % 1000 / 100, s.origin[0] ? s.origin : "an observer",
+             s.kind ? " heard the ACK" : "", route, sig);
   }
   return n;
+}
+
+// Our DM, heard by an observer (matched by its hashes, then its bytes: we can't decrypt it).
+void UITask::onFeedEcho(uint32_t tag, const mesh::Packet* pkt) {
+  CydMsg* m = msgByTag(tag);
+  if (m && !_convs[m->conv].is_channel) noteSeen(*m, pkt, 0);
+}
+
+// The ACK of one of our DMs, heard by an observer: the recipient has it, even if the ACK never reaches us.
+void UITask::onFeedAck(uint32_t crc, const mesh::Packet* pkt) {
+  CydMsg* m = nullptr;
+  for (auto& r : _retry) {
+    if (!r.tag) continue;
+    for (int a = 0; a < r.attempt && a < 4; a++)
+      if (r.acks[a] == crc) { m = msgByTag(r.tag); r.tag = 0; break; }   // delivered: no more attempts
+    if (m) break;
+  }
+  if (!m)
+    for (int i = 0; i < _msg_count && !m; i++)
+      if (_msgs[i].out && _msgs[i].ack == crc && !_convs[_msgs[i].conv].is_channel) m = &_msgs[i];
+  if (!m) return;
+  noteSeen(*m, pkt, 1);
+  if (m->status != 2) { m->status = 2; m->hops = 0; historyChanged(); }   // route unknown (our radio didn't hear it)
+}
+
+bool UITask::feedDmMatch(uint8_t src, const mesh::Packet* pkt) {
+  uint32_t now = now_epoch();
+  for (int j = 0; j < _msg_count; j++) {   // newest first
+    CydMsg& m = _msgs[(_msg_head + CYD_MAX_MSGS - 1 - j) % CYD_MAX_MSGS];
+    const CydConv& c = _convs[m.conv];
+    if (m.out || c.is_channel || c.pub_prefix[0] != src) continue;
+    // observers report within seconds of our radio; an older one is an earlier message (wait for the new one)
+    if ((m.ts > now ? m.ts - now : now - m.ts) > 10) return false;
+    noteSeen(m, pkt, 0);
+    return true;
+  }
+  return false;
+}
+
+// A DM to us, heard by an observer. The radio's copy usually comes first; if not, it waits here up to 30 s.
+void UITask::onFeedDm(uint8_t src, const mesh::Packet* pkt) {
+  if (feedDmMatch(src, pkt)) return;
+  FeedDmWait& w = _dm_wait[_dm_wait_next];
+  _dm_wait_next = uint8_t((_dm_wait_next + 1) % 8);
+  w.ms = millis(); w.src = src; w.pkt = *pkt;
+}
+
+void UITask::feedDmFlush(int conv) {
+  if (conv < 0 || _convs[conv].is_channel) return;
+  for (auto& w : _dm_wait)
+    if (w.ms && millis() - w.ms < 30000 && w.src == _convs[conv].pub_prefix[0] && feedDmMatch(w.src, &w.pkt)) w.ms = 0;
 }
 
 void UITask::feedOwnSeen(int conv, const char* body, const mesh::Packet* pkt) {

@@ -75,6 +75,11 @@ public:
     virtual void onTraceObserved(uint32_t tag, uint8_t flags, const uint8_t* hashes, uint8_t hashes_len,
                                  const int8_t* snrs, uint8_t reached, const char* origin) {}   // not on the host (no raw packets)
     virtual void onRxPacket(const mesh::Packet* pkt) {}   // no raw packets on the host
+    // MQTT feed, DMs (we can't decrypt them, so matched by their hashes): an observer heard our DM (tag as given
+    // to uiTrackNextTx), the ACK of one, or a DM to us from a contact whose key starts with src_hash
+    virtual void onFeedEcho(uint32_t ui_tag, const mesh::Packet* pkt) {}
+    virtual void onFeedAck(uint32_t ack_crc, const mesh::Packet* pkt) {}
+    virtual void onFeedDm(uint8_t src_hash, const mesh::Packet* pkt) {}
     // An advert or trace the node's radio heard (from its raw rx log); path_len as in the packet header.
     virtual void onOverheard(uint8_t type, uint8_t path_len, const uint8_t* path, const uint8_t* pl, size_t n, int8_t snr4) {}
     virtual bool onUnhandledResponse(const ContactInfo& from, uint32_t tag, const uint8_t* data, uint8_t len) { return false; }
@@ -236,7 +241,7 @@ private:
   uint32_t _track_tag = 0; uint8_t _track_type = 0;
   void echoStart(const uint8_t* payload, size_t len, const uint8_t* prefix2);
   void onRawRx(int8_t snr4, int8_t rssi, const uint8_t* raw, size_t len);
-  void onFeedPacket(const uint8_t* raw, size_t len, const std::string& origin);   // MQTT feed: channel text
+  void onFeedPacket(const uint8_t* raw, size_t len, const std::string& origin, int8_t snr4, int8_t rssi);   // MQTT feed
   // payload hashes seen (several observers send the same packet) and payload+observer hashes (each observer once)
   uint32_t _feed_seen[32] = {}, _feed_seen_o[64] = {}; uint8_t _feed_next = 0, _feed_next_o = 0;
   uint8_t _self_pub[PUB_KEY_SIZE] = {};

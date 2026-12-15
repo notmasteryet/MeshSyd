@@ -163,7 +163,7 @@ int UITask::msgInfo(char (*lines)[96], uint8_t* kinds, int max) const {
       snprintf(lines[n++], 96, "Freq error %s \xC2\xB7 %s", f, m->route == 1 && m->hops > 1 ? "of the last repeater" : m->route == 1 ? "of the sender" : "of the last hop");
     }
 #ifdef MESHSYD_HOST
-    if (c.is_channel) n = seenLines(m, lines, kinds, n, max);
+    n = seenLines(m, lines, kinds, n, max);
 #endif
     return n;
   }
@@ -176,6 +176,9 @@ int UITask::msgInfo(char (*lines)[96], uint8_t* kinds, int max) const {
   else if (c.is_channel) snprintf(lines[n++], 96, "Heard %u repeat%s", m->echoes, m->echoes == 1 ? "" : "s");
   else if (m->status == 2 && m->hops == 1) snprintf(lines[n++], 96, "Delivered \xE2\x9C\x93 \xC2\xB7 direct");
   else if (m->status == 2 && m->hops) snprintf(lines[n++], 96, "Delivered \xE2\x9C\x93 \xC2\xB7 %u hop%s", m->hops - 1, m->hops == 2 ? "" : "s");
+#ifdef MESHSYD_HOST
+  else if (m->status == 2 && seenCount(*m, 1)) snprintf(lines[n++], 96, "Delivered \xE2\x9C\x93 \xC2\xB7 an observer heard its ACK (our radio didn't)");
+#endif
   else if (m->status == 2) snprintf(lines[n++], 96, "Delivered \xE2\x9C\x93");
   else if (m->status == 4) snprintf(lines[n++], 96, "Not confirmed after %u attempt%s", m->attempts, m->attempts == 1 ? "" : "s");
   else snprintf(lines[n++], 96, "Sending\xE2\x80\xA6");
@@ -208,7 +211,7 @@ int UITask::msgInfo(char (*lines)[96], uint8_t* kinds, int max) const {
     }
   }
 #ifdef MESHSYD_HOST
-  if (c.is_channel) n = seenLines(m, lines, kinds, n, max);   // observers that reported it (MQTT)
+  n = seenLines(m, lines, kinds, n, max);   // observers that reported it / its ACK (MQTT)
 #endif
   if (!any && n < max) { kinds[n] = 0; snprintf(lines[n++], 96, "Repeats and attempts are kept until the device restarts."); }
   return n;
@@ -305,6 +308,9 @@ void UITask::dmReceived(mesh::Packet* pkt, const ContactInfo& from, uint32_t sen
   } else
   addMsg(k, false, from.name, text, clock_valid() ? now_epoch() : sender_timestamp, 0, 0);
   noteArrival(pkt);
+#ifdef MESHSYD_HOST
+  if (!author) feedDmFlush(k);   // observers' copies that came before ours
+#endif
   if (convMuted(k)) return;
 #ifdef MESHSYD_HOST
   meshsyd_notify(from.name, text);

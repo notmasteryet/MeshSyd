@@ -475,9 +475,17 @@ private:
   void feedChannelMsg(int conv, const char* sender, const char* body, const mesh::Packet* pkt);
   void feedOwnSeen(int conv, const char* body, const mesh::Packet* pkt);   // an observer heard our message
 #ifdef MESHSYD_HOST
-  struct FeedSeen { uint32_t key, ms; uint8_t path_len, hop[2]; char origin[24]; };   // for Details (RAM)
-  FeedSeen _seen[48] = {}; uint8_t _seen_head = 0;
-  void noteSeen(CydMsg& m, const mesh::Packet* pkt);   // an observer reported this message
+  // an observer's report of a message (kind 0) or of a sent DM's ACK (kind 1), for Details (RAM)
+  struct FeedSeen { uint32_t key, ms; uint8_t kind, path_len, path[16]; int8_t snr4, rssi; bool sig; char origin[24]; };
+  FeedSeen _seen[64] = {}; uint8_t _seen_head = 0;
+  struct FeedDmWait { uint32_t ms; uint8_t src; mesh::Packet pkt; };   // a feed copy of a DM to us, before the radio's
+  FeedDmWait _dm_wait[8] = {}; uint8_t _dm_wait_next = 0;
+  void noteSeen(CydMsg& m, const mesh::Packet* pkt, uint8_t kind = 0);   // an observer reported this message
+  bool feedDmMatch(uint8_t src, const mesh::Packet* pkt);   // a received DM it belongs to? noted
+  void feedDmFlush(int conv);                               // a DM arrived: feed copies that came first
+public:
+  int  seenCount(const CydMsg& m, uint8_t kind) const;      // observers (MQTT) that reported it / its ACK
+private:
   int  seenLines(const CydMsg* m, char (*lines)[96], uint8_t* kinds, int n, int max) const;
 #endif
   bool feedPromote(int conv, const char* sender, const char* body, const mesh::Packet* pkt);
@@ -604,6 +612,11 @@ public:
   void onEchoPacket(uint32_t ui_tag, const mesh::Packet* pkt) override;
   void onTraceObserved(uint32_t tag, uint8_t flags, const uint8_t* hashes, uint8_t hashes_len,
                        const int8_t* snrs, uint8_t reached, const char* origin);   // host: MQTT feed
+#ifdef MESHSYD_HOST
+  void onFeedEcho(uint32_t ui_tag, const mesh::Packet* pkt) override;
+  void onFeedAck(uint32_t ack_crc, const mesh::Packet* pkt) override;
+  void onFeedDm(uint8_t src_hash, const mesh::Packet* pkt) override;
+#endif
   void onTraceRecv(mesh::Packet *pkt, uint32_t tag, uint32_t auth_code, uint8_t flags,
                    const uint8_t *path_snrs, const uint8_t *path_hashes, uint8_t path_len) override;
 

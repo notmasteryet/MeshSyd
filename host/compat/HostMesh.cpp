@@ -1,5 +1,6 @@
 // Host implementations: MyMesh bridge over the companion client, clock/board/radio shims,
 // Arduino/SPIFFS stand-ins, SHA-256.
+#include <algorithm>
 #include <chrono>
 #include <memory>
 #include <cstdlib>
@@ -595,7 +596,9 @@ void MyMesh::refreshContacts() {
 
 void MyMesh::loop() {
   pump(0);
-  for (meshsyd::FeedPacket fp; meshsyd::MqttFeed::get().take(fp); ) onFeedPacket(fp.raw.data(), fp.raw.size(), fp.origin);
+  for (meshsyd::FeedPacket fp; meshsyd::MqttFeed::get().take(fp); )
+    onFeedPacket(fp.raw.data(), fp.raw.size(), fp.origin, fp.has_sig ? int8_t(std::max(-128.f, std::min(127.f, fp.snr * 4))) : int8_t(-128),
+                 fp.has_sig ? int8_t(std::max(-128, std::min(0, fp.rssi))) : int8_t(0));
   uint32_t now = millis();
   if (_offline) {   // nothing to poll; the feed's events still run
     while (!_events.empty()) { auto f = std::move(_events.front()); _events.pop_front(); f(); }
@@ -829,7 +832,7 @@ void MyMesh::echoStart(const uint8_t* payload, size_t len, const uint8_t* prefix
 // marked remote; it shows it dimmed unless our radio got it too. Nothing here is transmitted.
 // Feed packets are display-only. Never transmit, re-flood, ACK or re-publish them, or pass them to
 // MqttFeed::observe(): with "Act as observer" on, that could loop between the broker and the mesh (MqttFeed.h).
-void MyMesh::onFeedPacket(const uint8_t* raw, size_t len, const std::string& origin) {
+void MyMesh::onFeedPacket(const uint8_t* raw, size_t len, const std::string& origin, int8_t snr4, int8_t rssi) {
   // Anyone who can publish to the broker controls these bytes: nothing longer than a real packet (and the
   // decrypt buffer below is sized for that).
   if (len < 2 || len > 255 || !_listener) return;
@@ -852,7 +855,7 @@ void MyMesh::onFeedPacket(const uint8_t* raw, size_t len, const std::string& ori
     });
     return;
   }
-  if (type != PAYLOAD_TYPE_GRP_TXT) return;
+  if (type != PAYLOAD_TYPE_GRP_TXT && type != PAYLOAD_TYPE_TXT_MSG && type != PAYLOAD_TYPE_ACK) return;
   size_t i = 1;
   if (route == 0 || route == 3) i += 4;
   if (i >= len) return;
@@ -860,33 +863,69 @@ void MyMesh::onFeedPacket(const uint8_t* raw, size_t len, const std::string& ori
   const uint8_t* path = raw + i;
   size_t path_bytes = size_t(path_len & 63) * size_t((path_len >> 6) + 1);
   i += path_bytes;
-  if (i + 1 + 2 + 16 > len) return;
+  if (i + 4 > len) return;
   const uint8_t* pl = raw + i; size_t n = len - i;
   uint8_t h[4]; mesh::Utils::sha256(h, 4, pl, int(n));   // the same packet from several observers / paths
   uint32_t hv; memcpy(&hv, h, 4);
+  hv ^= uint32_t(type) << 24;
   uint32_t ho = hv;   // + the observer
   for (char ch : origin) ho = ho * 31 + uint8_t(ch);
   for (uint32_t s : _feed_seen_o) if (s == ho) return;   // this observer, another path: once is enough
   bool first = true;
   for (uint32_t s : _feed_seen) if (s == hv) first = false;
+  std::string pth((const char*)path, path_bytes > 64 ? 64 : path_bytes);
+  auto remote_pkt = [first, origin, path_len, pth, snr4, rssi](mesh::Packet& p) {
+    p.remote = true; p.first = first;
+    snprintf(p.origin, sizeof(p.origin), "%s", origin.c_str());
+    p.path_len = path_len; memcpy(p.path, pth.data(), pth.size());
+    p.has_sig = snr4 != -128; p.snr = snr4 / 4.0f; p.rssi = rssi;
+  };
+  auto seen = [&]() {
+    if (first) { _feed_seen[_feed_next] = hv; _feed_next = uint8_t((_feed_next + 1) % 32); }
+    _feed_seen_o[_feed_next_o] = ho; _feed_next_o = uint8_t((_feed_next_o + 1) % 64);
+  };
+  if (type == PAYLOAD_TYPE_ACK) {   // [ack crc, 4]: one of ours, delivered? (the UI knows the crcs it waits for)
+    uint32_t crc; memcpy(&crc, pl, 4);
+    seen();
+    defer([this, crc, remote_pkt]() { mesh::Packet p; remote_pkt(p); if (_listener) _listener->onFeedAck(crc, &p); });
+    return;
+  }
+  if (type == PAYLOAD_TYPE_TXT_MSG) {   // [dest hash, src hash, MAC 2, ciphertext]
+    if (pl[1] == _self_pub[0]) {   // from us: which tracked DM (newest first; the first copy fixes its bytes)
+      uint32_t now = millis();
+      for (int k = 0; k < 6; k++) {
+        Echo& e = _echo[(_echo_next + 5 - k) % 6];
+        if (!e.tag || e.type != PAYLOAD_TYPE_TXT_MSG || now - e.since > 120000 || e.prefix[0] != pl[0]) continue;
+        if (e.payload.empty()) e.payload.assign(pl, pl + n);
+        else if (e.payload.size() != n || memcmp(e.payload.data(), pl, n) != 0) continue;
+        seen();
+        uint32_t tag = e.tag;
+        defer([this, tag, remote_pkt]() { mesh::Packet p; remote_pkt(p); if (_listener) _listener->onFeedEcho(tag, &p); });
+        return;
+      }
+    }
+    if (pl[0] == _self_pub[0]) {   // to us
+      seen();
+      uint8_t src = pl[1];
+      defer([this, src, remote_pkt]() { mesh::Packet p; remote_pkt(p); if (_listener) _listener->onFeedDm(src, &p); });
+    }
+    return;
+  }
+  if (i + 1 + 2 + 16 > len) return;
   for (int k = 0; k < MAX_GROUP_CHANNELS; k++) {
     if (!_chan_used[k] || _channels[k].channel.hash[0] != pl[0]) continue;
     uint8_t plain[256];   // n <= 255 (checked above)
     if (n - 1 > sizeof(plain)) return;
     int m = mesh::Utils::MACThenDecrypt(_channels[k].channel.secret, plain, pl + 1, int(n - 1));
     if (m < 6) continue;   // another channel with the same 1-byte hash
-    if (first) { _feed_seen[_feed_next] = hv; _feed_next = uint8_t((_feed_next + 1) % 32); }
-    _feed_seen_o[_feed_next_o] = ho; _feed_next_o = uint8_t((_feed_next_o + 1) % 64);
+    seen();
     if ((plain[4] >> 2) != 0) return;   // TXT_TYPE_PLAIN only
     plain[m < 255 ? m : 255] = 0;
     uint32_t ts; memcpy(&ts, plain, 4);
     std::string text((const char*)plain + 5);
     ChannelDetails cd = _channels[k];
-    std::string pth((const char*)path, path_bytes > 64 ? 64 : path_bytes);
-    defer([this, cd, text, ts, first, origin, path_len, pth]() mutable {
-      mesh::Packet p; p.remote = true; p.sent_ts = ts; p.first = first;
-      snprintf(p.origin, sizeof(p.origin), "%s", origin.c_str());
-      p.path_len = path_len; memcpy(p.path, pth.data(), pth.size());
+    defer([this, cd, text, ts, remote_pkt]() mutable {
+      mesh::Packet p; remote_pkt(p); p.sent_ts = ts;
       if (_listener) _listener->onChannelMessageRecv(&p, cd, text.c_str());
     });
     return;

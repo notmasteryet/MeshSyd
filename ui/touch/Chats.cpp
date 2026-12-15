@@ -342,12 +342,19 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
       else if (retryAttempt(m.tag) > 1) snprintf(st, sizeof(st), "retry %d/%d\xE2\x80\xA6", retryAttempt(m.tag), retryTotal(m.tag));
       else if (m.echoes) snprintf(st, sizeof(st), "heard %u repeat%s", m.echoes, m.echoes == 1 ? "" : "s");
       else snprintf(st, sizeof(st), "sending\xE2\x80\xA6");
+#ifdef MESHSYD_HOST
+      if (!c.is_channel && m.status != 3) {   // observers (MQTT): who heard it, who heard its ACK
+        if (m.status == 2 && m.hops == 0 && seenCount(m, 1)) snprintf(st, sizeof(st), "delivered \xE2\x9C\x93 \xC2\xB7 ACK on MQTT");
+        else if (int sc = seenCount(m, 0)) { size_t l = strlen(st); snprintf(st + l, sizeof(st) - l, " \xC2\xB7 seen by %d on MQTT", sc); }
+      }
+#endif
       snprintf(meta, sizeof(meta), "%s \xC2\xB7 %s", hm, st);
     } else if (missed && m.attempts > 1) snprintf(meta, sizeof(meta), "%s \xC2\xB7 missed \xC2\xB7 seen by %u on MQTT", hm, m.attempts);
     else if (missed) snprintf(meta, sizeof(meta), "%s \xC2\xB7 missed \xC2\xB7 via MQTT", hm);
 #ifdef MESHSYD_HOST
     else if (c.is_channel && m.attempts > 1) snprintf(meta, sizeof(meta), "%s \xC2\xB7 seen by %u on MQTT", hm, m.attempts);
     else if (c.is_channel && m.attempts) snprintf(meta, sizeof(meta), "%s \xC2\xB7 seen on MQTT", hm);
+    else if (!c.is_channel && seenCount(m, 0)) snprintf(meta, sizeof(meta), "%s \xC2\xB7 seen by %d on MQTT", hm, seenCount(m, 0));
 #endif
     else snprintf(meta, sizeof(meta), "%s", hm);
     if (!m.out && !c.is_channel && strncmp(m.text, INVITE_PREFIX, strlen(INVITE_PREFIX)) == 0) {

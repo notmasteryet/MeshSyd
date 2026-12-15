@@ -457,6 +457,8 @@ int MqttFeed::session(const FeedConfig& c, uint32_t gen, bool obs) {
             p.raw.push_back(uint8_t(hi << 4 | lo));
           }
           p.origin = jsonString(js, "origin");
+          std::string snr = jsonString(js, "SNR"), rssi = jsonString(js, "RSSI");
+          if (!snr.empty() && !rssi.empty()) { p.snr = float(atof(snr.c_str())); p.rssi = atoi(rssi.c_str()); p.has_sig = true; }
           if (!p.raw.empty() && p.raw.size() <= 255) {   // (no MeshCore packet is longer)
             std::lock_guard<std::mutex> lk(_m);
             if (_gen != gen) return 0;   // stale: a newer connection owns the queue and status
