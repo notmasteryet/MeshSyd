@@ -2,6 +2,9 @@
 #include "meshsyd_ui.h"
 #include <helpers/AdvertDataHelpers.h>
 #include "touch.h"
+#ifndef MESHSYD_HOST
+#include <esp_heap_caps.h>
+#endif
 
 void UITask::buildChats() {
   refreshChannels();
@@ -118,6 +121,63 @@ void UITask::buildConversation() {
 
 static bool g_keep_top = false;   // next conversation build: stay at the top (older messages just added)
 
+// Shared styles for the message bubbles: local styles cost an allocation per property per object, which on the
+// CYD (classic ESP32, ~45 KB heap) ran out with a long channel open. Set up again on each build (sizes follow
+// the text-size setting); every object using them was deleted with the old screen.
+enum { BS_BUB, BS_IN, BS_OUT, BS_MISSED, BS_PR_IN, BS_PR_OUT, BS_TXT, BS_TXT_MISSED, BS_WHO, BS_WHO_MISSED,
+       BS_META, BS_META_OUT, BS_META_FAIL, BS_META_WARN, BS_WRAP, BS_N };
+static lv_style_t g_bs[BS_N];
+static bool g_bs_init = false;
+static void bubble_styles() {
+  for (int i = 0; i < BS_N; i++) { if (g_bs_init) lv_style_reset(&g_bs[i]); lv_style_init(&g_bs[i]); }
+  g_bs_init = true;
+  lv_style_t* b = &g_bs[BS_BUB];
+  lv_style_set_width(b, LV_SIZE_CONTENT);
+  lv_style_set_height(b, LV_SIZE_CONTENT);
+  lv_style_set_layout(b, LV_LAYOUT_FLEX);
+  lv_style_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
+  lv_style_set_pad_row(b, DP(2));
+  lv_style_set_radius(b, DPS(12));
+  lv_style_set_pad_left(b, DPS(9)); lv_style_set_pad_right(b, DPS(9));
+  lv_style_set_pad_top(b, DPS(6)); lv_style_set_pad_bottom(b, DPS(6));
+  lv_style_set_bg_opa(b, LV_OPA_COVER);
+  lv_style_set_bg_color(&g_bs[BS_IN], lv_color_hex(C_CARD2));
+  lv_style_set_bg_color(&g_bs[BS_OUT], lv_color_hex(C_OUT));
+  lv_style_set_bg_color(&g_bs[BS_MISSED], lv_color_hex(C_BG));   // only via the MQTT feed: an outline, no fill
+  lv_style_set_border_width(&g_bs[BS_MISSED], DPS(1));
+  lv_style_set_border_color(&g_bs[BS_MISSED], lv_color_hex(C_BORDER));
+  lv_style_set_bg_color(&g_bs[BS_PR_IN], lv_color_hex(C_KEY));
+  lv_style_set_bg_color(&g_bs[BS_PR_OUT], lv_color_hex(0x16507A));
+  struct { int i; const lv_font_t* f; uint32_t c; } txt[] = {
+    { BS_TXT, &F12, C_TXT }, { BS_TXT_MISSED, &F12, C_TXT3 }, { BS_WHO, &inter_10, C_ACCENT }, { BS_WHO_MISSED, &inter_10, 0x2F7EA8 },
+    { BS_META, &inter_10, C_TXT3 }, { BS_META_OUT, &inter_10, C_OUT_META }, { BS_META_FAIL, &inter_10, C_RED },
+    { BS_META_WARN, &inter_10, C_AMBER_TXT } };
+  for (auto& t : txt) { lv_style_set_text_font(&g_bs[t.i], t.f); lv_style_set_text_color(&g_bs[t.i], lv_color_hex(t.c)); }
+  for (int i : { BS_META_OUT, BS_META_FAIL, BS_META_WARN }) lv_style_set_text_align(&g_bs[i], LV_TEXT_ALIGN_RIGHT);
+  lv_style_t* w = &g_bs[BS_WRAP];   // our own bubbles: a full-width row that puts them on the right
+  lv_style_set_width(w, lv_pct(100));
+  lv_style_set_height(w, LV_SIZE_CONTENT);
+  lv_style_set_layout(w, LV_LAYOUT_FLEX);
+  lv_style_set_flex_flow(w, LV_FLEX_FLOW_ROW);
+  lv_style_set_flex_main_place(w, LV_FLEX_ALIGN_END);
+}
+static lv_obj_t* bubble_obj(lv_obj_t* p, int s1, int s2 = -1, int s3 = -1, lv_style_selector_t sel3 = 0) {
+  lv_obj_t* o = lv_obj_create(p);
+  lv_obj_remove_style_all(o);
+  lv_obj_clear_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_style(o, &g_bs[s1], 0);
+  if (s2 >= 0) lv_obj_add_style(o, &g_bs[s2], 0);
+  if (s3 >= 0) lv_obj_add_style(o, &g_bs[s3], sel3);
+  return o;
+}
+static lv_obj_t* bubble_label(lv_obj_t* p, const char* txt, int st) {
+  lv_obj_t* l = lv_label_create(p);
+  lv_obj_remove_style_all(l);
+  lv_obj_add_style(l, &g_bs[st], 0);
+  lv_label_set_text(l, txt);
+  return l;
+}
+
 // A room post whose author we couldn't name: the sender is their key prefix, 8 hex digits
 static bool room_key_sender(const char* s) {
   for (int i = 0; i < 8; i++) if (!isxdigit((unsigned char)s[i]) || islower((unsigned char)s[i])) return false;
@@ -197,7 +257,22 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
   bool more = false;
   int* hs = (int*)malloc(sizeof(int) * _view_max);
   int nh = hs ? convView(_open_conv, _view_max, hs, &more) : 0;
-  if (more) {
+  int skip = 0;   // the oldest of them left out: not enough memory for their bubbles
+#ifndef MESHSYD_HOST
+  {
+    // a bubble takes ~0.6 KB of heap; keep a reserve for Bluetooth, the radio and the menus. The newest stay.
+    const int PER_MSG = 800, RESERVE = 22 * 1024;
+    int fit = ((int)heap_caps_get_free_size(MALLOC_CAP_8BIT) - RESERVE) / PER_MSG;
+    if (fit < 5) fit = 5;
+    if (nh > fit) skip = nh - fit;
+  }
+#endif
+  if (skip) {   // "Show older" would only hit the same limit
+    lv_obj_t* l = label(list, "Older messages hidden: low memory", &F10, C_TXT3);
+    lv_obj_set_style_text_font(l, &inter_10, 0);
+    lv_obj_set_width(l, lv_pct(100));
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+  } else if (more) {
     lv_obj_t* ob = row(list, 26, 0);
     lv_obj_set_width(ob, lv_pct(100));
     lv_obj_set_flex_align(ob, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -207,29 +282,23 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
     lv_obj_add_event_cb(ob, [](lv_event_t* e) { g_ui->_view_max += (int)(intptr_t)lv_event_get_user_data(e); g_keep_top = true;
                                                 g_ui->show(CydScreen::Conversation); }, LV_EVENT_CLICKED, (void*)(intptr_t)PAGE);
   }
-  for (int i = 0; i < nh; i++) {
+  bubble_styles();
+  for (int i = skip; i < nh; i++) {
     int slot = hs[i];
     const CydMsg* mp = msgAt(slot);
     if (!mp) continue;
     const CydMsg m = *mp;   // an archived message is a copy that the next msgAt() replaces
     shown++;
-    lv_obj_t* b = col(list, LV_SIZE_CONTENT, LV_SIZE_CONTENT, 2);
     const bool missed = !m.out && m.route == 3;   // only via the MQTT feed: dimmed, an outline instead of a fill
-    lv_obj_set_style_bg_color(b, lv_color_hex(m.out ? C_OUT : missed ? C_BG : C_CARD2), 0);
-    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-    if (missed) {
-      lv_obj_set_style_border_width(b, DPS(1), 0);
-      lv_obj_set_style_border_color(b, lv_color_hex(C_BORDER), 0);
-    }
+    // our own bubbles go right: inside a full-width row
+    lv_obj_t* wrap = m.out ? bubble_obj(list, BS_WRAP) : nullptr;
+    lv_obj_t* b = bubble_obj(wrap ? wrap : list, BS_BUB, m.out ? BS_OUT : missed ? BS_MISSED : BS_IN,
+                             m.out ? BS_PR_OUT : BS_PR_IN, LV_STATE_PRESSED);
     // hold a bubble to delete it (a drag still scrolls the list)
     lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_style_bg_color(b, lv_color_hex(m.out ? 0x16507A : C_KEY), LV_STATE_PRESSED);
     hold_mark(b);
     lv_obj_add_event_cb(b, [](lv_event_t* e) { msg_menu((int)(intptr_t)lv_event_get_user_data(e)); },
                         LV_EVENT_LONG_PRESSED, (void*)(intptr_t)slot);
-    lv_obj_set_style_radius(b, DPS(12), 0);
-    lv_obj_set_style_pad_hor(b, DPS(9), 0);
-    lv_obj_set_style_pad_ver(b, DPS(6), 0);
     if ((c.is_channel || c.type == ADV_TYPE_ROOM) && !m.out && m.sender[0]) {   // channel / room post: who said it
       const char* who = m.sender;
       if (!c.is_channel && room_key_sender(who)) {   // an author we had no name for then: maybe we do now
@@ -237,8 +306,7 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
         for (int i = 0; i < 4; i++) { unsigned v; sscanf(who + 2 * i, "%2X", &v); k[i] = v; }
         if (const char* nm = nameForKey(k, 4)) who = nm;
       }
-      lv_obj_t* sn = label(b, who, &F10, missed ? 0x2F7EA8 : C_ACCENT);
-      lv_obj_set_style_text_font(sn, &inter_10, 0);
+      bubble_label(b, who, missed ? BS_WHO_MISSED : BS_WHO);
     }
     if (c.is_channel && !m.out && mentionsMe(m.text)) {   // mentions us: amber outline
       lv_obj_set_style_border_width(b, DPS(2), 0);
@@ -247,7 +315,7 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
     char fm[2 * CYD_MSG_LEN];
     bool rc = c.is_channel && fmtMentions(m.text, fm, sizeof(fm));
     const char* shown_txt = rc ? fm : m.text;
-    lv_obj_t* t = label(b, shown_txt, &F12, missed ? C_TXT3 : C_TXT);
+    lv_obj_t* t = bubble_label(b, shown_txt, missed ? BS_TXT_MISSED : BS_TXT);
     if (rc) lv_label_set_recolor(t, true);
     lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
     lv_point_t sz;   // labels sized to content ignore max_width, so size explicitly
@@ -297,16 +365,8 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
       label(jb, I_PLUS, &icons_14, C_ACC_INK);
       label(jb, "Join channel", &F12B, C_ACC_INK);
     }
-    lv_obj_t* ml = label(b, meta, &F10, m.out ? (m.status == 3 ? C_RED : m.status == 4 ? C_AMBER_TXT : C_OUT_META) : C_TXT3);
-    lv_obj_set_style_text_font(ml, &inter_10, 0);
-    if (m.out) lv_obj_set_style_text_align(ml, LV_TEXT_ALIGN_RIGHT, 0);
-    // right-align our own bubbles inside the column
-    if (m.out) {
-      lv_obj_t* wrap = row(list, LV_SIZE_CONTENT, 0);
-      lv_obj_set_flex_align(wrap, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-      lv_obj_set_parent(b, wrap);
-      last = wrap;
-    } else last = b;
+    bubble_label(b, meta, m.out ? (m.status == 3 ? BS_META_FAIL : m.status == 4 ? BS_META_WARN : BS_META_OUT) : BS_META);
+    last = wrap ? wrap : b;
   }
   free(hs);
   if (!shown) {
