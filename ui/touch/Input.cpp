@@ -65,7 +65,7 @@ void submit_text() {
   while (n && buf[n - 1] == ' ') buf[--n] = 0;
   // empty allowed: password (guest), route (direct), channel key (generate one), region (none), search (all),
   // MQTT field (clears a user / password; the feed checks the others)
-  if (!n && mode != 3 && mode != 5 && mode != 7 && mode != 10 && mode != 11 && mode != 12 && mode != 16) return;
+  if (!n && mode != 3 && mode != 5 && mode != 7 && mode != 10 && mode != 11 && mode != 12 && mode != 16 && mode != 17) return;
   g_ta = nullptr; g_count = nullptr;
   switch (mode) {
     case 1: { uint8_t r = g_route; g_route = CYD_ROUTE_AUTO; g_ui->sendCompose(buf, r); break; }
@@ -92,6 +92,7 @@ void submit_text() {
       }
       g_ui->_rf_tx = (int8_t)p; g_ui->show(CydScreen::RadioSettings); break;
     }
+    case 17: sensor_submit(buf); break;   // a sensor setting
     case 15: g_ui->nodeKeyImport(buf); memset(buf, 0, sizeof(buf)); g_ui->show(CydScreen::NodeInfo); break;   // (a private key)
 #ifdef MESHSYD_HOST
     case 12: meshsyd_feed_set(g_ui->feedField(), buf); g_ui->show(CydScreen::FeedSettings); break;

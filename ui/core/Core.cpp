@@ -334,6 +334,7 @@ void UITask::coreTick(unsigned long now) {
   if (_nb_pending && now > _nb_deadline) { _nb_pending = false; toast("No neighbors reply"); _dirty = true; }
   if (_nbk_pending && now > _nbk_deadline) { _nbk_pending = false; toast("No reply from the repeater"); _dirty = true; }
   if (_cli_pending && now > _cli_deadline) { _cli_pending = false; consoleAppend("", "(no reply)"); }
+  if (_sen_pending && now > _sen_deadline) { _sen_pending = 0; toast("No reply from the sensor"); _dirty = true; }
   if (_trace_tag && now > _trace_deadline) {
     _trace_tag = 0;
     snprintf(_trace_result, sizeof(_trace_result), "No reply%s", traceNoReply());
@@ -342,7 +343,7 @@ void UITask::coreTick(unsigned long now) {
   }
   if (_tm_state == 1 && now > _tm_deadline) {
     _tm_state = 3;
-    if (_screen == CydScreen::Telemetry) _dirty = true;
+    if (_screen == CydScreen::Telemetry || _screen == CydScreen::Sensor) _dirty = true;
   }
   if (_ping_tag && now > _ping_deadline) {
     _ping_tag = 0;
@@ -373,6 +374,7 @@ void UITask::cancelWait(Wait w) {
     case Wait::NeighborKey: _nbk_pending = false; break;
     case Wait::Cli:         if (_cli_pending) { _cli_pending = false; consoleAppend("", "(cancelled)"); } break;
     case Wait::Telemetry:   if (_tm_state == 1) _tm_state = 0; break;
+    case Wait::Sensor:      _sen_pending = 0; break;
     case Wait::Ping:
       _ping_tag = 0; _ping_result[0] = 0;
       if (_obs_tag && _obs_ping) _obs_tag = 0;
@@ -398,6 +400,7 @@ bool UITask::cancelScreenWait() {
       break;
     case CydScreen::Telemetry: if (_tm_state != 1) return false; w = Wait::Telemetry; break;
     case CydScreen::Console:   if (!_cli_pending) return false; w = Wait::Cli; break;
+    case CydScreen::Sensor:    if (!_sen_pending) return false; w = Wait::Sensor; break;
     case CydScreen::PathEdit:  if (!_pe_trace || !_trace_tag) return false; w = Wait::Trace; break;
     default: return false;
   }

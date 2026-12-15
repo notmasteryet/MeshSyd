@@ -69,6 +69,47 @@ void fmt_dur(uint32_t s, char* b, size_t n) {
   else snprintf(b, n, "%lum %lus", (unsigned long)(s / 60), (unsigned long)(s % 60));
 }
 
+// Telemetry (Cayenne LPP) as a card of rows, one a reading ([channel][type][value...]; channel 1 = the node
+// itself, more channels: its sensors, e.g. an ADC as "Analog in 2" or "Voltage 3"). first_k/first_v: an extra
+// first row (e.g. the round trip). The number of readings.
+int telemetry_card(lv_obj_t* body, const uint8_t* data, int len, const char* first_k, const char* first_v) {
+  lv_obj_t* card = col(body, lv_pct(100), LV_SIZE_CONTENT, 0);
+  lv_obj_set_style_bg_color(card, lv_color_hex(C_CARD), 0);
+  lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(card, DPS(10), 0);
+  lv_obj_set_style_pad_hor(card, DPS(10), 0);
+  auto add = [&](const char* k, const char* v) {
+    lv_obj_t* r = row(card, 28, 8);
+    lv_obj_set_style_border_side(r, LV_BORDER_SIDE_TOP, 0);
+    lv_obj_set_style_border_width(r, lv_obj_get_child_cnt(card) > 1 ? DPS(1) : 0, 0);
+    lv_obj_set_style_border_color(r, lv_color_hex(C_BORDER), 0);
+    lv_obj_t* kl = label(r, k, &F12, C_TXT2);
+    lv_obj_set_width(kl, DPS(84));
+    lv_obj_t* vl = label(r, v, &F12, C_TXT);
+    one_line(vl);   // (a long value, e.g. a location, ends in "..." instead of wrapping)
+    lv_obj_set_flex_grow(vl, 1);
+    lv_obj_set_style_text_align(vl, LV_TEXT_ALIGN_RIGHT, 0);
+  };
+  if (first_k) add(first_k, first_v);
+  int items = 0;
+  char v[48];
+  for (int i = 0; i + 2 <= len; ) {
+    if (data[i] == 0) break;   // channel 0: the encryption's zero padding after the data (MeshCore uses 1 and up)
+    char k[24], kk[32];
+    int sz = meshsyd_lpp_item(data[i + 1], &data[i + 2], k, sizeof(k), v, sizeof(v));
+    if (sz == 0 || i + 2 + sz > len) break;
+    uint8_t ch = data[i];
+    if (ch == 1 && data[i + 1] == 116) snprintf(k, sizeof(k), "Battery");
+    if (ch == 1 && data[i + 1] == 103) snprintf(k, sizeof(k), "Temperature");
+    if (ch > 1) snprintf(kk, sizeof(kk), "%s %u", k, ch); else snprintf(kk, sizeof(kk), "%s", k);
+    add(kk, v);
+    items++;
+    i += 2 + sz;
+  }
+  if (!items && !first_k) add("Readings", "none");
+  return items;
+}
+
 void UITask::buildTelemetry() {
   ContactInfo* ci = the_mesh.lookupContactByPubKey(_detail_pub, 32);
   lv_obj_t* root = screen_root();
@@ -97,41 +138,10 @@ void UITask::buildTelemetry() {
     tab_bar(root, CydScreen::Contacts, totalUnread());
     return;
   }
-  lv_obj_t* card = col(body, lv_pct(100), LV_SIZE_CONTENT, 0);
-  lv_obj_set_style_bg_color(card, lv_color_hex(C_CARD), 0);
-  lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(card, DPS(10), 0);
-  lv_obj_set_style_pad_hor(card, DPS(10), 0);
-  auto add = [&](const char* k, const char* v) {
-    lv_obj_t* r = row(card, 28, 8);
-    lv_obj_set_style_border_side(r, LV_BORDER_SIDE_TOP, 0);
-    lv_obj_set_style_border_width(r, lv_obj_get_child_cnt(card) > 1 ? DPS(1) : 0, 0);
-    lv_obj_set_style_border_color(r, lv_color_hex(C_BORDER), 0);
-    lv_obj_t* kl = label(r, k, &F12, C_TXT2);
-    lv_obj_set_width(kl, DPS(84));
-    lv_obj_t* vl = label(r, v, &F12, C_TXT);
-    one_line(vl);   // (a long value, e.g. a location, ends in "..." instead of wrapping)
-    lv_obj_set_flex_grow(vl, 1);
-    lv_obj_set_style_text_align(vl, LV_TEXT_ALIGN_RIGHT, 0);
-  };
   char v[48];
   int n = snprintf(v, sizeof(v), "%lu.%lu s", _tm_rtt / 1000, (_tm_rtt % 1000) / 100);
   if (_tm_has_snr) snprintf(v + n, sizeof(v) - n, " \xC2\xB7 SNR %d dB", _tm_snr);
-  add("Round trip", v);
-  int items = 0;
-  for (int i = 0; i + 2 <= _tm_len; ) {   // [channel][type][value...]; channel 1 = the node itself
-    if (_tm_data[i] == 0) break;   // channel 0: the encryption's zero padding after the data (MeshCore uses 1 and up)
-    char k[24], kk[32];
-    int sz = meshsyd_lpp_item(_tm_data[i + 1], &_tm_data[i + 2], k, sizeof(k), v, sizeof(v));
-    if (sz == 0 || i + 2 + sz > _tm_len) break;
-    uint8_t ch = _tm_data[i];
-    if (ch == 1 && _tm_data[i + 1] == 116) snprintf(k, sizeof(k), "Battery");
-    if (ch == 1 && _tm_data[i + 1] == 103) snprintf(k, sizeof(k), "Temperature");
-    if (ch > 1) snprintf(kk, sizeof(kk), "%s %u", k, ch); else snprintf(kk, sizeof(kk), "%s", k);
-    add(kk, v);
-    items++;
-    i += 2 + sz;
-  }
+  int items = telemetry_card(body, _tm_data, _tm_len, "Round trip", v);
   if (items <= 1) {   // battery only (or nothing): what they allow us
     lv_obj_t* l = label(body, "They share only what's above.", &F10, C_TXT2);
     lv_obj_set_style_text_font(l, &inter_10, 0);

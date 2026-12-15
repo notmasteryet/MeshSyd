@@ -169,7 +169,7 @@ bool UITask::onUnhandledResponse(const ContactInfo& from, uint32_t tag, const ui
 #endif
     _tm_len = len > sizeof(_tm_data) ? sizeof(_tm_data) : len;
     memcpy(_tm_data, data, _tm_len);
-    if (_screen == CydScreen::Telemetry) _dirty = true;
+    if (_screen == CydScreen::Telemetry || _screen == CydScreen::Sensor) _dirty = true;
     return true;
   }
   if (_nbk_pending && tag == _nbk_tag && memcmp(from.id.pub_key, _detail_pub, 6) == 0 && len >= 4) {

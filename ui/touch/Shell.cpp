@@ -218,10 +218,14 @@ void tab_bar(lv_obj_t* root, CydScreen active, int unread) {
     { CydScreen::Home, I_HOME, "Home" }, { CydScreen::Conversation, I_CHAT, "Posts" }, { CydScreen::Repeater, I_TOWER, "Room" },
     { CydScreen::Settings, I_SLIDERS, "Settings" },
   };
-  const bool rpt = g_ui->rptMode(), room = g_ui->rptRoom();
-  const int ntabs = rpt && !room ? 3 : 4;
+  T stabs[] = {   // a sensor's: its readings and settings too
+    { CydScreen::Home, I_HOME, "Home" }, { CydScreen::Sensor, I_BOLT, "Sensor" }, { CydScreen::Repeater, I_TOWER, "Node" },
+    { CydScreen::Settings, I_SLIDERS, "Settings" },
+  };
+  const bool rpt = g_ui->rptMode(), room = g_ui->rptRoom(), sensor = g_ui->rptSensor();
+  const int ntabs = rpt && !room && !sensor ? 3 : 4;
   for (int ti = 0; ti < ntabs; ti++) {
-    T& t = room ? otabs[ti] : rpt ? rtabs[ti] : tabs[ti];
+    T& t = room ? otabs[ti] : sensor ? stabs[ti] : rpt ? rtabs[ti] : tabs[ti];
     bool on = t.s == active;
     uint32_t c = on ? C_ACCENT : C_TXT2;
     lv_obj_t* b = col(bar, SW() / ntabs, 46, 2);   // four (repeater mode: three) equal tabs (60 px on the CYD; screens rebuild on resize)
@@ -374,6 +378,7 @@ void UITask::show(CydScreen s) {
     case CydScreen::Login:        buildLogin(); break;
     case CydScreen::Status:       buildStatus(); break;
     case CydScreen::Telemetry:    buildTelemetry(); break;
+    case CydScreen::Sensor:       buildSensor(); break;
     case CydScreen::Console:      buildConsole(); break;
     case CydScreen::CliInput:     buildCliInput(); break;
     case CydScreen::PathEdit:     buildPathEdit(); break;
@@ -626,6 +631,8 @@ void UITask::loop() {
 
   // room server: new posts every 5 s (one short command)
   if (rptRoom() && now >= _room_next) { _room_next = now + 5000; rptPollPosts(); }
+  // a sensor on USB: its Sensor tab reads the settings and the last reading on the first visit
+  if (rptSensor() && _screen == CydScreen::Sensor && !_sen_tried && !g_modal) { _sen_tried = true; sensorOpen(); }
   if (_names_dirty && (int32_t)(now - _names_save) >= 0) saveNames();
   // repeater mode: its stats on Home every 5 s (the console answers in milliseconds)
   if (rptMode() && (_screen == CydScreen::Home || _screen == CydScreen::Status) && _screen_on && !g_modal && !isTypingScreen() && now >= _rpt_next) {

@@ -26,7 +26,7 @@ class BaseChatMesh;
 #define CYD_MSG_LEN 160
 #define CYD_CONSOLE_LEN 1536
 
-enum class CydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, Settings, EditName, ContactDetail, Login, Status, Console, CliInput, PathEdit, PathInput, ChannelName, ChannelKey, ChannelInfo, ContactName, ContactKey, ContactType, SharePick, Activity, MsgInfo, Neighbors, RegionName, ContactSearch, About, FeedInput, FeedSettings, RadioSettings, NodeInfo, Telemetry, Repeater, RptPassword };
+enum class CydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, Settings, EditName, ContactDetail, Login, Status, Console, CliInput, PathEdit, PathInput, ChannelName, ChannelKey, ChannelInfo, ContactName, ContactKey, ContactType, SharePick, Activity, MsgInfo, Neighbors, RegionName, ContactSearch, About, FeedInput, FeedSettings, RadioSettings, NodeInfo, Telemetry, Repeater, RptPassword, Sensor };
 
 #ifdef MESHSYD_HOST
 void meshsyd_notify(const char* conv, const char* text);   // host: system notification (Android), else nothing
@@ -156,6 +156,20 @@ struct CydRpt {
   char clock[40] = "", board[32] = "", radio[40] = "", tx[8] = "";
   char guest[20] = "";   // its guest password ("" = none: a room is then open to all)
   uint32_t clock_epoch = 0;   // its clock (UTC) when read, at millis() 'at'; 0: unknown
+};
+
+// A sensor node (MeshCore simple_sensor and the like): its settings are the SensorManager's custom vars
+// ("sensor list" -> "N vars\nkey=value\n...", "sensor set <key> <value>" -> "ok"), read over its CLI (USB, or a
+// mesh login). Its readings are its telemetry (Cayenne LPP): over the mesh a telemetry request; on USB the
+// optional "telemetry" command ("> <LPP hex>"), which stock firmware doesn't have.
+#define CYD_SENSOR_VARS 16
+struct CydSensorVar { char k[16]; char v[33]; };
+struct CydSensor {
+  uint8_t pub[6];        // whose (USB: the node's own key)
+  uint8_t nvar, total;   // shown, and how many it has ("N vars")
+  bool listed;           // "sensor list" answered (nvar 0: it has no settings)
+  bool no_usb_telem;     // USB: it has no "telemetry" command
+  CydSensorVar var[CYD_SENSOR_VARS];
 };
 
 // Carrier frequency error of what we hear from a node (it transmitted the packet itself: the
@@ -532,7 +546,7 @@ public:
   void busy(const char* text);
   bool stillWaiting(bool pending, const char* what);   // pending: toast "Still waiting for <what>…", true
   // Stop waiting for a reply (the request is out already: a late reply is then ignored)
-  enum class Wait : uint8_t { Login, Status, Neighbors, NeighborKey, Cli, Telemetry, Ping, Trace };
+  enum class Wait : uint8_t { Login, Status, Neighbors, NeighborKey, Cli, Telemetry, Ping, Trace, Sensor };
   void cancelWait(Wait w);
   bool cancelScreenWait();   // the wait the current screen shows, if any (pocket: back cancels it); true if one
   void onTouchActivity();
@@ -636,6 +650,21 @@ public:
   void telemetryModeCheck();                       // deny -> contact flags (battery, location): per-contact permissions apply
   uint8_t   _tm_mode_node[6] = {};      // the node telemetryModeCheck() last ran for (once per node connected)
   void sendCli(const char* cmd);
+  // a sensor's Sensor screen (a sensor contact after login, or the sensor on USB): settings and readings
+  CydSensor _sen = {};
+  uint8_t   _sen_pending = 0;           // CLI reply awaited: 1 settings list, 2 a setting change, 3 telemetry (USB)
+  bool      _sen_tried = false;         // USB: the Sensor tab asked once already
+  bool      _sen_fresh = false;         // the next "sensor list" page is the first: it replaces the list
+  unsigned long _sen_deadline = 0;
+  void sensorOpen();
+  void sensorRefresh();                 // settings and readings
+  void sensorRead();                    // readings only (telemetry)
+  void sensorSet(const char* key, const char* value);
+  void sensorSend(uint8_t kind, const char* cmd);
+  void sensorReply(const char* text);   // nullptr: no answer
+  const CydSensor& sensorState() const { return _sen; }
+  bool sensorTelemFor(const uint8_t* pub) const { return _tm_state == 2 && memcmp(_tm_pub, pub, 6) == 0; }
+  bool rptSensor() const;               // repeater mode, and the node is a sensor
   bool rptMode() const;            // host: a repeater's USB console is the link (Home / Repeater / Settings)
   void rptRefresh();                 // its stats now (blocking, a few hundred ms)
   void rptAskReboot();
@@ -716,6 +745,7 @@ public:
   void buildLogin();
   void buildStatus();
   void buildTelemetry();
+  void buildSensor();
   void buildConsole();
   void buildCliInput();
   void buildPathEdit();

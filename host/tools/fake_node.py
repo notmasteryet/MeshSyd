@@ -25,6 +25,7 @@ CONTACTS = [  # (pub, type, path_len, name, last_advert)
     (pub(0x30), 2, 1,    "Ridge Repeater", NOW - 120),
     (pub(0x40), 3, 0xFF, "OKC Room", NOW - 7200),
     (pub(0x50), 1, 0,    "Carol", NOW - 60),
+    (pub(0x60), 4, 1,    "Field Sensor", NOW - 900),   # a sensor node (sensor list/set, telemetry)
 ]
 CHANNELS = {0: ("Public", bytes.fromhex("8b3387e9c5cdea6ac9e5edbaa115cd72")),
             1: ("#okc", bytes(range(16))),
@@ -144,6 +145,13 @@ def handle(cmd, out, later):
         k = next((c for c in CONTACTS if c[0].startswith(prefix)), None)
         flood = k is not None and k[2] == 0xFF
         out(bytes([6, 1 if flood else 0]) + struct.pack("<II", ack, 2500))
+        if cmd[1] == 1 and prefix == pub(0x60)[:6]:   # CLI to the sensor: its reply, a TXT_TYPE_CLI_DATA message
+            txt = cmd[13:].decode(errors="replace")
+            rep = sensor_cmd(txt)
+            if rep is None: rep = repeater_cmd(txt) if txt.startswith(("get ", "ver", "clock")) else "Unknown command"
+            QUEUE.append(bytes([16, 30, 0, 0]) + prefix + bytes([1, 1]) + struct.pack("<I", int(time.time())) + rep.encode()[:160])
+            later(2.2 if "read" in txt else 1.2, bytes([0x83]))   # PUSH_MSG_WAITING
+            return
         if flood:   # like a real node: the ACK comes back with a path (2 hops: Ridge Repeater, then 0x20…)
             p = set_path(prefix, 2, bytes([0x30, 0x20]))
             later(1.1, bytes([0x81]) + p)
@@ -177,6 +185,9 @@ def handle(cmd, out, later):
                 sel.append((k, a, sn))
             body = struct.pack("<HH", len(nb), len(sel)) + b"".join(k[:plen] + struct.pack("<Ib", a, sn) for k, a, sn in sel)
             later(1.0, bytes([0x8C, 0]) + struct.pack("<I", tag) + body)
+        elif len(cmd) > 33 and cmd[33] == 0x03 and bytes(cmd[1:7]) == pub(0x60)[:6]:   # the sensor's telemetry
+            lpp = sensor_lpp(); lpp += bytes(-(len(lpp) + 4) % 16)
+            later(1.6, bytes([0x8C, 0]) + struct.pack("<I", tag) + lpp)
         elif len(cmd) > 33 and cmd[33] == 0x03 and not os.environ.get('FAKE_TELEM_DENY'):   # telemetry (a person's ping)
             lpp = bytes([1, 116]) + struct.pack(">H", 392) + bytes([1, 103]) + struct.pack(">h", 215)   # 3.92 V, 21.5 C
             lpp += bytes([1, 136]) + (354930).to_bytes(3, 'big', signed=True) + (-974650).to_bytes(3, 'big', signed=True) + (36500).to_bytes(3, 'big', signed=True)
@@ -267,6 +278,8 @@ RPT = {"name": "Ridge Repeater", "role": "repeater", "radio": "910.525,62.5,7,5"
 RPT_T0 = time.time()
 # --room (with --repeater): a room server's console, with stored posts and room/'s "posts [since]" command
 ROOM = "--room" in sys.argv
+SENSOR = "--sensor" in sys.argv
+if SENSOR: RPT.update({"name": "Field Sensor", "role": "sensor"})
 if ROOM: RPT.update({"name": "Ridge Room", "role": "room_server", "repeat": "off"})
 POSTS = []   # (time, author key 8 hex, text)
 if ROOM:
@@ -276,8 +289,41 @@ if ROOM:
               (t0 + 1800, "C0C1C2C3", "Room rules: be nice, keep it on topic"),
               (t0 + 3000, "9A8B7C6D", "Anyone heard the net check last night?")]
 RPT_CLOCK_OFF = -3 * 3600
+# A sensor node: its SensorManager custom vars ("sensor list/get/set") and our optional "telemetry" CLI command
+# (LPP hex), on USB (--sensor) and over a login (contact "Field Sensor", pub(0x60)).
+SVARS = {"gps": "0", "sample.secs": "60", "adc.scale": "1.000", "adc.offset": "0", "alert.hi": "off", "alert.lo": "off"}
+for k in range(int(os.environ.get("FAKE_SENSOR_VARS", 0))): SVARS["extra.setting%d" % k] = "value%d" % k   # test: paging
+def sensor_lpp():
+    adc = 1.48 + random.uniform(-0.01, 0.01)
+    lpp = bytes([1, 116]) + struct.pack(">H", 371) + bytes([1, 103]) + struct.pack(">h", 240)   # 3.71 V, 24.0 C
+    lpp += bytes([2, 116]) + struct.pack(">H", round(adc * 100))                                  # ADC: 1.48 V
+    lpp += bytes([3, 2]) + struct.pack(">h", round(adc / 0.12 * 100))                             # analog: 12.33
+    lpp += bytes([4, 104, 87])                                                                    # humidity 43.5 %
+    return lpp
+def sensor_cmd(c):
+    if c == "telemetry": return "> " + sensor_lpp().hex()
+    if c.startswith("sensor list"):
+        start = int(c[12:] or 0) if len(c) > 12 else 0
+        items = list(SVARS.items())
+        if start >= len(items): return "no custom var"
+        out, i = "%d vars\n" % len(items), start
+        while i < len(items):
+            line = "%s=%s\n" % items[i]
+            if len(out) + len(line) > 160 - 16 and i > start: break
+            out += line; i += 1
+        return out + "... next:%d" % i if i < len(items) else out.rstrip("\n")
+    if c.startswith("sensor get "): k = c[11:]; return "> " + SVARS[k] if k in SVARS else "null"
+    if c.startswith("sensor set "):
+        k, _, v = c[11:].partition(" ")
+        if k not in SVARS: return "can't find custom var"
+        SVARS[k] = v or "null"; return "ok"
+    return None
+
 def repeater_cmd(c):
     up = int(time.time() - RPT_T0)
+    if SENSOR:
+        r = sensor_cmd(c)
+        if r is not None: return r
     if c == "ver": return "v1.19.0 (Build: 10 Dec 2026)"
     if c == "board": return "Heltec V3"
     global RPT_CLOCK_OFF
@@ -324,7 +370,7 @@ def repeater_cmd(c):
 
 def main():
     link = TcpLink(int(sys.argv[sys.argv.index("--tcp") + 1])) if "--tcp" in sys.argv else PtyLink()
-    if "--repeater" in sys.argv:
+    if "--repeater" in sys.argv or SENSOR:
         line = b""
         while True:
             r, _, _ = select.select(link.fds(), [], [], 0.1)

@@ -250,6 +250,11 @@ void UITask::buildContactDetail() {
       action_btn(a3, I_TOWER, "Advert", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->repeaterAdvert(); });
     }
   }
+  if (ci.type == ADV_TYPE_SENSOR) {   // its readings and settings, or any command (an admin login first)
+    lv_obj_t* s0 = pair();
+    action_btn(s0, I_BOLT, "Sensor", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->sensorOpen(); });
+    action_btn(s0, I_SLIDERS, "Console", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->adminOpen(CydScreen::Console); });
+  }
   if (!room) {
     lv_obj_t* a1 = pair();
     if (person)

@@ -38,7 +38,7 @@ bool Console::run(const std::string& cmd, std::string* reply, int timeout_ms, st
   std::string in;
   const uint32_t start = now_ms();
   uint32_t last = start;
-  const bool multi = cmd.compare(0, 9, "neighbors") == 0;   // its reply has lines of its own: wait for quiet
+  const bool multi = cmd.compare(0, 9, "neighbors") == 0 || cmd.compare(0, 11, "sensor list") == 0;   // replies with lines of their own: wait for quiet
   for (;;) {
     int n = _t.read(b, sizeof(b), 20);
     if (n < 0) { _dead = true; return false; }

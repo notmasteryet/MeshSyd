@@ -166,7 +166,7 @@ void UITask::sendCli(const char* cmd) {
   }
 #endif
   if (noLink()) return;
-  if (stillWaiting(_cli_pending, "the last reply")) return;   // replies carry no tag: one at a time
+  if (stillWaiting(_cli_pending || _sen_pending, "the last reply")) return;   // replies carry no tag: one at a time
   uint32_t timeout = 0;
   consoleAppend("> ", cmd);
   if (the_mesh.uiSendCli(_admin_pub, cmd, timeout) == MSG_SEND_FAILED) consoleAppend("", "(send failed)");

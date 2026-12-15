@@ -261,7 +261,9 @@ void UITask::onDiscoveredContact(ContactInfo& contact, bool is_new, uint8_t path
 
 void UITask::onMessageRecv(mesh::Packet* pkt, const ContactInfo& from, uint8_t txt_type, uint32_t sender_timestamp, const char* text) {
   if (txt_type == TXT_TYPE_CLI_DATA) {
-    if (memcmp(from.id.pub_key, _admin_pub, 6) == 0) { _cli_pending = false; consoleAppend("", text); }
+    if (memcmp(from.id.pub_key, _admin_pub, 6) != 0) return;
+    if (_sen_pending) { sensorReply(text); return; }   // the Sensor screen's command
+    _cli_pending = false; consoleAppend("", text);
     return;
   }
   if (txt_type == TXT_TYPE_PLAIN) dmReceived(pkt, from, sender_timestamp, text, nullptr);   // (room posts: onRoomPost)
@@ -523,6 +525,7 @@ void UITask::onLoginResult(const ContactInfo& contact, bool ok, uint8_t permissi
   }
   if (_after_login == CydScreen::Status) requestStatus();
   if (_after_login == CydScreen::Neighbors) requestNeighbors();
+  if (_after_login == CydScreen::Sensor) sensorRefresh();
   show(_after_login);
   if (_after_login_advert) { _after_login_advert = false; sendCli("advert"); }
 }
