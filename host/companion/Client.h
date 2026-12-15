@@ -88,6 +88,7 @@ struct InMessage {
 
 struct SentInfo { bool flood = false; uint32_t ack = 0; uint32_t timeout_ms = 0; };
 
+struct MemStats { uint32_t free = 0, min_free = 0, largest = 0; };   // MeshSyd firmware only
 struct RadioStats { int noise_floor = 0; int last_rssi = 0; float last_snr = 0; uint32_t tx_air_s = 0, rx_air_s = 0; };
 
 class Client {
@@ -156,6 +157,7 @@ public:
   void getTime(Cb<uint32_t> cb);
   void setTime(uint32_t epoch, DoneCb cb);
   void getRadioStats(Cb<RadioStats> cb);
+  void getMemStats(Cb<MemStats> cb);   // MeshSyd firmware; others answer an error
   void getBattery(Cb<uint16_t> cb);   // millivolts
   void getSelfTelemetry(Cb<SelfTelemetry> cb);   // the node's own sensors (GPS position if on with a fix)
   void getCustomVars(Cb<std::string> cb);       // "name:value,..." (e.g. "gps:1,gps_interval:900")

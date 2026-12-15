@@ -2099,6 +2099,8 @@ void UITask::begin(DisplayDriver* disp, SensorManager* sensors, NodePrefs* node_
 }
 
 // Screens that would lose input on a rebuild: text entry, dialogs, scroll mode.
+void UITask::parkScreen() {}   // the C6 has the RAM to keep it
+
 bool UITask::isTypingScreen() const {
   return g_ta != nullptr || g_modal != nullptr || (g_grp && lv_group_get_editing(g_grp)) ||
          (_screen == CydScreen::Compose && g_typing);

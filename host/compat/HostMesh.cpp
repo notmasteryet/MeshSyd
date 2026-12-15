@@ -640,6 +640,13 @@ void MyMesh::loop() {
     _next_stats = now + 2000;
     _c.getRadioStats([this](const RadioStats* s, int e) { if (!e && s) { _noise = s->noise_floor; _rssi = float(s->last_rssi); } });
   }
+  if (_connected && now >= _next_mem) {   // MeshSyd firmware's heap, for About (stock firmware: an error, no row)
+    _next_mem = now + 30000;
+    _c.getMemStats([this](const MemStats* s, int e) {
+      _mem_ok = !e && s;
+      if (_mem_ok) { _mem[0] = s->free; _mem[1] = s->min_free; _mem[2] = s->largest; }
+    });
+  }
   if (_connected && now >= _next_batt) {
     _next_batt = now + 60000;
     _c.getBattery([this](const uint16_t* mv, int e) { if (!e && mv) _batt_mv = *mv; });

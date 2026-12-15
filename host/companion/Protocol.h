@@ -50,7 +50,8 @@ enum Err : uint8_t { ERR_UNSUPPORTED_CMD = 1, ERR_NOT_FOUND = 2, ERR_TABLE_FULL 
                      ERR_FILE_IO = 5, ERR_ILLEGAL_ARG = 6, ERR_TIMEOUT = 0xFE /* client-side */ };
 
 enum TxtType : uint8_t { TXT_PLAIN = 0, TXT_CLI_DATA = 1, TXT_SIGNED_PLAIN = 2, TXT_CLI_COMMAND = 3 };
-enum StatsType : uint8_t { STATS_CORE = 0, STATS_RADIO = 1, STATS_PACKETS = 2 };
+enum StatsType : uint8_t { STATS_CORE = 0, STATS_RADIO = 1, STATS_PACKETS = 2,
+                           STATS_MESHSYD_MEM = 0x80 };   // MeshSyd firmware: heap free, lowest, largest block
 enum AdvType : uint8_t { ADV_NONE = 0, ADV_CHAT = 1, ADV_REPEATER = 2, ADV_ROOM = 3, ADV_SENSOR = 4 };
 
 }  // namespace meshsyd::proto

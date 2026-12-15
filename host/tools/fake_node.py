@@ -117,6 +117,8 @@ def handle(cmd, out, later):
         out(QUEUE.pop(0) if QUEUE else bytes([10]))
     elif c == 5:  out(bytes([9]) + struct.pack("<I", int(time.time())))
     elif c == 6:  out(bytes([0]))
+    elif c == 56 and len(cmd) > 1 and cmd[1] == 0x80:   # MeshSyd memory stats (FAKE_STOCK=1: like stock, an error)
+        out(bytes([1, 2]) if os.environ.get("FAKE_STOCK") else bytes([24, 0x80]) + struct.pack("<III", 108168, 107632, 98292))
     elif c == 56: out(bytes([24, 1]) + struct.pack("<hbbII", -112 + random.randint(-2, 2), -87, 26, 12, 340))
     elif c == 20: out(bytes([12]) + struct.pack("<HII", 3980, 120, 1024))
     elif c == 40:   # custom vars: a node with a GPS (FAKE_GPS=0: off, unset: none)

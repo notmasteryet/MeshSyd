@@ -320,7 +320,17 @@ private:
     bool isChannelMsg() const;
   };
   int offline_queue_len;
+#ifdef MESHSYD_OQ_FILE
+  // MeshSyd (CYD): the frames wait in a slot file on flash, not in RAM; RAM keeps their order and kind.
+  File    _oq_file;
+  uint8_t _oq_slot[OFFLINE_QUEUE_SIZE];   // FIFO order: the file slot of each queued frame
+  uint8_t _oq_chan[OFFLINE_QUEUE_SIZE];   // ... 1 = a channel message (dropped first when full)
+  bool oqOpen();
+  int  oqFreeSlot() const;
+  bool oqWrite(int slot, const uint8_t* frame, int len);
+#else
   Frame offline_queue[OFFLINE_QUEUE_SIZE];
+#endif
 
   struct AckTableEntry {
     unsigned long msg_sent;

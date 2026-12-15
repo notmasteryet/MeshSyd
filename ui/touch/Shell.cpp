@@ -326,6 +326,8 @@ void UITask::goBack() {
 // areas, matched by their order in the object tree (a rebuild has the same structure). A list that was at its
 // end stays there (a conversation keeps following new messages).
 struct ScrollMark { uint16_t idx; lv_coord_t y, bottom; };
+static ScrollMark g_park_marks[6];
+static int g_park_n = -1;   // >= 0: the screen is parked (its widgets freed while dark); its scroll positions
 static void scroll_walk(lv_obj_t* o, uint16_t& idx, ScrollMark* marks, int& n, int max, bool save) {
   uint16_t me = idx++;
   if (lv_obj_has_flag(o, LV_OBJ_FLAG_SCROLLABLE)) {
@@ -344,18 +346,39 @@ static void scroll_walk(lv_obj_t* o, uint16_t& idx, ScrollMark* marks, int& n, i
   for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) scroll_walk(lv_obj_get_child(o, i), idx, marks, n, max, save);
 }
 
+static void reset_widget_ptrs() {   // every global that points into the screen's widget tree
+  g_ta = nullptr; g_count = nullptr;
+  g_noise_lbl = nullptr; g_rx_lbl = nullptr; g_rx_shown = 1;
+  g_spark[0] = g_spark[1] = nullptr; g_feed_lbl = nullptr; g_feed_chip = nullptr; g_feed_sec[0] = g_feed_sec[1] = nullptr; g_gps_lbl = nullptr;
+}
+
+// Screen off: delete the whole widget tree, so the heap it held (hundreds of small blocks, scattered among
+// longer-lived ones) comes back in one piece; the wake rebuilds the screen, scrolled where it was. Not while
+// typing (the draft lives in the text area) or with a dialog open.
+void UITask::parkScreen() {
+  if (g_park_n >= 0 || isTypingScreen() || g_modal) return;
+  uint16_t idx = 0; int n = 0;
+  scroll_walk(lv_scr_act(), idx, g_park_marks, n, 6, true);
+  reset_widget_ptrs();
+  lv_obj_clean(lv_scr_act());
+  g_park_n = n;
+#ifdef MESH_DEBUG
+  Serial.printf("MeshSyd: screen parked, heap free %u, largest %u\n", ESP.getFreeHeap(), heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
+#endif
+}
+
 void UITask::show(CydScreen s) {
   ScrollMark marks[6]; int nmarks = 0;
   const bool rebuild = s == _screen;
-  if (rebuild) { uint16_t idx = 0; scroll_walk(lv_scr_act(), idx, marks, nmarks, 6, true); }
+  if (rebuild && g_park_n >= 0) { nmarks = g_park_n; memcpy(marks, g_park_marks, sizeof(marks)); }
+  else if (rebuild) { uint16_t idx = 0; scroll_walk(lv_scr_act(), idx, marks, nmarks, 6, true); }
+  g_park_n = -1;
   if (g_toast && s != _screen) { /* keep toast across screens */ }
   if (s != CydScreen::ContactName) _nbk_naming = false;
   if (s != CydScreen::Compose) _reply_to[0] = 0;
   _screen = s;
   g_has_back = false;
-  g_ta = nullptr; g_count = nullptr;
-  g_noise_lbl = nullptr; g_rx_lbl = nullptr; g_rx_shown = 1;
-  g_spark[0] = g_spark[1] = nullptr; g_feed_lbl = nullptr; g_feed_chip = nullptr; g_feed_sec[0] = g_feed_sec[1] = nullptr; g_gps_lbl = nullptr;
+  reset_widget_ptrs();
   lv_obj_set_user_data(lv_scr_act(), nullptr);
   switch (s) {
     case CydScreen::Home:         buildHome(); break;
@@ -626,6 +649,16 @@ void UITask::loop() {
     Serial.printf("MeshSyd: alive, screen %d %s, touch %u, reads %lu, heap %u (min %u)\n", (int)_screen, _screen_on ? "on" : "off",
                   t, (unsigned long)g_touch_reads, ESP.getFreeHeap(), ESP.getMinFreeHeap());
     g_touch_reads = 0;
+  }
+#endif
+
+#ifdef MESHSYD_HEAPLOG   // measurement builds: the heap every 10 s
+  static unsigned long hl = 0;
+  if (now - hl > 10000) {
+    hl = now;
+    Serial.printf("HEAP free %u largest %u min %u contacts %d screen %d %s\n", ESP.getFreeHeap(),
+                  heap_caps_get_largest_free_block(MALLOC_CAP_8BIT), ESP.getMinFreeHeap(), the_mesh.getNumContacts(),
+                  (int)_screen, _screen_on ? "on" : "off");
   }
 #endif
 

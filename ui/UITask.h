@@ -441,6 +441,7 @@ private:
   void applyBrightness();
   void wake();
   void screenOff();        // backlight off + power saving (lower CPU clock, panel sleep where safe)
+  void parkScreen();       // screen off: free the whole widget tree (one big free block); wake rebuilds it
   unsigned long screenOffMillis() const;
 
   // data

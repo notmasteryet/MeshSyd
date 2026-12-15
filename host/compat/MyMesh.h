@@ -117,6 +117,10 @@ public:
   uint32_t getBLEPin() const { return 0; }
   const char* getNodeName() const;
   int noiseFloor() const { return _noise; }
+  bool uiNodeMemory(uint32_t& free, uint32_t& min_free, uint32_t& largest) const {
+    if (!_mem_ok) return false;
+    free = _mem[0]; min_free = _mem[1]; largest = _mem[2]; return true;
+  }
   float lastRssi() const { return _rssi; }
   uint16_t battMilliVolts() const { return _batt_mv; }
 
@@ -217,7 +221,8 @@ private:
   bool _chan_used[MAX_GROUP_CHANNELS] = {};
   std::deque<std::function<void()>> _events;
   int _noise = 0; float _rssi = 0; uint16_t _batt_mv = 0;
-  uint32_t _next_stats = 0, _next_batt = 0;
+  uint32_t _next_stats = 0, _next_batt = 0, _next_mem = 0;
+  bool _mem_ok = false; uint32_t _mem[3] = {};   // the node's heap (MeshSyd firmware): free, lowest, largest block
   uint32_t _next_gps = 0, _next_vars = 0, _gps_ms = 0;   // GPS: poll self telemetry while the node has one
   int8_t _gps_set = -1;   // the node's "gps" setting: -1 none, 0 off, 1 on
   bool _gps_fix = false; double _gps_lat = 0, _gps_lon = 0, _gps_alt = 0;

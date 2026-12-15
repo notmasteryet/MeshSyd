@@ -71,6 +71,7 @@
 #define STATS_TYPE_CORE               0
 #define STATS_TYPE_RADIO              1
 #define STATS_TYPE_PACKETS             2
+#define STATS_TYPE_MESHSYD_MEM      0x80   // MeshSyd: heap free, lowest free, largest free block (u32 each)
 
 #define RESP_CODE_OK                  0
 #define RESP_CODE_ERR                 1
@@ -225,6 +226,69 @@ bool MyMesh::Frame::isChannelMsg() const {
          buf[0] == RESP_CODE_CHANNEL_DATA_RECV;
 }
 
+#ifdef MESHSYD_OQ_FILE
+// The offline queue in a file: OFFLINE_QUEUE_SIZE slots of [len][frame], each rewritten in place (no
+// shifting on flash; the order lives in _oq_slot). New each boot, like the RAM queue it replaces.
+#define OQ_PATH "/oq"
+#define OQ_REC  (1 + MAX_FRAME_SIZE)
+
+bool MyMesh::oqOpen() {
+  if (_oq_file) return true;
+  _oq_file = SPIFFS.open(OQ_PATH, "w+");
+  return (bool)_oq_file;
+}
+
+int MyMesh::oqFreeSlot() const {   // the lowest free one: the file never needs a gap past its end
+  bool used[OFFLINE_QUEUE_SIZE] = {};
+  for (int i = 0; i < offline_queue_len; i++) used[_oq_slot[i]] = true;
+  for (int s = 0; s < OFFLINE_QUEUE_SIZE; s++) if (!used[s]) return s;
+  return -1;
+}
+
+bool MyMesh::oqWrite(int slot, const uint8_t* frame, int len) {
+  if (len > MAX_FRAME_SIZE || !oqOpen()) return false;
+  uint8_t rec[OQ_REC] = {};   // always the whole slot: the next one must start at or before the file's end
+  rec[0] = len; memcpy(rec + 1, frame, len);
+  return _oq_file.seek((size_t)slot * OQ_REC) && _oq_file.write(rec, OQ_REC) == (size_t)OQ_REC;
+}
+
+static bool oq_is_chan(uint8_t code) {
+  return code == RESP_CODE_CHANNEL_MSG_RECV || code == RESP_CODE_CHANNEL_MSG_RECV_V3 || code == RESP_CODE_CHANNEL_DATA_RECV;
+}
+
+void MyMesh::addToOfflineQueue(const uint8_t frame[], int len) {
+  if (offline_queue_len >= OFFLINE_QUEUE_SIZE) {   // full: the oldest channel message makes room, else drop this one
+    int pos = 0;
+    while (pos < offline_queue_len && !_oq_chan[pos]) pos++;
+    if (pos == offline_queue_len) { MESH_DEBUG_PRINTLN("INFO: offline queue full, no channel message to drop"); return; }
+    uint8_t slot = _oq_slot[pos];
+    memmove(_oq_slot + pos, _oq_slot + pos + 1, offline_queue_len - pos - 1);
+    memmove(_oq_chan + pos, _oq_chan + pos + 1, offline_queue_len - pos - 1);
+    offline_queue_len--;
+    if (!oqWrite(slot, frame, len)) return;
+    _oq_slot[offline_queue_len] = slot; _oq_chan[offline_queue_len] = oq_is_chan(frame[0]); offline_queue_len++;
+    return;
+  }
+  int slot = oqFreeSlot();
+  if (slot < 0 || !oqWrite(slot, frame, len)) { MESH_DEBUG_PRINTLN("ERROR: offline queue file write failed"); return; }
+  _oq_slot[offline_queue_len] = slot; _oq_chan[offline_queue_len] = oq_is_chan(frame[0]); offline_queue_len++;
+}
+
+int MyMesh::getFromOfflineQueue(uint8_t frame[]) {
+  while (offline_queue_len > 0) {
+    uint8_t slot = _oq_slot[0];
+    offline_queue_len--;
+    memmove(_oq_slot, _oq_slot + 1, offline_queue_len);
+    memmove(_oq_chan, _oq_chan + 1, offline_queue_len);
+    uint8_t len = 0;
+    if (oqOpen() && _oq_file.seek((size_t)slot * OQ_REC) && _oq_file.read(&len, 1) == 1 && len <= MAX_FRAME_SIZE &&
+        _oq_file.read(frame, len) == len)
+      return len;
+    MESH_DEBUG_PRINTLN("ERROR: offline queue file read failed");   // skip it, try the next
+  }
+  return 0;
+}
+#else
 void MyMesh::addToOfflineQueue(const uint8_t frame[], int len) {
   if (offline_queue_len >= OFFLINE_QUEUE_SIZE) {
     MESH_DEBUG_PRINTLN("WARN: offline_queue is full!");
@@ -262,6 +326,7 @@ int MyMesh::getFromOfflineQueue(uint8_t frame[]) {
   }
   return 0; // queue is empty
 }
+#endif
 
 float MyMesh::getAirtimeBudgetFactor() const {
   return _prefs.airtime_factor;
@@ -1965,6 +2030,14 @@ void MyMesh::handleCmdFrame(size_t len) {
       memcpy(&out_frame[i], &n_recv_flood, 4); i += 4;
       memcpy(&out_frame[i], &n_recv_direct, 4); i += 4;
       memcpy(&out_frame[i], &n_recv_errors, 4); i += 4;
+      _serial->writeFrame(out_frame, i);
+    } else if (stats_type == STATS_TYPE_MESHSYD_MEM) {
+      int i = 0;
+      out_frame[i++] = RESP_CODE_STATS;
+      out_frame[i++] = STATS_TYPE_MESHSYD_MEM;
+      uint32_t m[3] = { (uint32_t)ESP.getFreeHeap(), (uint32_t)ESP.getMinFreeHeap(),
+                        (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) };
+      memcpy(&out_frame[i], m, 12); i += 12;
       _serial->writeFrame(out_frame, i);
     } else {
       writeErrFrame(ERR_CODE_ILLEGAL_ARG); // invalid stats sub-type

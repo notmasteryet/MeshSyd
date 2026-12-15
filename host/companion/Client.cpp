@@ -337,6 +337,20 @@ void Client::getRadioStats(Cb<RadioStats> cb) {
   enqueue(std::move(p));
 }
 
+void Client::getMemStats(Cb<MemStats> cb) {
+  Pending p;
+  p.payload = { CMD_GET_STATS, STATS_MESHSYD_MEM };
+  p.onResp = [cb](const uint8_t* f, size_t n) {
+    if (f[0] != RESP_STATS || n < 14 || f[1] != STATS_MESHSYD_MEM) { cb(nullptr, ERR_ILLEGAL_ARG); return true; }
+    MemStats s;
+    s.free = u32(f + 2); s.min_free = u32(f + 6); s.largest = u32(f + 10);
+    cb(&s, 0);
+    return true;
+  };
+  p.onFail = [cb](int e) { cb(nullptr, e); };
+  enqueue(std::move(p));
+}
+
 void Client::getBattery(Cb<uint16_t> cb) {
   Pending p;
   p.payload = { CMD_GET_BATT_AND_STORAGE };

@@ -23,7 +23,11 @@ MultiSerialInterface interface_manager;
 
 // include bluetooth interface
 #if defined(BLE_PIN_CODE)
-  #ifdef ESP32
+  #if defined(ESP32) && defined(MESHSYD_NIMBLE)
+    // MeshSyd: the same link on the NimBLE stack (less heap; the CYD)
+    #include "NimBLESerialInterface.h"
+    NimBLESerialInterface bluetooth_interface;
+  #elif defined(ESP32)
     // include esp32 bluetooth interface
     #include <helpers/esp32/SerialBLEInterface.h>
     SerialBLEInterface bluetooth_interface;

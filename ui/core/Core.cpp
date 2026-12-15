@@ -215,6 +215,7 @@ void UITask::screenOff() {
   if (!_screen_on) return;
   _screen_on = false;
   display.gfx()->setBrightness(0);
+  parkScreen();
 #ifdef MESHSYD_PANEL_SLEEP
   display.gfx()->sleep();     // panel controller sleep-in (no touch controller shares it on this board)
 #endif
