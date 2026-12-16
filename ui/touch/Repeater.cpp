@@ -161,7 +161,7 @@ void UITask::buildRptHome() {
   lv_obj_add_event_cb(adv, [](lv_event_t* e) { g_ui->sendAdvert(false); }, LV_EVENT_SHORT_CLICKED, nullptr);
   lv_obj_add_event_cb(adv, [](lv_event_t* e) { advert_modal(); }, LV_EVENT_LONG_PRESSED, nullptr);
   hold_mark(adv);
-  label(adv, I_TOWER, &icons_14, C_ACC_INK);
+  label(adv, I_BULLHORN, &icons_14, C_ACC_INK);
   label(adv, "Send advert", &F12B, C_ACC_INK);
 
   tab_bar(root, CydScreen::Home, totalUnread());
@@ -264,17 +264,17 @@ void UITask::buildRepeater() {
     return r;
   };
   lv_obj_t* a0 = pair();
-  action_btn(a0, I_INFO, "Status", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->show(CydScreen::Status); });
-  action_btn(a0, I_SLIDERS, "Console", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->show(CydScreen::Console); });
+  action_btn(a0, I_HEART, "Status", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->show(CydScreen::Status); });
+  action_btn(a0, I_TERMINAL, "Console", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->show(CydScreen::Console); });
   lv_obj_t* a1 = pair();
   action_btn(a1, I_USERS, "Neighbors", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->requestNeighbors(); g_ui->show(CydScreen::Neighbors); });
-  action_btn(a1, I_TOWER, "Advert", C_CARD2, C_TXT, [](lv_event_t* e) { advert_modal(); });
+  action_btn(a1, I_BULLHORN, "Advert", C_CARD2, C_TXT, [](lv_event_t* e) { advert_modal(); });
   lv_obj_t* a2 = pair();
   action_btn(a2, I_CLOCK, "Set clock", C_CARD2, C_TXT, [](lv_event_t* e) {
     confirm_modal("Set its clock?", "To this device's time. (MeshCore can't move a clock back: a clock that's ahead stays.)", "Set",
                   [](lv_event_t* e) { close_modal(); g_ui->rptAction(2); }, nullptr, false);
   });
-  action_btn(a2, I_SYNC, "Reboot", C_CARD2, C_RED, [](lv_event_t* e) {
+  action_btn(a2, I_POWER, "Reboot", C_CARD2, C_RED, [](lv_event_t* e) {
     confirm_modal("Reboot the repeater?", "It restarts; USB drops for a moment and the app goes back to the connection screen.", "Reboot",
                   [](lv_event_t* e) { close_modal(); g_ui->rptAction(3); }, nullptr, true);
   });

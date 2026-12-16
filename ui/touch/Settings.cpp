@@ -282,7 +282,7 @@ void UITask::buildSettings() {
   settings_row(g1, I_SIGNAL, C_GREEN, "Radio", radio, false,
                [](lv_event_t* e) { g_ui->radioEditStart(); g_ui->show(CydScreen::RadioSettings); });
   char rg[34]; snprintf(rg, sizeof(rg), "%s", regionName()[0] ? regionName() : "None");   // floods carry it
-  settings_row(g1, I_TOWER, C_ACCENT, "Region", rg, false, [](lv_event_t* e) { g_ui->show(CydScreen::RegionName); });
+  settings_row(g1, I_GLOBE, C_ACCENT, "Region", rg, false, [](lv_event_t* e) { g_ui->show(CydScreen::RegionName); });
   char phs[12]; snprintf(phs, sizeof(phs), "%u byte%s", the_mesh.uiPathHashSize(), the_mesh.uiPathHashSize() == 1 ? "" : "s");
   settings_row(g1, I_HASH, C_GREEN, "Path hash size", phs, false,
                [](lv_event_t* e) { g_ui->cyclePathHashSize(); g_ui->show(CydScreen::Settings); }, false);
@@ -302,7 +302,7 @@ void UITask::buildSettings() {
     if (gs == 1) snprintf(gv, sizeof(gv), "Off");
     else if (gs == 2) snprintf(gv, sizeof(gv), "On \xC2\xB7 no fix yet");
     else if (gs == 3) snprintf(gv, sizeof(gv), "On \xC2\xB7 %.4f, %.4f", la, lo);
-    if (gs) settings_row(g1, I_SIGNAL, C_ACCENT, "GPS", gv, false,
+    if (gs) settings_row(g1, I_PIN, C_ACCENT, "GPS", gv, false,
                          [](lv_event_t* e) { g_ui->toggleGps(); g_ui->show(CydScreen::Settings); }, false);
   }
 #endif
@@ -311,7 +311,7 @@ void UITask::buildSettings() {
     settings_row(g1, I_SYNC, C_GREEN, "Repeat packets", repeatOn() ? "On" : "Off", !rpt,
                  [](lv_event_t* e) { g_ui->toggleRepeat(); g_ui->show(CydScreen::Settings); }, false);
   if (rpt)
-    settings_row(g1, I_SYNC, C_RED, "Restart", "", true, [](lv_event_t* e) {
+    settings_row(g1, I_POWER, C_RED, "Restart", "", true, [](lv_event_t* e) {
       confirm_modal(g_ui->rptRoom() ? "Restart the room server?" : "Restart the repeater?",
                     "It reboots; USB drops for a moment and the app goes back to the connection screen.", "Restart",
                     [](lv_event_t* e) { close_modal(); g_ui->rptAction(3); }, nullptr, true);
@@ -346,7 +346,7 @@ void UITask::buildSettings() {
 
   lv_obj_t* g3 = group_box(body);
 #ifndef MESHSYD_HOST   // the apps: the system's screen timeout applies
-  settings_row(g3, I_LOCK, 0xB392F0, "Screen off", SCREEN_OFF_TXT[_prefs.screen_off_idx], false, [](lv_event_t* e) {
+  settings_row(g3, I_MOON, 0xB392F0, "Screen off", SCREEN_OFF_TXT[_prefs.screen_off_idx], false, [](lv_event_t* e) {
     g_ui->prefs().screen_off_idx = (g_ui->prefs().screen_off_idx + 1) % 5;
     g_ui->prefsChanged();
     g_ui->show(CydScreen::Settings);
@@ -409,17 +409,17 @@ void UITask::buildSettings() {
   char nev[12]; snprintf(nev, sizeof(nev), "%d", eventCount());
   settings_row(g5, I_TOWER, C_ACCENT, "Activity", nev, false, [](lv_event_t* e) { g_ui->showActivity(); });
 #if defined(MESHSYD_HOST) && !defined(MESHSYD_HANDHELD)   // the map needs a browser (the handheld has none)
-  settings_row(g5, I_SIGNAL, C_GREEN, "Trace route", "", false, [](lv_event_t* e) { g_ui->traceOpen(); });
-  settings_row(g5, I_TOWER, C_GREEN, "Map", "CoreScope", true, [](lv_event_t* e) { g_ui->show(CydScreen::MapSettings); });
+  settings_row(g5, I_ROUTE, C_GREEN, "Trace route", "", false, [](lv_event_t* e) { g_ui->traceOpen(); });
+  settings_row(g5, I_MAP, C_GREEN, "Map", "CoreScope", true, [](lv_event_t* e) { g_ui->show(CydScreen::MapSettings); });
 #else
-  settings_row(g5, I_SIGNAL, C_GREEN, "Trace route", "", true, [](lv_event_t* e) { g_ui->traceOpen(); });
+  settings_row(g5, I_ROUTE, C_GREEN, "Trace route", "", true, [](lv_event_t* e) { g_ui->traceOpen(); });
 #endif
 
 #ifdef MESHSYD_HOST
   {   // MQTT feed: its own screen
     lv_obj_t* gm = group_box(body);
     char st[64]; meshsyd_feed_short(st, sizeof(st));
-    settings_row(gm, I_SYNC, C_ACCENT, "MQTT", st, true, [](lv_event_t* e) { g_ui->show(CydScreen::FeedSettings); });
+    settings_row(gm, I_DISH, C_ACCENT, "MQTT", st, true, [](lv_event_t* e) { g_ui->show(CydScreen::FeedSettings); });
   }
 #endif
   }
@@ -515,7 +515,7 @@ void UITask::buildFeedSettings() {
   // ---- read the feed ----
   section_title(body, "Read the feed");
   lv_obj_t* g1 = group_box(body);
-  settings_row(g1, I_SYNC, C_ACCENT, "Read the feed", !v[0][0] ? "Set a server" : meshsyd_feed_on() ? "On" : "Off", false, [](lv_event_t* e) {
+  settings_row(g1, I_DISH, C_ACCENT, "Read the feed", !v[0][0] ? "Set a server" : meshsyd_feed_on() ? "On" : "Off", false, [](lv_event_t* e) {
     char s[128]; meshsyd_feed_get(0, s, sizeof(s));
     if (!s[0]) { feed_server_modal(false); return; }
     meshsyd_feed_enable(!meshsyd_feed_on()); g_ui->show(CydScreen::FeedSettings);
@@ -532,7 +532,7 @@ void UITask::buildFeedSettings() {
   // ---- act as observer ----
   section_title(body, "Act as observer");
   lv_obj_t* g2 = group_box(body);
-  settings_row(g2, I_TOWER, C_AMBER, "Act as observer", !v[4][0] ? "Set a server" : meshsyd_feed_observing() ? "On" : "Off", false, [](lv_event_t* e) {
+  settings_row(g2, I_DISH, C_AMBER, "Act as observer", !v[4][0] ? "Set a server" : meshsyd_feed_observing() ? "On" : "Off", false, [](lv_event_t* e) {
     char s[128]; meshsyd_feed_get(4, s, sizeof(s));
     if (!s[0]) { feed_server_modal(true); return; }
     meshsyd_feed_set_observe(!meshsyd_feed_observing()); g_ui->show(CydScreen::FeedSettings);
@@ -710,7 +710,7 @@ void UITask::buildNodeInfo() {
   settings_row(g1, I_USER, C_ACCENT, "Name", _node_prefs->node_name, !pick, [](lv_event_t* e) { g_ui->show(CydScreen::EditName); });
 #ifdef MESHSYD_HOST
   if (pick)
-    settings_row(g1, I_USER, C_GREEN, "Picture", meshsyd_has_picture(the_mesh.selfPubKey()) ? "Set" : "None", true,
+    settings_row(g1, I_IMAGE, C_GREEN, "Picture", meshsyd_has_picture(the_mesh.selfPubKey()) ? "Set" : "None", true,
                  [](lv_event_t* e) { picture_modal(the_mesh.selfPubKey()); });
 #endif
 
@@ -729,9 +729,9 @@ void UITask::buildNodeInfo() {
   lv_obj_t* pl = label(kc, shown, &F12, C_TXT);
   lv_label_set_long_mode(pl, LV_LABEL_LONG_WRAP);
   lv_obj_set_width(pl, lv_pct(100));
-  settings_row(g2, I_SEND, C_ACCENT, "Share my contact", "", false, [](lv_event_t* e) { share_me_modal(); });
+  settings_row(g2, I_QR, C_ACCENT, "Share my contact", "", false, [](lv_event_t* e) { share_me_modal(); });
 #ifdef MESHSYD_HOST
-  settings_row(g2, I_CHECK, C_GREEN, "Copy public key", "", true, [](lv_event_t* e) {
+  settings_row(g2, I_COPY, C_GREEN, "Copy public key", "", true, [](lv_event_t* e) {
     char h[72]; const uint8_t* k = the_mesh.selfPubKey();
     for (int i = 0; i < 32; i++) snprintf(h + i * 2, 3, "%02X", k[i]);
     meshsyd_copy(h); g_ui->toast("Public key copied");
@@ -739,14 +739,14 @@ void UITask::buildNodeInfo() {
 #endif
 
   lv_obj_t* g3 = group_box(body);
-  settings_row(g3, I_LOCK, C_AMBER, "Show private key", "", false, [](lv_event_t* e) {
+  settings_row(g3, I_KEY, C_AMBER, "Show private key", "", false, [](lv_event_t* e) {
     confirm_modal("Show the private key?", "Anyone who sees it can read this node's messages and pose as it. "
                   "Use it to back up the node or move its identity to another one.", "Show", [](lv_event_t* e) {
       close_modal();
       if (g_ui->nodeKeyHex(g_key_hex, sizeof(g_key_hex))) key_modal();
     }, nullptr);
   });
-  settings_row(g3, I_LOCK, C_RED, "Import private key", "", true, [](lv_event_t* e) {
+  settings_row(g3, I_KEY, C_RED, "Import private key", "", true, [](lv_event_t* e) {
     confirm_modal("Replace this node's identity?", "The node takes the identity of the imported key. Contacts "
                   "know it by that key; back up the current one first if you may want it back.", "Continue", [](lv_event_t* e) {
       close_modal();

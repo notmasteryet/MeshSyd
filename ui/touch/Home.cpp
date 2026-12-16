@@ -383,7 +383,7 @@ void UITask::buildHome() {
     lv_obj_t* top = row(adv, LV_SIZE_CONTENT, 7);
     lv_obj_set_width(top, LV_SIZE_CONTENT);
     lv_obj_clear_flag(top, LV_OBJ_FLAG_CLICKABLE);
-    label(top, I_TOWER, &icons_14, C_ACC_INK);
+    label(top, I_BULLHORN, &icons_14, C_ACC_INK);
     label(top, "Send advert", &F12B, C_ACC_INK);
     lv_obj_t* al = label(adv, as + strlen("Last advert "), &F10, C_ACC_INK);   // "19:42 · flood · heard 3 repeats"
     lv_obj_set_style_text_font(al, &inter_10, 0);
@@ -391,7 +391,7 @@ void UITask::buildHome() {
     one_line(al);
     lv_obj_set_style_max_width(al, lv_pct(100), 0);
   } else {
-    label(adv, I_TOWER, &icons_14, C_ACC_INK);
+    label(adv, I_BULLHORN, &icons_14, C_ACC_INK);
     label(adv, "Send advert", &F12B, C_ACC_INK);
   }
 

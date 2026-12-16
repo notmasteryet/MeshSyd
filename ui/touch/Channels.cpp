@@ -126,7 +126,7 @@ void UITask::buildPathEdit() {
     lv_obj_t* b2 = action_btn(bar, I_HASH, "IDs", C_CARD2, C_TXT, nav_cb);
     lv_obj_remove_event_cb(b2, nav_cb);
     lv_obj_add_event_cb(b2, nav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)CydScreen::PathInput);
-    lv_obj_t* b3 = action_btn(bar, I_TOWER, "Send trace", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->traceSend(); });
+    lv_obj_t* b3 = action_btn(bar, I_ROUTE, "Send trace", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->traceSend(); });
     lv_obj_set_width(b2, DPS(70)); lv_obj_set_width(b3, DPS(140));
     return;
   }
@@ -206,8 +206,8 @@ void UITask::buildChannelInfo() {
   }
   lv_obj_t* r = row(body, 40, 0);
   lv_obj_set_flex_align(r, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  if (_leave_armed) action_btn(r, I_CLOSE, "Confirm leave", 0x5A1F1F, C_RED, [](lv_event_t* e) { g_ui->leaveChannel(); });
-  else action_btn(r, I_CLOSE, "Leave channel", C_CARD2, C_RED, [](lv_event_t* e) { g_ui->leaveChannel(); });
+  if (_leave_armed) action_btn(r, I_LEAVE, "Confirm leave", 0x5A1F1F, C_RED, [](lv_event_t* e) { g_ui->leaveChannel(); });
+  else action_btn(r, I_LEAVE, "Leave channel", C_CARD2, C_RED, [](lv_event_t* e) { g_ui->leaveChannel(); });
   lv_obj_set_width(lv_obj_get_child(r, 0), DPS(160));
   tab_bar(root, CydScreen::Chats, totalUnread());
 }

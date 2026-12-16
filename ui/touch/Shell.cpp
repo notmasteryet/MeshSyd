@@ -219,7 +219,7 @@ void tab_bar(lv_obj_t* root, CydScreen active, int unread) {
     { CydScreen::Settings, I_SLIDERS, "Settings" },
   };
   T stabs[] = {   // a sensor's: its readings and settings too
-    { CydScreen::Home, I_HOME, "Home" }, { CydScreen::Sensor, I_BOLT, "Sensor" }, { CydScreen::Repeater, I_TOWER, "Node" },
+    { CydScreen::Home, I_HOME, "Home" }, { CydScreen::Sensor, I_THERMO, "Sensor" }, { CydScreen::Repeater, I_TOWER, "Node" },
     { CydScreen::Settings, I_SLIDERS, "Settings" },
   };
   const bool rpt = g_ui->rptMode(), room = g_ui->rptRoom(), sensor = g_ui->rptSensor();

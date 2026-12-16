@@ -243,58 +243,58 @@ void UITask::buildContactDetail() {
     action_btn(r0, I_CHAT, "Open room", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->contactMessage(); });
     action_btn(r0, I_TOWER, "Ping", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->contactPing(); });
     lv_obj_t* r1 = pair();
-    action_btn(r1, I_INFO, "Status", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->adminOpen(CydScreen::Status); });
-    action_btn(r1, I_SLIDERS, "Console", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->adminOpen(CydScreen::Console); });
+    action_btn(r1, I_HEART, "Status", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->adminOpen(CydScreen::Status); });
+    action_btn(r1, I_TERMINAL, "Console", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->adminOpen(CydScreen::Console); });
   } else if (node) {
     lv_obj_t* a0 = pair();
-    action_btn(a0, I_INFO, "Status", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->adminOpen(CydScreen::Status); });
-    action_btn(a0, I_SLIDERS, "Console", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->adminOpen(CydScreen::Console); });
+    action_btn(a0, I_HEART, "Status", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->adminOpen(CydScreen::Status); });
+    action_btn(a0, I_TERMINAL, "Console", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->adminOpen(CydScreen::Console); });
     if (ci.type == ADV_TYPE_REPEATER) {
       lv_obj_t* a3 = pair();
       action_btn(a3, I_USERS, "Neighbors", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->adminOpen(CydScreen::Neighbors); });
-      action_btn(a3, I_TOWER, "Advert", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->repeaterAdvert(); });
+      action_btn(a3, I_BULLHORN, "Advert", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->repeaterAdvert(); });
     }
   }
   if (ci.type == ADV_TYPE_SENSOR) {   // its readings and settings, or any command (an admin login first)
     lv_obj_t* s0 = pair();
-    action_btn(s0, I_BOLT, "Sensor", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->sensorOpen(); });
-    action_btn(s0, I_SLIDERS, "Console", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->adminOpen(CydScreen::Console); });
+    action_btn(s0, I_THERMO, "Sensor", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->sensorOpen(); });
+    action_btn(s0, I_TERMINAL, "Console", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->adminOpen(CydScreen::Console); });
   }
   if (!room) {
     lv_obj_t* a1 = pair();
     if (person)
       action_btn(a1, I_CHAT, "Message", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->contactMessage(); });
     if (node) action_btn(a1, I_TOWER, "Ping", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->contactPing(); });
-    else action_btn(a1, I_INFO, "Telemetry", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->telemetryOpen(); });
+    else action_btn(a1, I_CHART, "Telemetry", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->telemetryOpen(); });
 #if defined(MESHSYD_HOST) && !defined(MESHSYD_HANDHELD)
     if (!person && (ci.gps_lat || ci.gps_lon))   // beside Ping / Telemetry: the community map, centered on it
-      action_btn(a1, I_TOWER, "Map", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->openMap(g_ui->detailPub()); });
+      action_btn(a1, I_MAP, "Map", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->openMap(g_ui->detailPub()); });
 #endif
   }
 #if defined(MESHSYD_HOST) && !defined(MESHSYD_HANDHELD)
   if ((room || person) && (ci.gps_lat || ci.gps_lon)) {   // it advertises a position: the community map, centered on it
     lv_obj_t* m = pair();
-    action_btn(m, I_TOWER, "Map", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->openMap(g_ui->detailPub()); });
+    action_btn(m, I_MAP, "Map", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->openMap(g_ui->detailPub()); });
   }
 #endif
   lv_obj_t* a2 = pair();
   action_btn(a2, I_SYNC, "Reset path", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->contactResetPath(); });
-  action_btn(a2, I_SIGNAL, "Edit path", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->pathEditOpen(); });
+  action_btn(a2, I_ROUTE, "Edit path", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->pathEditOpen(); });
   a2 = pair();
   if (_delete_armed)
-    action_btn(a2, I_CLOSE, "Confirm", 0x5A1F1F, C_RED, [](lv_event_t* e) { g_ui->contactDelete(); });
+    action_btn(a2, I_TRASH, "Confirm", 0x5A1F1F, C_RED, [](lv_event_t* e) { g_ui->contactDelete(); });
   else
-    action_btn(a2, I_CLOSE, "Delete", C_CARD2, C_RED, [](lv_event_t* e) { g_ui->contactDelete(); });
+    action_btn(a2, I_TRASH, "Delete", C_CARD2, C_RED, [](lv_event_t* e) { g_ui->contactDelete(); });
   if (isIgnored(ci.id.pub_key))
     action_btn(a2, I_BELL, "Unignore", 0x3A2E12, C_AMBER_TXT, [](lv_event_t* e) { g_ui->toggleIgnore(); });
   else
-    action_btn(a2, I_BELL, "Ignore", C_CARD2, C_TXT2, [](lv_event_t* e) { g_ui->toggleIgnore(); });
+    action_btn(a2, I_BELL_OFF, "Ignore", C_CARD2, C_TXT2, [](lv_event_t* e) { g_ui->toggleIgnore(); });
   {
     lv_obj_t* a4 = pair();
     if (ci.flags & 0x01)
-      action_btn(a4, I_CHECK, "Favourite", 0x3A2E12, C_AMBER_TXT, [](lv_event_t* e) { g_ui->toggleFavourite(); });
+      action_btn(a4, I_STAR, "Favourite", 0x3A2E12, C_AMBER_TXT, [](lv_event_t* e) { g_ui->toggleFavourite(); });
     else
-      action_btn(a4, I_PLUS, "Favourite", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->toggleFavourite(); });
+      action_btn(a4, I_STAR, "Favourite", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->toggleFavourite(); });
   }
   if (node && (hasSavedPassword(ci.id.pub_key) || isAdminFor(ci.id.pub_key))) {
     lv_obj_t* fr = row(body, 34, 6);

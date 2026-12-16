@@ -117,7 +117,7 @@ void UITask::buildMapSettings() {
   lv_obj_set_scroll_dir(body, LV_DIR_VER);
   style_scrollbar(body);
   lv_obj_t* r = row(body, 40, 0);
-  action_btn(r, I_TOWER, "Open map", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->openMap(nullptr); });
+  action_btn(r, I_MAP, "Open map", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->openMap(nullptr); });
   lv_obj_t* g = group_box(body);
   for (int i = 0; i < MAP_N; i++) {
     lv_obj_t* o = settings_row(g, I_SLIDERS, C_ACCENT, MAP_NAMES[i], g_map_url[i].c_str(), i == MAP_N - 1, [](lv_event_t* e) {

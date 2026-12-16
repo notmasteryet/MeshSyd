@@ -104,6 +104,27 @@ extern const char* SCREEN_OFF_TXT[];
 #define I_HASH     "\xEF\x8A\x92"
 #define I_LOCK     "\xEF\x80\xA3"
 #define I_SYNC     "\xEF\x8B\xB1"
+#define I_MAP      "\xEF\x89\xB9"   // U+F279 (map)
+#define I_TERMINAL "\xEF\x84\xA0"   // U+F120 (terminal)
+#define I_ROUTE    "\xEF\x93\x97"   // U+F4D7 (route)
+#define I_TRASH    "\xEF\x8B\xAD"   // U+F2ED (trash-alt)
+#define I_STAR     "\xEF\x80\x85"   // U+F005 (star)
+#define I_COPY     "\xEF\x83\x85"   // U+F0C5 (copy)
+#define I_BULLHORN "\xEF\x82\xA1"   // U+F0A1 (bullhorn)
+#define I_THERMO   "\xEF\x8B\x89"   // U+F2C9 (thermometer-half)
+#define I_CHART    "\xEF\x88\x81"   // U+F201 (chart-line)
+#define I_HEART    "\xEF\x88\x9E"   // U+F21E (heartbeat)
+#define I_POWER    "\xEF\x80\x91"   // U+F011 (power-off)
+#define I_DISH     "\xEF\x9F\x80"   // U+F7C0 (satellite-dish)
+#define I_KEY      "\xEF\x82\x84"   // U+F084 (key)
+#define I_MOON     "\xEF\x86\x86"   // U+F186 (moon)
+#define I_PIN      "\xEF\x8F\x85"   // U+F3C5 (map-marker-alt)
+#define I_GLOBE    "\xEF\x95\xBD"   // U+F57D (globe-americas)
+#define I_IMAGE    "\xEF\x80\xBE"   // U+F03E (image)
+#define I_BELL_OFF "\xEF\x87\xB6"   // U+F1F6 (bell-slash)
+#define I_QR       "\xEF\x80\xA9"   // U+F029 (qrcode)
+#define I_PASTE    "\xEF\x83\xAA"   // U+F0EA (paste)
+#define I_LEAVE    "\xEF\x8B\xB5"   // U+F2F5 (sign-out-alt)
 static const char* I_BATT[] = { "\xEF\x89\x84", "\xEF\x89\x83", "\xEF\x89\x82", "\xEF\x89\x81", "\xEF\x89\x80" };
 
 // message LED colours

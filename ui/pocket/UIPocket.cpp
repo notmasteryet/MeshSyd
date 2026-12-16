@@ -707,7 +707,7 @@ void UITask::buildHome() {
   lv_obj_set_flex_align(adv, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   focusable(adv, [](lv_event_t* e) { g_ui->sendAdvert(); }, nullptr, F_RING_W);
   on_hold(adv, [](lv_event_t* e) { flood_advert_modal(); });   // press: nearby (zero hop); hold: whole mesh
-  label(adv, I_TOWER, &icons_14, C_ACC_INK);
+  label(adv, I_BULLHORN, &icons_14, C_ACC_INK);
   label(adv, "Send advert", &F12B, C_ACC_INK);
 
   // radio parameters
@@ -1739,7 +1739,7 @@ void UITask::buildSettings() {
   else snprintf(bt, sizeof(bt), "PIN %06lu", (unsigned long)the_mesh.getBLEPin());
   settings_row(list, I_BT, C_AMBER, "Bluetooth", bt, [](lv_event_t* e) { g_ui->toggleBluetooth(); });
   char rg[34]; snprintf(rg, sizeof(rg), "%s", regionName()[0] ? regionName() : "None");
-  settings_row(list, I_TOWER, C_ACCENT, "Region", rg, [](lv_event_t* e) { g_ui->show(CydScreen::RegionName); });
+  settings_row(list, I_GLOBE, C_ACCENT, "Region", rg, [](lv_event_t* e) { g_ui->show(CydScreen::RegionName); });
   char phs[12]; snprintf(phs, sizeof(phs), "%u byte%s", the_mesh.uiPathHashSize(), the_mesh.uiPathHashSize() == 1 ? "" : "s");
   settings_row(list, I_HASH, C_GREEN, "Path hash", phs, [](lv_event_t* e) { g_ui->cyclePathHashSize(); g_ui->show(CydScreen::Settings); });
   settings_row(list, I_SYNC, C_GREEN, "Repeat", repeatOn() ? "On" : "Off",
@@ -1754,7 +1754,7 @@ void UITask::buildSettings() {
     g_ui->prefsChanged();
     g_ui->show(CydScreen::Settings);
   });
-  settings_row(list, I_LOCK, 0xB392F0, "Screen off", SCREEN_OFF_TXT[_prefs.screen_off_idx], [](lv_event_t* e) {
+  settings_row(list, I_MOON, 0xB392F0, "Screen off", SCREEN_OFF_TXT[_prefs.screen_off_idx], [](lv_event_t* e) {
     g_ui->prefs().screen_off_idx = (g_ui->prefs().screen_off_idx + 1) % 5;
     g_ui->prefsChanged();
     g_ui->show(CydScreen::Settings);
@@ -1772,7 +1772,7 @@ void UITask::buildSettings() {
   settings_row(list, I_SIGNAL, C_GREEN, "Radio", radio, nullptr);
   char nev[12]; snprintf(nev, sizeof(nev), "%d", eventCount());
   settings_row(list, I_TOWER, C_ACCENT, "Activity", nev, [](lv_event_t* e) { g_ui->showActivity(); });
-  settings_row(list, I_SIGNAL, C_GREEN, "Trace route", "", [](lv_event_t* e) { g_ui->traceOpen(); });
+  settings_row(list, I_ROUTE, C_GREEN, "Trace route", "", [](lv_event_t* e) { g_ui->traceOpen(); });
   char about[40];
   snprintf(about, sizeof(about), "MeshSyd " MESHSYD_VERSION " \xC2\xB7 %u mV", getBattMilliVolts());
   settings_row(list, I_INFO, C_TXT2, "About", about, [](lv_event_t* e) { g_ui->show(CydScreen::About); });
