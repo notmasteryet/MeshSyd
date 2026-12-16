@@ -442,6 +442,9 @@ int MqttFeed::session(const FeedConfig& c, uint32_t gen, bool obs) {
         size_t tl = (size_t(b[0]) << 8) | b[1];
         size_t off = 2 + tl + (((in[0] >> 1) & 3) ? 2 : 0);
         std::string tp((const char*)b + 2, std::min(tl, len - 2));
+        // retained (RETAIN bit): a stored packet the broker replays on every subscribe, not one heard now.
+        // Some observers publish packets retained; taken as live, each showed as a "missed" message at start.
+        if (in[0] & 0x01) off = len + 1;
         // our own publication, back through the subscription: drop it (MqttFeed.h, LOOPS rule 3)
         if (c.observe) {
           std::lock_guard<std::mutex> lk(_m);

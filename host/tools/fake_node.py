@@ -118,7 +118,7 @@ def broker_start(port):
             threading.Thread(target=client, args=(c,), daemon=True).start()
     threading.Thread(target=accept, daemon=True).start()
 
-def broker_pub(delay, origin, raw, snr, rssi):
+def broker_pub(delay, origin, raw, snr, rssi, retain=False):
     import json, threading
     def go():
         js = json.dumps({"origin": origin, "type": "PACKET", "raw": raw.hex().upper(), "SNR": "%.2f" % snr, "RSSI": str(rssi)}).encode()
@@ -130,7 +130,7 @@ def broker_pub(delay, origin, raw, snr, rssi):
             rl += bytes([b | (0x80 if n else 0)])
             if not n: break
         for c in list(BROKER):
-            try: c.sendall(bytes([0x30]) + rl + body)
+            try: c.sendall(bytes([0x31 if retain else 0x30]) + rl + body)
             except OSError: pass
     threading.Timer(delay, go).start()
 
@@ -152,6 +152,17 @@ def handle(cmd, out, later):
         if os.environ.get("FAKE_READ_PUSH"):   # test: "kind:idhex:secs" -> PUSH_MESHSYD_READ (read on the device)
             k, h, t = os.environ["FAKE_READ_PUSH"].split(":")
             later(float(t), bytes([0xC1, int(k)]) + bytes.fromhex(h).ljust(6, b"\0"))
+        if os.environ.get("FAKE_RETAINED"):   # a broker replaying an observer's retained packet (Public): ignored
+            key = CHANNELS[0][1]
+            import hashlib as _h, hmac as _hm
+            import subprocess
+            plain = struct.pack("<I", NOW - 86400) + b"\0" + b"Old Ghost: retained from yesterday"
+            plain += bytes((16 - len(plain) % 16) % 16)
+            ct = subprocess.run(["openssl", "enc", "-aes-128-ecb", "-nopad", "-K", key.hex()], input=plain,
+                                capture_output=True).stdout
+            mac = _hm.new(key + bytes(16), ct, _h.sha256).digest()[:2]
+            ch = _h.sha256(key).digest()[0]
+            broker_pub(2.0, "Obs-Retained", bytes([(5 << 2) | 1, 0, ch]) + mac + ct, 3.0, -100, retain=os.environ["FAKE_RETAINED"] != "live")
         if os.environ.get("FAKE_DM_IN"):   # a DM from Carol: an observer's copy first, then our radio's, then another
             t = float(os.environ["FAKE_DM_IN"])
             broker_pub(t, "Obs-North", bytes([(2 << 2) | 1, 1, 0x30, SELF["key"][32], 0x50]) + bytes(20), 5.25, -98)
