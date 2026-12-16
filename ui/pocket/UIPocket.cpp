@@ -591,7 +591,7 @@ void UITask::buildHome() {
     char rt[16]; snprintf(rt, sizeof(rt), "%lu", (unsigned long)repeatCount());
     if (repeatCount()) small(sb, rt, C_GREEN);
   }
-  bool conn = hasConnection();
+  bool conn = bleConnected();
   if (isBluetoothEnabled()) label(sb, I_BT, &icons_14, conn ? C_ACCENT : C_TXT3);
   uint16_t mv = getBattMilliVolts();
   int pct = batt_percent(mv);
@@ -1735,7 +1735,7 @@ void UITask::buildSettings() {
                                  [](lv_event_t* e) { g_ui->show(CydScreen::EditName); });
   char bt[24];
   if (!isBluetoothEnabled()) snprintf(bt, sizeof(bt), "Off");
-  else if (hasConnection()) snprintf(bt, sizeof(bt), "Connected");
+  else if (bleConnected()) snprintf(bt, sizeof(bt), "Connected");
   else snprintf(bt, sizeof(bt), "PIN %06lu", (unsigned long)the_mesh.getBLEPin());
   settings_row(list, I_BT, C_AMBER, "Bluetooth", bt, [](lv_event_t* e) { g_ui->toggleBluetooth(); });
   char rg[34]; snprintf(rg, sizeof(rg), "%s", regionName()[0] ? regionName() : "None");

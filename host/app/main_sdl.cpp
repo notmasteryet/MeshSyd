@@ -417,6 +417,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void meshsyd_web_pictures_changed() { meshsyd_pi
 #ifndef __ANDROID__
 void meshsyd_notify(const char*, const char*) {}   // desktop: no system notifications (yet)
 static void meshsyd_keep_awake(bool) {}            // desktop: the computer's own power settings
+bool meshsyd_can_open_map() { return true; }
 void meshsyd_open_map(const char* maps, const char*) {   // desktop / browser: one map, in the system browser
   // "first\nname\turl\n...": the first map, or the one given (a contact's position: one that can center on it)
   std::string m(maps ? maps : "");

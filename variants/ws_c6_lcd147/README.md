@@ -40,4 +40,7 @@ new identity.
 
 - **Knob:** turn to move the focus, press to select, hold for the focused item's other action (marked on screen).
 - **BOOT:** click = back (on Home: screen off; when dark: wake), hold = Home.
-- Bluetooth PIN 123456, shown on Home until a phone connects.
+- Bluetooth PIN: shown on Home until a phone connects (and in Settings); a new random one at every boot
+  unless a PIN was set from the app.
+- Bluetooth from Android 4.4 (20-byte packets) works through MeshSyd's stream mode (`MESHSYD_BLE_STREAM`,
+  `companion/MeshSydBleStream.h`); slow (about 300 bytes/s), fine for messages.

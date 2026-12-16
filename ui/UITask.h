@@ -33,6 +33,7 @@ void meshsyd_notify(const char* conv, const char* text);   // host: system notif
 void meshsyd_open_map(const char* maps, const char* contacts);   // host: community maps ("first\nname\turl\n..."; contacts "key\tname\n"): Android a web view, else the browser
 void meshsyd_present_now();   // host: draw and show the screen at once (UITask::busy)
 void meshsyd_copy(const char* text);                       // host: to the clipboard
+bool meshsyd_can_open_map();   // host: a map is possible here (not Android 4.4: its web view is too old)
 void meshsyd_paste_contact();   // host: the clipboard's text to UITask::addContactFromText (the browser: a moment later)
 void meshsyd_paste();   // host: the clipboard's text into the open field (the browser: a moment later)
 // MQTT feed settings (host/mqtt/MqttFeed.cpp). Fields: 0 server (host[:port]), 1 user, 2 password, 3 IATA.
@@ -273,6 +274,9 @@ class UITask : public AbstractUITask {
   CydEvent _events[CYD_MAX_EVENTS];
   char     _reply_to[24] = "";   // Compose: replying to this channel sender
 public:
+  // A phone / app on Bluetooth (the PIN and the BT icon). Not hasConnection(): with USB enabled that's always
+  // true (MeshCore's USB serial interface can't tell whether anything is listening).
+  bool bleConnected() const;
   LogSeries _noise_hist, _batt_hist;   // Home sparklines: noise floor (dBm) every 15 s, battery (mV) every 60 s
   void sampleHistory();
 private:

@@ -211,6 +211,13 @@ static void cpu_clock(bool dark) {
 #endif
 }
 
+#ifdef MESHSYD_HOST
+bool UITask::bleConnected() const { return hasConnection(); }   // (the apps show no PIN)
+#else
+bool meshsyd_ble_connected();   // companion/main.cpp
+bool UITask::bleConnected() const { return meshsyd_ble_connected(); }
+#endif
+
 void UITask::screenOff() {
   if (!_screen_on) return;
   _screen_on = false;

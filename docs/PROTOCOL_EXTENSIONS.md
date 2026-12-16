@@ -14,6 +14,7 @@ and the feature is just absent.
 |---|---|---|---|---|
 | cmd `0xC0` | `CMD_MESHSYD_READ` | `[0xC0, kind, id[6]]` kind 0 = contact (id = pubkey prefix), 1 = channel (id = `[idx, 0…]`). Answer: OK | 0.8 | `companion/MyMesh.cpp`, `host/companion/Client.cpp` `markRead` |
 | push `0xC1` | `PUSH_CODE_MESHSYD_READ` | `[0xC1, kind, id[6]]`, same layout. Sent only to an app whose `APP_START` name starts with `meshsyd`, only once the offline queue is empty; voided if a new unread message arrives first | 0.8 | `companion/MyMesh.cpp` `flushReads`, `Client::onPush` |
+| cmd `0xC2` | `MESHSYD_CMD_BLE_STREAM` | Bluetooth only: the app writes `[0xC2, 0x01]`, the node answers `[0xC2, 0x01]`; from then on, for that connection, both directions carry the USB serial stream (`<`/`>` len16 frame ...) in pieces of up to 20 bytes, for a central that can't raise the MTU (Android 4.4). Stock firmware answers "unsupported command" and the app says Bluetooth needs Android 5 | 0.9.2 | `companion/MeshSydBleStream.h` (pocket: `MESHSYD_BLE_STREAM`), `BleLink.java` |
 | stats type `0x80` | `STATS_TYPE_MESHSYD_MEM` | `CMD_GET_STATS [56, 0x80]` -> `RESP_CODE_STATS [24, 0x80, free u32, lowest u32, largest block u32]` (LE) | after 0.8 | `companion/MyMesh.cpp`, `Client::getMemStats`, About "Node memory" |
 
 Conventions used by the above:
@@ -25,6 +26,7 @@ Conventions used by the above:
 Upstream equivalents to watch for:
 - Read sync: any "mark read", "unread", "seen" command or push in the companion protocol.
 - Memory: any stats type or device-info field with heap / free memory.
+- BLE stream mode: any fragmentation / reassembly of companion frames over BLE, or a small-MTU fallback.
 
 ## Console / CLI commands (USB text console of a repeater, room server or sensor)
 

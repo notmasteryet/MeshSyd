@@ -42,7 +42,19 @@ MultiSerialInterface interface_manager;
   #else
     #error "SerialBLEInterface is not defined for this platform"
   #endif
+  #ifdef MESHSYD_BLE_STREAM
+    #include "MeshSydBleStream.h"
+  #endif
 #endif
+
+// MeshSyd UI: a phone / app on Bluetooth (the PIN shows until one connects); USB's "connected" is always true
+bool meshsyd_ble_connected() {
+#if defined(BLE_PIN_CODE)
+  return bluetooth_interface.isConnected();
+#else
+  return false;
+#endif
+}
 
 // include wifi interface
 #ifdef ENABLE_WIFI_INTERFACE
@@ -221,7 +233,12 @@ void setup() {
     ble_name = the_mesh.getNodePrefs()->ble_name;
   }
   bluetooth_interface.begin((const char *) prefix, ble_name, the_mesh.getBLEPin());
+#ifdef MESHSYD_BLE_STREAM
+  static MeshSydBleStream ble_stream(bluetooth_interface);   // MeshSyd: stream mode for Android 4.4 (MTU 23)
+  interface_manager.addInterface(InterfaceType::Bluetooth, &ble_stream);
+#else
   interface_manager.addInterface(InterfaceType::Bluetooth, &bluetooth_interface);
+#endif
 #endif
 
 // add wifi interface

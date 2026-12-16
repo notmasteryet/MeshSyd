@@ -65,7 +65,7 @@ for n in (3631, 3534, 3061):
 
 
 # ---- MeshSyd protocol extensions vs upstream (docs/PROTOCOL_EXTENSIONS.md)
-OURS = {0xC0: "CMD_MESHSYD_READ", 0xC1: "PUSH_CODE_MESHSYD_READ"}
+OURS = {0xC0: "CMD_MESHSYD_READ", 0xC1: "PUSH_CODE_MESHSYD_READ", 0xC2: "MESHSYD_CMD_BLE_STREAM"}
 RAW = "https://raw.githubusercontent.com/meshcore-dev/MeshCore/{}/examples/{}"
 for branch in ("main", "dev"):
     try:
@@ -90,7 +90,8 @@ for branch in ("main", "dev"):
         print(f"EXT ? MeshCore {branch}: check failed ({e})")
 
 SEEN = {3421, 1487, 3214, 3955, 11, 4051, 1885, 3705, 1677, 4073, 3803, 3670, 3520, 1572, 1223, 3776, 3558, 1450, 1353}   # reviewed 2026-12-15, unrelated (not overlapping): add them here to keep the output short
-for q in ('"mark as read"', "unread sync", "read status companion", "free heap", "memory stats"):
+for q in ('"mark as read"', "unread sync", "read status companion", "free heap", "memory stats",
+          "BLE MTU fragment", "BLE MTU 23"):
     try:
         r = get("https://api.github.com/search/issues?per_page=5&sort=updated&q=" +
                 urllib.parse.quote(f"repo:meshcore-dev/MeshCore {q}"))

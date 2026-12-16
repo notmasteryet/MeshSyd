@@ -137,7 +137,7 @@ void UITask::buildHome() {
     g_feed_chip = fc;
   }
 #endif
-  bool conn = hasConnection();
+  bool conn = bleConnected();
   if (isBluetoothEnabled()) label(sb, I_BT, &icons_14, conn ? C_ACCENT : C_TXT3);
   uint16_t mv = getBattMilliVolts();
   int pct = batt_percent(mv);

@@ -92,9 +92,10 @@ pio pkg exec -p tool-esptoolpy -- esptool.py --port <PORT> write_flash 0 backup-
 ## First run
 
 1. The splash screen is followed by **Home**.
-2. The Bluetooth PIN (123456) shows on Home until a phone connects. Pair the MeshCore app, or the MeshSyd app,
-   with it. After updating from 0.8 or older, forget the device in the phone's Bluetooth settings and pair
-   again: the Bluetooth stack changed (NimBLE) and old pairings don't carry over.
+2. The Bluetooth PIN shows on Home until a phone connects (and in Settings). Unless a PIN was set from the app,
+   it's a new random one at every boot. Pair the MeshCore app, or the MeshSyd app, with it. After updating
+   from 0.8 or older, forget the device in the phone's Bluetooth settings and pair again: the Bluetooth stack
+   changed (NimBLE) and old pairings don't carry over.
 3. The app sets the region radio preset and the clock. With a DS3231 the time is stored there and
    is right on every boot. Without an RTC, the clock shows dimmed as *not confirmed* after a reboot
    and is taken from the mesh (three nodes that agree) until the phone sets it. Fine-tune it in

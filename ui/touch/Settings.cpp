@@ -290,7 +290,7 @@ void UITask::buildSettings() {
   {
     char bt[24];
     if (!isBluetoothEnabled()) snprintf(bt, sizeof(bt), "Off");
-    else if (hasConnection()) snprintf(bt, sizeof(bt), "Connected");
+    else if (bleConnected()) snprintf(bt, sizeof(bt), "Connected");
     else snprintf(bt, sizeof(bt), "PIN %06lu", (unsigned long)the_mesh.getBLEPin());
     settings_row(g1, I_BT, C_AMBER, "Bluetooth", bt, false, [](lv_event_t* e) { g_ui->toggleBluetooth(); }, false);
   }
@@ -409,8 +409,9 @@ void UITask::buildSettings() {
   char nev[12]; snprintf(nev, sizeof(nev), "%d", eventCount());
   settings_row(g5, I_TOWER, C_ACCENT, "Activity", nev, false, [](lv_event_t* e) { g_ui->showActivity(); });
 #if defined(MESHSYD_HOST) && !defined(MESHSYD_HANDHELD)   // the map needs a browser (the handheld has none)
-  settings_row(g5, I_ROUTE, C_GREEN, "Trace route", "", false, [](lv_event_t* e) { g_ui->traceOpen(); });
-  settings_row(g5, I_MAP, C_GREEN, "Map", "CoreScope", true, [](lv_event_t* e) { g_ui->show(CydScreen::MapSettings); });
+  bool map = meshsyd_can_open_map();
+  settings_row(g5, I_ROUTE, C_GREEN, "Trace route", "", !map, [](lv_event_t* e) { g_ui->traceOpen(); });
+  if (map) settings_row(g5, I_MAP, C_GREEN, "Map", "CoreScope", true, [](lv_event_t* e) { g_ui->show(CydScreen::MapSettings); });
 #else
   settings_row(g5, I_ROUTE, C_GREEN, "Trace route", "", true, [](lv_event_t* e) { g_ui->traceOpen(); });
 #endif

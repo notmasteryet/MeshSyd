@@ -201,6 +201,7 @@ void meshsyd_pictures_changed();
 bool meshsyd_can_pick_picture() { return true; }
 void meshsyd_pick_picture(const uint8_t* key4) { g_link.callJava("pickPicture", meshsyd_picture_path(key4)); }
 bool meshsyd_can_scan_qr() { return true; }
+bool meshsyd_can_open_map() { return SDL_GetAndroidSDKVersion() >= 21; }   // KitKat's web view shows a blank page
 void meshsyd_scan_qr() { g_link.callJava("scanQr", ""); }
 extern "C" JNIEXPORT void JNICALL Java_com_meshsyd_app_NodeLink_nativePicturesChanged(JNIEnv*, jclass) { meshsyd_pictures_changed(); }
 

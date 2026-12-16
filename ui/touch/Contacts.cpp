@@ -267,12 +267,12 @@ void UITask::buildContactDetail() {
     if (node) action_btn(a1, I_TOWER, "Ping", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->contactPing(); });
     else action_btn(a1, I_CHART, "Telemetry", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->telemetryOpen(); });
 #if defined(MESHSYD_HOST) && !defined(MESHSYD_HANDHELD)
-    if (!person && (ci.gps_lat || ci.gps_lon))   // beside Ping / Telemetry: the community map, centered on it
+    if (!person && (ci.gps_lat || ci.gps_lon) && meshsyd_can_open_map())   // beside Ping / Telemetry: the community map, centered on it
       action_btn(a1, I_MAP, "Map", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->openMap(g_ui->detailPub()); });
 #endif
   }
 #if defined(MESHSYD_HOST) && !defined(MESHSYD_HANDHELD)
-  if ((room || person) && (ci.gps_lat || ci.gps_lon)) {   // it advertises a position: the community map, centered on it
+  if ((room || person) && (ci.gps_lat || ci.gps_lon) && meshsyd_can_open_map()) {   // it advertises a position: the community map, centered on it
     lv_obj_t* m = pair();
     action_btn(m, I_MAP, "Map", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->openMap(g_ui->detailPub()); });
   }
