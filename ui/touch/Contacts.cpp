@@ -266,12 +266,12 @@ void UITask::buildContactDetail() {
       action_btn(a1, I_CHAT, "Message", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->contactMessage(); });
     if (node) action_btn(a1, I_TOWER, "Ping", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->contactPing(); });
     else action_btn(a1, I_INFO, "Telemetry", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->telemetryOpen(); });
-#ifdef MESHSYD_HOST
+#if defined(MESHSYD_HOST) && !defined(MESHSYD_HANDHELD)
     if (!person && (ci.gps_lat || ci.gps_lon))   // beside Ping / Telemetry: the community map, centered on it
       action_btn(a1, I_TOWER, "Map", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->openMap(g_ui->detailPub()); });
 #endif
   }
-#ifdef MESHSYD_HOST
+#if defined(MESHSYD_HOST) && !defined(MESHSYD_HANDHELD)
   if ((room || person) && (ci.gps_lat || ci.gps_lon)) {   // it advertises a position: the community map, centered on it
     lv_obj_t* m = pair();
     action_btn(m, I_TOWER, "Map", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->openMap(g_ui->detailPub()); });
