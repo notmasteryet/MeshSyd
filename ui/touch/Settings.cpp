@@ -408,7 +408,12 @@ void UITask::buildSettings() {
   lv_obj_t* g5 = group_box(body);
   char nev[12]; snprintf(nev, sizeof(nev), "%d", eventCount());
   settings_row(g5, I_TOWER, C_ACCENT, "Activity", nev, false, [](lv_event_t* e) { g_ui->showActivity(); });
+#ifdef MESHSYD_HOST
+  settings_row(g5, I_SIGNAL, C_GREEN, "Trace route", "", false, [](lv_event_t* e) { g_ui->traceOpen(); });
+  settings_row(g5, I_TOWER, C_GREEN, "Map", "CoreScope", true, [](lv_event_t* e) { g_ui->show(CydScreen::MapSettings); });
+#else
   settings_row(g5, I_SIGNAL, C_GREEN, "Trace route", "", true, [](lv_event_t* e) { g_ui->traceOpen(); });
+#endif
 
 #ifdef MESHSYD_HOST
   {   // MQTT feed: its own screen

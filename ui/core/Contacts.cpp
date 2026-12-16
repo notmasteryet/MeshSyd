@@ -204,7 +204,39 @@ void UITask::contactNameEntered(const char* name) {
   }
   strncpy(_new_ct_name, name, sizeof(_new_ct_name) - 1);
   _new_ct_name[sizeof(_new_ct_name) - 1] = 0;
+  if (_new_ct_has_key) { _new_ct_has_key = false; show(CydScreen::ContactType); return; }   // pasted key
   show(CydScreen::ContactKey);
+}
+
+// Pasted text: a contact (or channel) link as their app shares it, else a public key (64 hex digits, spaces
+// and line breaks allowed in between): its name is asked, then its type.
+void UITask::addContactFromText(const char* text) {
+  if (!text || !*text) { toast("The clipboard is empty"); return; }
+  const char* l = strstr(text, "meshcore://");
+  if (l) {
+    char url[400];
+    int n = 0;
+    while (l[n] && !isspace((unsigned char)l[n]) && n < (int)sizeof(url) - 1) { url[n] = l[n]; n++; }
+    url[n] = 0;
+    openLink(url);
+    return;
+  }
+  char hex[65]; int n = 0;   // the first run of 64 hex digits (whitespace between them skipped)
+  for (const char* p = text; *p && n < 64; p++) {
+    if (isxdigit((unsigned char)*p)) hex[n++] = *p;
+    else if (!isspace((unsigned char)*p)) n = 0;
+  }
+  hex[n] = 0;
+  if (n < 64 || !parse_hex(hex, _new_ct_key, 32)) {   // say what it was: a format to learn
+    char t[96];
+    snprintf(t, sizeof(t), "Not a contact link or key: %.60s", text);
+    for (char* p = t; *p; p++) if (*p == '\n' || *p == '\r') *p = ' ';
+    toast(t);
+    return;
+  }
+  if (the_mesh.lookupContactByPubKey(_new_ct_key, 32)) { toast("Already in contacts"); return; }
+  _new_ct_has_key = true;
+  show(CydScreen::ContactName);
 }
 
 void UITask::contactKeyEntered(const char* key) {

@@ -420,6 +420,12 @@ void UITask::show(CydScreen s) {
     case CydScreen::Activity:     buildActivity(); break;
     case CydScreen::MsgInfo:      buildMsgInfo(); break;
     case CydScreen::Neighbors:    buildNeighbors(); break;
+#ifdef MESHSYD_HOST
+    case CydScreen::MapSettings:  buildMapSettings(); break;
+    case CydScreen::MapUrl:       buildMapUrl(); break;
+#else
+    case CydScreen::MapSettings: case CydScreen::MapUrl: break;
+#endif
   }
   if (rebuild && nmarks) { lv_obj_update_layout(lv_scr_act()); uint16_t idx = 0; scroll_walk(lv_scr_act(), idx, marks, nmarks, 6, false); }
   _dirty = false;
@@ -586,7 +592,7 @@ bool UITask::isTypingScreen() const {
          _screen == CydScreen::RadioSettings || _screen == CydScreen::RptPassword ||
          _screen == CydScreen::CliInput || _screen == CydScreen::PathInput ||
          _screen == CydScreen::ChannelName || _screen == CydScreen::ChannelKey ||
-         _screen == CydScreen::ContactName || _screen == CydScreen::ContactKey || g_modal;
+         _screen == CydScreen::ContactName || _screen == CydScreen::ContactKey || _screen == CydScreen::MapUrl || g_modal;
 }
 
 void UITask::loop() {

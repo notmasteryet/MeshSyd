@@ -65,6 +65,36 @@ static void conv_set_last(CydConv& c, const CydMsg& m) {
 
 static bool conv_id(const CydConv& c, uint8_t& kind, uint8_t id[6]);   // (below: read on both sides)
 
+// ---- packet IDs: MeshCore's packet hash (SHA-256 of type + payload, 8 bytes), one per packet: a DM sent
+// twice has two. Kept in RAM for Details; the same ID an observer publishes and an analyzer lists.
+static uint32_t id_key(const CydMsg& m) { return (m.ts * 2654435761u) ^ (uint32_t(m.conv) << 1) ^ m.out; }
+
+void UITask::noteMsgId(const CydMsg& m, const uint8_t* h) {
+  uint32_t k = id_key(m);
+  for (const MsgId& x : _ids) if (x.key == k && memcmp(x.h, h, 8) == 0) return;   // (copies, repeats)
+  MsgId& x = _ids[_ids_head];
+  _ids_head = uint8_t((_ids_head + 1) % 48);
+  x.key = k; memcpy(x.h, h, 8);
+  if (_screen == CydScreen::MsgInfo) _dirty = true;
+}
+
+int UITask::idLines(const CydMsg* m, char (*lines)[96], uint8_t* kinds, int n, int max) const {
+  uint32_t k = id_key(*m);
+  int c = 0;
+  for (const MsgId& x : _ids) if (x.key == k) c++;
+  if (!c || n >= max) return n;
+  char ids[96] = ""; size_t l = 0;
+  for (int i = 0; i < 48; i++) {   // oldest first (DM attempts in order)
+    const MsgId& x = _ids[(_ids_head + i) % 48];
+    if (x.key != k || l + 20 > sizeof(ids)) continue;
+    l += snprintf(ids + l, sizeof(ids) - l, "%s%02X%02X%02X%02X%02X%02X%02X%02X", l ? ", " : "",
+                  x.h[0], x.h[1], x.h[2], x.h[3], x.h[4], x.h[5], x.h[6], x.h[7]);
+  }
+  kinds[n] = 0;
+  snprintf(lines[n++], 96, "%s %s", c > 1 ? "Packet IDs" : "Packet ID", ids);
+  return n;
+}
+
 void UITask::addMsg(int conv, bool out, const char* sender, const char* text, uint32_t ts, uint32_t ack, uint8_t status, bool quiet) {
   if (conv < 0) return;
   if (_msg_count == CYD_MAX_MSGS) {

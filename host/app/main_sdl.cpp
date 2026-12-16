@@ -354,6 +354,7 @@ struct Script {
       pos++; resume_at = now + 100; return true;
     }
     if (c == "link" && w.size() > 1) { ui_task.openLink(w[1].c_str()); pos++; resume_at = now + 200; return true; }
+    if (c == "pastecontact" && w.size() > 1) { ui_task.addContactFromText(w[1].c_str()); pos++; resume_at = now + 200; return true; }
     if (c == "hwkb") { ui_task.setHardwareKeyboard(num(1) != 0); pos++; resume_at = now + 100; return true; }
     if (c == "textsize") { ui_task.prefs().text_size = uint8_t(num(1)); pos++; resume_at = now + 400; return true; }   // index, as Settings
 #ifdef MESHSYD_HANDHELD
@@ -416,6 +417,18 @@ extern "C" EMSCRIPTEN_KEEPALIVE void meshsyd_web_pictures_changed() { meshsyd_pi
 #ifndef __ANDROID__
 void meshsyd_notify(const char*, const char*) {}   // desktop: no system notifications (yet)
 static void meshsyd_keep_awake(bool) {}            // desktop: the computer's own power settings
+void meshsyd_open_map(const char* maps, const char*) {   // desktop / browser: one map, in the system browser
+  // "first\nname\turl\n...": the first map, or the one given (a contact's position: one that can center on it)
+  std::string m(maps ? maps : "");
+  int first = atoi(m.c_str());
+  size_t p = m.find('\n');
+  for (int i = 0; p != std::string::npos; i++) {
+    size_t e = m.find('\n', p + 1), t = m.find('\t', p + 1);
+    if (t == std::string::npos || (e != std::string::npos && t > e)) break;
+    if (i == (first < 0 ? 0 : first)) { SDL_OpenURL(m.substr(t + 1, e - t - 1).c_str()); return; }
+    p = e;
+  }
+}
 #else
 void meshsyd_keep_awake(bool on);                  // android_glue.cpp: CPU + Wi-Fi locks
 void meshsyd_ime_kind(int kind);                   // android_glue.cpp: the keyboard's input type
@@ -872,7 +885,8 @@ static int run(int argc, char** argv) {
       if (pics != meshsyd_pictures_generation()) { pics = meshsyd_pictures_generation(); ui_task.show(ui_task.screen()); }
     }
 #ifdef __ANDROID__
-    { std::string url; if (androidTakeLink(&url)) ui_task.openLink(url.c_str()); }   // camera-scanned QR
+    { std::string url;   // camera-scanned QR / a meshcore:// link; "paste:" the clipboard (Contacts > + > Paste)
+      if (androidTakeLink(&url)) { if (!url.compare(0, 6, "paste:")) ui_task.addContactFromText(url.c_str() + 6); else ui_task.openLink(url.c_str()); } }
 #endif
     syncTextSize(win, ren);
     syncTextInput(win, ren);
@@ -945,7 +959,9 @@ EM_JS(void, web_clipboard_read, (), {
     HEAPU8.set(n, p); Module._meshsyd_web_paste(p); Module._free(p);
   }).catch((e) => console.warn('clipboard', e));
 });
-void meshsyd_paste() { web_clipboard_read(); }
+static bool g_paste_contact = false;   // the clipboard read is for Contacts > + > Paste
+void meshsyd_paste() { g_paste_contact = false; web_clipboard_read(); }
+void meshsyd_paste_contact() { g_paste_contact = true; web_clipboard_read(); }
 // Copy, cut and paste in text fields: the page's copy/cut/paste events (web/meshsyd.js) call these.
 extern "C" {
 // The browser's Back (web/meshsyd.js): the app's back, as the BOOT button; 0 = nothing to go back to (the page
@@ -955,7 +971,10 @@ EMSCRIPTEN_KEEPALIVE int meshsyd_web_back() {
   user_btn.pending = BUTTON_EVENT_CLICK;
   return 1;
 }
-EMSCRIPTEN_KEEPALIVE void meshsyd_web_paste(const char* utf8) { if (ui_task.textInputActive() && utf8) ui_task.textInput(utf8); }
+EMSCRIPTEN_KEEPALIVE void meshsyd_web_paste(const char* utf8) {
+  if (g_paste_contact) { g_paste_contact = false; ui_task.addContactFromText(utf8); return; }
+  if (ui_task.textInputActive() && utf8) ui_task.textInput(utf8);
+}
 EMSCRIPTEN_KEEPALIVE const char* meshsyd_web_copy(int cut) {   // the open field's text, or null
   static std::string held;
   const char* t = ui_task.textInputActive() ? ui_task.textValue() : nullptr;
@@ -967,6 +986,16 @@ EMSCRIPTEN_KEEPALIVE const char* meshsyd_web_copy(int cut) {   // the open field
 }
 #else
 void meshsyd_copy(const char* text) { SDL_SetClipboardText(text ? text : ""); }   // Android: the system clipboard
+#ifdef __ANDROID__
+void meshsyd_paste_contact_android();   // android_glue.cpp: the activity reads the clipboard, then "paste:..."
+void meshsyd_paste_contact() { meshsyd_paste_contact_android(); }
+#else
+void meshsyd_paste_contact() {
+  char* c = SDL_GetClipboardText();
+  ui_task.addContactFromText(c ? c : "");
+  if (c) SDL_free(c);
+}
+#endif
 void meshsyd_paste() {
   if (!ui_task.textInputActive()) return;
   if (char* c = SDL_GetClipboardText()) { if (*c) ui_task.textInput(c); SDL_free(c); }

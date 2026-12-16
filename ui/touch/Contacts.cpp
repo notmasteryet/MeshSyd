@@ -12,16 +12,21 @@ void UITask::buildContacts() {
   lv_obj_t* tb = title_bar(root, "Contacts");
   icon_btn(tb, I_TOWER, 30, 26, C_CARD2, C_ACCENT, [](lv_event_t* e) { share_me_modal(); }, nullptr);
 #ifdef MESHSYD_HOST
-  if (meshsyd_can_scan_qr())   // a camera: scan their QR code, or type the key
-    icon_btn(tb, I_PLUS, 30, 26, C_CARD2, C_ACCENT, [](lv_event_t* e) {
-      static const char* const names[] = { "Scan QR code", "Enter the key" };
-      choice_modal("Add contact", "Scan the QR code their MeshCore app shows (Share contact), or type the key.", names, 2,
-                   [](lv_event_t* e) {
-        close_modal();
-        if ((intptr_t)lv_event_get_user_data(e) == 0) meshsyd_scan_qr(); else g_ui->show(CydScreen::ContactName);
-      });
-    }, nullptr);
-  else
+  icon_btn(tb, I_PLUS, 30, 26, C_CARD2, C_ACCENT, [](lv_event_t* e) {   // scan their QR code, paste, or type the key
+    static const char* const qr[] = { "Scan QR code", "Paste from clipboard", "Enter the key" };
+    bool cam = meshsyd_can_scan_qr();
+    choice_modal("Add contact", cam ? "Scan the QR code their MeshCore app shows (Share contact), paste their contact "
+                                      "link or key, or type the key."
+                                    : "Paste their contact link (Share contact) or public key, or type the key.",
+                 cam ? qr : qr + 1, cam ? 3 : 2, [](lv_event_t* e) {
+      close_modal();
+      int k = (int)(intptr_t)lv_event_get_user_data(e) + (meshsyd_can_scan_qr() ? 0 : 1);
+      if (k == 0) meshsyd_scan_qr();
+      else if (k == 1) meshsyd_paste_contact();
+      else g_ui->show(CydScreen::ContactName);
+    });
+  }, nullptr);
+  if (false)
 #endif
   icon_btn(tb, I_PLUS, 30, 26, C_CARD2, C_ACCENT, nav_cb, (void*)(intptr_t)CydScreen::ContactName);
 
@@ -261,7 +266,17 @@ void UITask::buildContactDetail() {
       action_btn(a1, I_CHAT, "Message", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->contactMessage(); });
     if (node) action_btn(a1, I_TOWER, "Ping", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->contactPing(); });
     else action_btn(a1, I_INFO, "Telemetry", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->telemetryOpen(); });
+#ifdef MESHSYD_HOST
+    if (!person && (ci.gps_lat || ci.gps_lon))   // beside Ping / Telemetry: the community map, centered on it
+      action_btn(a1, I_TOWER, "Map", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->openMap(g_ui->detailPub()); });
+#endif
   }
+#ifdef MESHSYD_HOST
+  if ((room || person) && (ci.gps_lat || ci.gps_lon)) {   // it advertises a position: the community map, centered on it
+    lv_obj_t* m = pair();
+    action_btn(m, I_TOWER, "Map", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->openMap(g_ui->detailPub()); });
+  }
+#endif
   lv_obj_t* a2 = pair();
   action_btn(a2, I_SYNC, "Reset path", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->contactResetPath(); });
   action_btn(a2, I_SIGNAL, "Edit path", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->pathEditOpen(); });

@@ -75,3 +75,6 @@ uint32_t rpt_now(const CydRpt& t);
 long rpt_clock_off(uint32_t rn, char* out, size_t n);
 extern lv_obj_t* g_rpt_clk_lbl;
 void time_refresh_label();
+#ifdef MESHSYD_HOST
+void map_url_submit(const char* text);   // Map.cpp: input mode 17
+#endif

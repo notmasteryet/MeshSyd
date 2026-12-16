@@ -57,7 +57,7 @@ void update_count() {
 // screen user_data = input mode: 1 message, 2 node name, 3 admin password, 4 console command
 void submit_text() {
   if (!g_ta) return;
-  static char buf[CYD_MSG_LEN];
+  static char buf[256];   // (a message: CYD_MSG_LEN, its field's limit; a URL: longer)
   strncpy(buf, lv_textarea_get_text(g_ta), sizeof(buf) - 1);
   buf[sizeof(buf) - 1] = 0;
   int mode = (int)(intptr_t)lv_obj_get_user_data(lv_scr_act());
@@ -65,12 +65,15 @@ void submit_text() {
   while (n && buf[n - 1] == ' ') buf[--n] = 0;
   // empty allowed: password (guest), route (direct), channel key (generate one), region (none), search (all),
   // MQTT field (clears a user / password; the feed checks the others)
-  if (!n && mode != 3 && mode != 5 && mode != 7 && mode != 10 && mode != 11 && mode != 12 && mode != 16) return;
+  if (!n && mode != 3 && mode != 5 && mode != 7 && mode != 10 && mode != 11 && mode != 12 && mode != 16 && mode != 17) return;
   g_ta = nullptr; g_count = nullptr;
   switch (mode) {
     case 1: { uint8_t r = g_route; g_route = CYD_ROUTE_AUTO; g_ui->sendCompose(buf, r); break; }
     case 2: g_ui->setNodeName(buf); g_ui->show(g_ui->rptMode() ? CydScreen::Settings : CydScreen::NodeInfo); break;
     case 16: g_ui->rptSetPassword(buf); memset(buf, 0, sizeof(buf)); g_ui->show(CydScreen::Settings); break;
+#ifdef MESHSYD_HOST
+    case 17: map_url_submit(buf); break;   // a map URL (Map.cpp)
+#endif
     case 3: g_ui->submitLogin(buf); break;
     case 4: g_ui->sendCli(buf); break;
     case 5: g_ui->pathEditTyped(buf); break;

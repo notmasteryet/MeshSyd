@@ -41,6 +41,7 @@ public:
   bool first = true;                   // remote: the first copy of it (other observers may send it too)
   char origin[24] = {};                // remote: the observer that heard it
   bool has_sig = false;                // remote: snr/rssi are the observer's
+  bool has_hash = false; uint8_t hash[8] = {};   // remote: the packet's ID (MeshCore packet hash)
   float getSNR() const { return snr; }
   bool isRouteDirect() const { return direct; }
   uint8_t getPathHashSize() const { return (path_len >> 6) + 1; }

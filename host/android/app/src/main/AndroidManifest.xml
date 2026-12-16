@@ -58,6 +58,10 @@
                 android:resource="@xml/usb_device_filter" />
         </activity>
         <!-- the QR scanner (zxing-android-embedded): follow the tablet's rotation -->
+        <activity android:name=".MapActivity"
+            android:label="Map"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden"
+            android:exported="false" />
         <activity android:name="com.journeyapps.barcodescanner.CaptureActivity"
             android:screenOrientation="fullSensor" tools:replace="screenOrientation" />
     </application>

@@ -68,6 +68,31 @@ public final class NodeLink {
         if (a != null) a.runOnUiThread(() -> org.libsdl.app.MeshSydEdit.setText(a, before));
     }
 
+    /** The clipboard as text (any kind of clip: plain, HTML, a link), "" if none. */
+    static String clipText(android.content.Context c) {
+        try {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) c.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+            android.content.ClipData d = cm != null ? cm.getPrimaryClip() : null;
+            if (d == null || d.getItemCount() == 0) return "";
+            CharSequence t = d.getItemAt(0).coerceToText(c);
+            return t != null ? t.toString() : "";
+        } catch (Exception e) { return ""; }
+    }
+
+    /** Contacts > + > Paste: the clipboard to the native UI ("paste:" + text, taken like a link). */
+    public static void pasteContact(String unused) {
+        MeshSydActivity a = activity;
+        if (a != null) a.runOnUiThread(() -> nativeOpenLink("paste:" + clipText(a)));
+    }
+
+    /** Settings > Map / a contact's Map: community maps in a web view (MapActivity). maps: "first\nname\turl\n...",
+     *  contacts: "key hex\tname\n..." (a map page showing one of them offers to open it here). */
+    public static void openMap(String maps, String contacts) {
+        MeshSydActivity a = activity;
+        if (a != null) a.runOnUiThread(() -> a.startActivity(new android.content.Intent(a, MapActivity.class)
+                .putExtra("maps", maps).putExtra("contacts", contacts)));
+    }
+
     /** "Stay awake" (native, "1"/"0"): hold or release the CPU and Wi-Fi locks. */
     public static void keepAwake(String on) {
         MeshSydActivity a = activity;

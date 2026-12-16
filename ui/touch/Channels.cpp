@@ -279,6 +279,9 @@ void UITask::buildSharePick() {
 static char g_link_name[32], g_link_key[72];
 static uint8_t g_link_type;
 void UITask::openLink(const char* url) {
+#ifdef MESHSYD_HOST
+  if (!strncmp(url, "meshsyd://contact/", 18)) { openContactLink(url); return; }   // from a map page
+#endif
   bool contact = !strncmp(url, "meshcore://contact/add", 22), channel = !strncmp(url, "meshcore://channel/add", 22);
   char type[8] = "1";
   if ((!contact && !channel) || !url_param(url, "name", g_link_name, sizeof(g_link_name)) ||

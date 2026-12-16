@@ -26,12 +26,14 @@ class BaseChatMesh;
 #define CYD_MSG_LEN 160
 #define CYD_CONSOLE_LEN 1536
 
-enum class CydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, Settings, EditName, ContactDetail, Login, Status, Console, CliInput, PathEdit, PathInput, ChannelName, ChannelKey, ChannelInfo, ContactName, ContactKey, ContactType, SharePick, Activity, MsgInfo, Neighbors, RegionName, ContactSearch, About, FeedInput, FeedSettings, RadioSettings, NodeInfo, Telemetry, Repeater, RptPassword, Sensor };
+enum class CydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, Settings, EditName, ContactDetail, Login, Status, Console, CliInput, PathEdit, PathInput, ChannelName, ChannelKey, ChannelInfo, ContactName, ContactKey, ContactType, SharePick, Activity, MsgInfo, Neighbors, RegionName, ContactSearch, About, FeedInput, FeedSettings, RadioSettings, NodeInfo, Telemetry, Repeater, RptPassword, Sensor, MapSettings, MapUrl };
 
 #ifdef MESHSYD_HOST
 void meshsyd_notify(const char* conv, const char* text);   // host: system notification (Android), else nothing
+void meshsyd_open_map(const char* maps, const char* contacts);   // host: community maps ("first\nname\turl\n..."; contacts "key\tname\n"): Android a web view, else the browser
 void meshsyd_present_now();   // host: draw and show the screen at once (UITask::busy)
 void meshsyd_copy(const char* text);                       // host: to the clipboard
+void meshsyd_paste_contact();   // host: the clipboard's text to UITask::addContactFromText (the browser: a moment later)
 void meshsyd_paste();   // host: the clipboard's text into the open field (the browser: a moment later)
 // MQTT feed settings (host/mqtt/MqttFeed.cpp). Fields: 0 server (host[:port]), 1 user, 2 password, 3 IATA.
 // MQTT, two sections with their own broker: the feed (read what observers heard) and the observer (publish
@@ -336,6 +338,7 @@ private:
   // add contact
   char      _new_ct_name[32] = "";
   uint8_t   _new_ct_key[32];
+  bool      _new_ct_has_key = false;   // pasted: the name is all that's left to ask
 
   // remote admin (repeaters / room servers)
   uint8_t   _admin_pub[32];           // full key of the node we're logged in to (this session)
@@ -489,6 +492,17 @@ private:
   int  seenLines(const CydMsg* m, char (*lines)[96], uint8_t* kinds, int n, int max) const;
 #endif
   bool feedPromote(int conv, const char* sender, const char* body, const mesh::Packet* pkt);
+  // packet IDs (MeshCore's packet hash, 8 bytes: what observers publish and analyzers list), for Details (RAM)
+  struct MsgId { uint32_t key; uint8_t h[8]; };
+  MsgId _ids[48] = {}; uint8_t _ids_head = 0;
+  void noteMsgId(const CydMsg& m, const uint8_t* h);
+  int  idLines(const CydMsg* m, char (*lines)[96], uint8_t* kinds, int n, int max) const;
+#ifdef MESHSYD_HOST
+  struct RxId { uint32_t ms, sts; uint8_t type, a, h[8]; };   // heard by our radio before its message arrived
+  RxId _rxid[8] = {}; uint8_t _rxid_next = 0;
+  bool rxIdMatch(const RxId& r);
+  void rxIdFlush(int conv);
+#endif
   int  totalUnread() const;
   void dropMsg(int slot);              // wipe one ring slot (stops its DM retry)
   void makeRoom();                     // ring full: free the oldest slot without emptying a quiet chat
@@ -618,6 +632,8 @@ public:
   void onFeedEcho(uint32_t ui_tag, const mesh::Packet* pkt) override;
   void onFeedAck(uint32_t ack_crc, const mesh::Packet* pkt) override;
   void onFeedDm(uint8_t src_hash, const mesh::Packet* pkt) override;
+  void onSentId(uint32_t ui_tag, const uint8_t* hash) override;
+  void onRxId(uint8_t type, uint8_t a, uint32_t sts, const uint8_t* hash) override;
 #endif
   void onTraceRecv(mesh::Packet *pkt, uint32_t tag, uint32_t auth_code, uint8_t flags,
                    const uint8_t *path_snrs, const uint8_t *path_hashes, uint8_t path_len) override;
@@ -659,6 +675,7 @@ public:
   void joinChannelFromText(const char* text);
   void openLink(const char* url);   // meshcore://contact/add?... or channel/add?... (asks first)
   void addContactFromLink(const char* name, const char* hex_key, uint8_t type);
+  void addContactFromText(const char* text);   // the clipboard: a meshcore:// link, or a 64-hex public key
   void messageContact(int contact_idx);   // straight to the chat (pocket: hold a contact)
   const char* nodeName() const { return _node_prefs ? _node_prefs->node_name : ""; }
   void adminOpen(CydScreen target);
@@ -767,6 +784,12 @@ public:
   void buildStatus();
   void buildTelemetry();
   void buildSensor();
+#ifdef MESHSYD_HOST
+  void buildMapSettings();
+  void buildMapUrl();
+  void openMap(const uint8_t* contact_pub);      // the community map, centered on a contact (or our node)
+  bool openContactLink(const char* url);         // meshsyd://contact/<key hex>: a map page's node
+#endif
   void buildConsole();
   void buildCliInput();
   void buildPathEdit();

@@ -157,6 +157,7 @@ int UITask::msgInfo(char (*lines)[96], uint8_t* kinds, int max) const {
     else if (m->route == 3) snprintf(lines[n++], 96, "Received %s via MQTT \xC2\xB7 our radio missed it", hm);
     else snprintf(lines[n++], 96, "Received %s", hm);
     if (m->snr4) { kinds[n] = 0; snprintf(lines[n++], 96, "SNR %.1f dB", m->snr4 / 4.0f); }
+    n = idLines(m, lines, kinds, n, max);
     if (m->tag == 1 && n < max) {
       char f[16]; fmt_fei((int32_t)m->ack, f, sizeof(f));
       kinds[n] = 0;
@@ -182,6 +183,7 @@ int UITask::msgInfo(char (*lines)[96], uint8_t* kinds, int max) const {
   else if (m->status == 2) snprintf(lines[n++], 96, "Delivered \xE2\x9C\x93");
   else if (m->status == 4) snprintf(lines[n++], 96, "Not confirmed after %u attempt%s", m->attempts, m->attempts == 1 ? "" : "s");
   else snprintf(lines[n++], 96, "Sending\xE2\x80\xA6");
+  n = idLines(m, lines, kinds, n, max);
   // the history, oldest first
   uint32_t t0 = 0; bool any = false;
   for (int i = 0; i < CYD_MAX_HEARD && n < max; i++) {
@@ -308,6 +310,11 @@ void UITask::dmReceived(mesh::Packet* pkt, const ContactInfo& from, uint32_t sen
   } else
   addMsg(k, false, from.name, text, clock_valid() ? now_epoch() : sender_timestamp, 0, 0);
   noteArrival(pkt);
+#ifndef MESHSYD_HOST
+  if (pkt) { uint8_t h[MAX_HASH_SIZE]; pkt->calculatePacketHash(h); noteMsgId(_msgs[(_msg_head + CYD_MAX_MSGS - 1) % CYD_MAX_MSGS], h); }
+#else
+  if (!author) rxIdFlush(k);   // our radio's log had its ID already
+#endif
 #ifdef MESHSYD_HOST
   if (!author) feedDmFlush(k);   // observers' copies that came before ours
 #endif
@@ -346,6 +353,11 @@ void UITask::onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& cd, const c
   }
 #endif
   addMsg(k, false, sender, body, now_epoch(), 0, 0);
+#ifndef MESHSYD_HOST
+  if (pkt) { uint8_t h[MAX_HASH_SIZE]; pkt->calculatePacketHash(h); noteMsgId(_msgs[(_msg_head + CYD_MAX_MSGS - 1) % CYD_MAX_MSGS], h); }
+#else
+  if (pkt) { _msgs[(_msg_head + CYD_MAX_MSGS - 1) % CYD_MAX_MSGS].sts = pkt->sent_ts; rxIdFlush(k); }
+#endif
   if (convMuted(k)) {   // stored, nothing else
 #ifdef MESHSYD_HOST
     if (pkt) _msgs[(_msg_head + CYD_MAX_MSGS - 1) % CYD_MAX_MSGS].sts = pkt->sent_ts;

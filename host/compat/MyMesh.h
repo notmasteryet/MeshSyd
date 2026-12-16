@@ -80,6 +80,10 @@ public:
     virtual void onFeedEcho(uint32_t ui_tag, const mesh::Packet* pkt) {}
     virtual void onFeedAck(uint32_t ack_crc, const mesh::Packet* pkt) {}
     virtual void onFeedDm(uint8_t src_hash, const mesh::Packet* pkt) {}
+    // packet IDs (MeshCore packet hash, 8 bytes): one of ours (tag), or a message packet our radio heard
+    // (type GRP_TXT: a = channel index, sts = sender's timestamp; TXT_MSG to us: a = sender's key hash)
+    virtual void onSentId(uint32_t ui_tag, const uint8_t* hash) {}
+    virtual void onRxId(uint8_t type, uint8_t a, uint32_t sts, const uint8_t* hash) {}
     // An advert or trace the node's radio heard (from its raw rx log); path_len as in the packet header.
     virtual void onOverheard(uint8_t type, uint8_t path_len, const uint8_t* path, const uint8_t* pl, size_t n, int8_t snr4) {}
     virtual bool onUnhandledResponse(const ContactInfo& from, uint32_t tag, const uint8_t* data, uint8_t len) { return false; }
@@ -159,6 +163,7 @@ public:
   // The node's GPS: 0 = none (no "gps" setting), 1 = off, 2 = on, no fix yet, 3 = fix (lat/lon deg, alt m,
   // age_s since the fix was read).
   int uiGps(double* lat, double* lon, double* alt, uint32_t* age_s) const;
+  bool uiSelfPos(double& lat, double& lon) const;   // the node's position: its GPS fix, else the advertised one
   bool uiSetGps(bool on);   // the node's "gps" setting (local to the node; nothing is transmitted)
   int uiImportKey(const uint8_t key[64]);
   bool uiSetDefaultScope(const char* name);       // region; empty = none (node fw with flood scopes)
@@ -231,6 +236,7 @@ private:
   uint32_t _next_gps = 0, _next_vars = 0, _gps_ms = 0;   // GPS: poll self telemetry while the node has one
   int8_t _gps_set = -1;   // the node's "gps" setting: -1 none, 0 off, 1 on
   bool _gps_fix = false; double _gps_lat = 0, _gps_lon = 0, _gps_alt = 0;
+  double _adv_lat = 0, _adv_lon = 0;   // the position the node advertises (SELF_INFO)
   mesh::Packet _pkt;
   struct Echo {
     uint32_t tag = 0; uint8_t type = 0; uint8_t count = 0; uint32_t since = 0;

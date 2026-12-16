@@ -188,6 +188,7 @@ void androidRestart(const std::string& why) { g_link.callJava("restart", why); }
 void meshsyd_ime_kind(int kind) { g_link.callJava("imeKind", kind ? "1" : "0"); }
 void meshsyd_ime_text(const char* before) { g_link.callJava("imeText", before ? before : ""); }
 void meshsyd_keep_awake(bool on) { g_link.callJava("keepAwake", on ? "1" : "0"); }
+void meshsyd_open_map(const char* maps, const char* contacts) { g_link.callJava2("openMap", maps, contacts); }
 void meshsyd_notify(const char* conv, const char* text) {
   fprintf(stderr, "MeshSyd: message in %s\n", conv);
   g_link.callJava2("notifyMessage", conv, text);
@@ -212,6 +213,7 @@ extern "C" JNIEXPORT void JNICALL Java_com_meshsyd_app_NodeLink_nativeOpenLink(J
   { std::lock_guard<std::mutex> lk(g_link_m); g_pending_link = c; }
   env->ReleaseStringUTFChars(u, c);
 }
+void meshsyd_paste_contact_android() { g_link.callJava("pasteContact", ""); }   // comes back via nativeOpenLink
 bool androidTakeLink(std::string* url) {
   std::lock_guard<std::mutex> lk(g_link_m);
   if (g_pending_link.empty()) return false;

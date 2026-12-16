@@ -19,6 +19,7 @@ static bool same_msg(const CydMsg& m, int conv, const char* sender, const char* 
 static uint32_t seen_key(const CydMsg& m) { return (m.ts * 2654435761u) ^ (uint32_t(m.conv) << 1) ^ m.out; }
 
 void UITask::noteSeen(CydMsg& m, const mesh::Packet* pkt, uint8_t kind) {
+  if (kind == 0 && pkt->has_hash) noteMsgId(m, pkt->hash);   // (kind 1: the ACK's own packet, not the message's)
   // channel messages keep their count in the history; DMs only in RAM (attempts is the DM's send count)
   if (kind == 0 && _convs[m.conv].is_channel && m.attempts < 255) m.attempts++;
   FeedSeen& s = _seen[_seen_head];
@@ -94,6 +95,48 @@ void UITask::onFeedAck(uint32_t crc, const mesh::Packet* pkt) {
   if (!m) return;
   noteSeen(*m, pkt, 1);
   if (m->status != 2) { m->status = 2; m->hops = 0; historyChanged(); }   // route unknown (our radio didn't hear it)
+}
+
+// Our message's packet ID, once known: a channel message's at once (the app builds the same packet), a DM
+// attempt's when its packet is first heard (our radio or an observer: it can't be built here).
+void UITask::onSentId(uint32_t tag, const uint8_t* h) {
+  if (CydMsg* m = msgByTag(tag)) noteMsgId(*m, h);
+}
+
+// Our radio heard a message packet (its raw log comes before the message itself): channel (a = channel
+// index, sts = the sender's timestamp) or a DM to us (a = the sender's key hash).
+bool UITask::rxIdMatch(const RxId& r) {
+  uint32_t now = now_epoch();
+  for (int j = 0; j < _msg_count; j++) {   // newest first
+    CydMsg& m = _msgs[(_msg_head + CYD_MAX_MSGS - 1 - j) % CYD_MAX_MSGS];
+    const CydConv& c = _convs[m.conv];
+    if (m.out) continue;
+    if (r.type == PAYLOAD_TYPE_GRP_TXT) {
+      if (!c.is_channel || c.chan_idx != r.a || m.sts != r.sts) continue;
+    } else {
+      if (c.is_channel || c.pub_prefix[0] != r.a) continue;
+      if ((m.ts > now ? m.ts - now : now - m.ts) > 10) return false;
+    }
+    noteMsgId(m, r.h);
+    return true;
+  }
+  return false;
+}
+
+void UITask::onRxId(uint8_t type, uint8_t a, uint32_t sts, const uint8_t* h) {
+  RxId r; r.ms = millis(); r.sts = sts; r.type = type; r.a = a; memcpy(r.h, h, 8);
+  if (type == PAYLOAD_TYPE_GRP_TXT && rxIdMatch(r)) return;   // a repeat of one we have
+  _rxid[_rxid_next] = r;
+  _rxid_next = uint8_t((_rxid_next + 1) % 8);
+}
+
+void UITask::rxIdFlush(int conv) {
+  for (auto& r : _rxid) {
+    if (!r.ms || millis() - r.ms > 30000) continue;
+    const CydConv& c = _convs[conv];
+    if (r.type == PAYLOAD_TYPE_GRP_TXT ? (c.is_channel && c.chan_idx == r.a) : (!c.is_channel && c.pub_prefix[0] == r.a))
+      if (rxIdMatch(r)) r.ms = 0;
+  }
 }
 
 bool UITask::feedDmMatch(uint8_t src, const mesh::Packet* pkt) {

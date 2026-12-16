@@ -440,6 +440,7 @@ bool MyMesh::start(const char* app_name, NodePrefs* prefs, std::string* err) {
     _connected = false; return false;
   }
   memcpy(_self_pub, self.pub.data(), PUB_KEY_SIZE);
+  _adv_lat = self.lat; _adv_lon = self.lon;
   _max_tx = int8_t(self.max_tx_power ? self.max_tx_power : 22);
   _app_name = app_name;
   _repeat = _c.device().repeat;
@@ -702,6 +703,12 @@ int MyMesh::uiGps(double* lat, double* lon, double* alt, uint32_t* age_s) const 
   return 3;
 }
 
+bool MyMesh::uiSelfPos(double& lat, double& lon) const {
+  if (_gps_fix) { lat = _gps_lat; lon = _gps_lon; return true; }
+  if (_adv_lat != 0 || _adv_lon != 0) { lat = _adv_lat; lon = _adv_lon; return true; }
+  return false;
+}
+
 bool MyMesh::getContactByIdx(int idx, ContactInfo& out) {
   int i = idx - MAX_ANON_CONTACTS;
   if (i < 0 || i >= _num_contacts) return false;
@@ -733,6 +740,8 @@ void MyMesh::setClock(uint32_t epoch) { _c.setTime(epoch, nullptr); }
 // The node routes a DM by the path it has stored for the contact. When the UI asks for another route for
 // one message (to.out_path_len differs: zero-hop direct or flood), set it for this send and put the old
 // path back. Pushes received meanwhile (e.g. a path learned from the ACK) are queued and applied after.
+static void packet_id(uint8_t type, const uint8_t* pl, size_t n, uint8_t out[8]);   // (below)
+
 bool MyMesh::applyPath(const ContactInfo& want) {
   if (want.out_path_len == OUT_PATH_UNKNOWN) return uiResetPath(want.id.pub_key);
   return uiSetPath(want.id.pub_key, want.out_path, want.out_path_len & 63, (want.out_path_len >> 6) + 1);
@@ -764,7 +773,12 @@ bool MyMesh::sendGroupMessage(uint32_t ts, mesh::GroupChannel& ch, const char*, 
     std::vector<uint8_t> pl(1 + 2 + plain.size() + 16);
     pl[0] = _channels[idx].channel.hash[0];
     int n = mesh::Utils::encryptThenMAC(_channels[idx].channel.secret, pl.data() + 1, plain.data(), int(plain.size()));
+    uint32_t tag = _track_tag;
     echoStart(pl.data(), size_t(1 + n), nullptr);
+    if (!waitOk([&](Client::DoneCb cb) { _c.sendChannelText(uint8_t(idx), ts, t, cb); })) return false;
+    std::array<uint8_t, 8> id; packet_id(PAYLOAD_TYPE_GRP_TXT, pl.data(), size_t(1 + n), id.data());
+    defer([this, tag, id]() { if (_listener && tag) _listener->onSentId(tag, id.data()); });
+    return true;
   }
   return waitOk([&](Client::DoneCb cb) { _c.sendChannelText(uint8_t(idx), ts, t, cb); });
 }
@@ -816,6 +830,13 @@ int MyMesh::uiAddContact(const char* name, const uint8_t* pub_key, uint8_t type)
 bool MyMesh::uiAdvert(bool flood) {
   if (_track_type == PAYLOAD_TYPE_ADVERT) echoStart(nullptr, 0, nullptr);
   return waitOk([&](Client::DoneCb cb) { _c.sendAdvert(flood, cb); });
+}
+
+// MeshCore's packet hash (Packet::calculatePacketHash): SHA-256 of the type, then the payload; first 8 bytes.
+static void packet_id(uint8_t type, const uint8_t* pl, size_t n, uint8_t out[8]) {
+  std::vector<uint8_t> b(1 + n);
+  b[0] = type; memcpy(b.data() + 1, pl, n);
+  mesh::Utils::sha256(out, 8, b.data(), int(b.size()));
 }
 
 void MyMesh::echoStart(const uint8_t* payload, size_t len, const uint8_t* prefix2) {
@@ -874,8 +895,10 @@ void MyMesh::onFeedPacket(const uint8_t* raw, size_t len, const std::string& ori
   bool first = true;
   for (uint32_t s : _feed_seen) if (s == hv) first = false;
   std::string pth((const char*)path, path_bytes > 64 ? 64 : path_bytes);
-  auto remote_pkt = [first, origin, path_len, pth, snr4, rssi](mesh::Packet& p) {
+  std::array<uint8_t, 8> id; packet_id(type, pl, n, id.data());
+  auto remote_pkt = [first, origin, path_len, pth, snr4, rssi, id](mesh::Packet& p) {
     p.remote = true; p.first = first;
+    p.has_hash = true; memcpy(p.hash, id.data(), 8);
     snprintf(p.origin, sizeof(p.origin), "%s", origin.c_str());
     p.path_len = path_len; memcpy(p.path, pth.data(), pth.size());
     p.has_sig = snr4 != -128; p.snr = snr4 / 4.0f; p.rssi = rssi;
@@ -896,8 +919,11 @@ void MyMesh::onFeedPacket(const uint8_t* raw, size_t len, const std::string& ori
       for (int k = 0; k < 6; k++) {
         Echo& e = _echo[(_echo_next + 5 - k) % 6];
         if (!e.tag || e.type != PAYLOAD_TYPE_TXT_MSG || now - e.since > 120000 || e.prefix[0] != pl[0]) continue;
-        if (e.payload.empty()) e.payload.assign(pl, pl + n);
-        else if (e.payload.size() != n || memcmp(e.payload.data(), pl, n) != 0) continue;
+        if (e.payload.empty()) {   // this attempt's packet, first heard here: its ID
+          e.payload.assign(pl, pl + n);
+          uint32_t t = e.tag;
+          defer([this, t, id]() { if (_listener) _listener->onSentId(t, id.data()); });
+        } else if (e.payload.size() != n || memcmp(e.payload.data(), pl, n) != 0) continue;
         seen();
         uint32_t tag = e.tag;
         defer([this, tag, remote_pkt]() { mesh::Packet p; remote_pkt(p); if (_listener) _listener->onFeedEcho(tag, &p); });
@@ -952,6 +978,22 @@ void MyMesh::onRawRx(int8_t snr4, int8_t rssi, const uint8_t* raw, size_t len) {
       if (_listener) _listener->onOverheard(type, path_len, p.data(), q.data(), q.size(), snr4);
     });
   }
+  if (type == PAYLOAD_TYPE_TXT_MSG && n > 4 && pl[0] == _self_pub[0] && pl[1] != _self_pub[0]) {   // a DM to us
+    std::array<uint8_t, 8> id; packet_id(type, pl, n, id.data());
+    uint8_t src = pl[1];
+    defer([this, src, id]() { if (_listener) _listener->onRxId(PAYLOAD_TYPE_TXT_MSG, src, 0, id.data()); });
+  } else if (type == PAYLOAD_TYPE_GRP_TXT && n > 1 + 2 + 16 && n <= 256) {   // a channel message: which, and its time
+    for (int k = 0; k < MAX_GROUP_CHANNELS; k++) {
+      if (!_chan_used[k] || _channels[k].channel.hash[0] != pl[0]) continue;
+      uint8_t plain[256];
+      int m = mesh::Utils::MACThenDecrypt(_channels[k].channel.secret, plain, pl + 1, int(n - 1));
+      if (m < 6) continue;
+      uint32_t sts; memcpy(&sts, plain, 4);
+      std::array<uint8_t, 8> id; packet_id(type, pl, n, id.data());
+      defer([this, k, sts, id]() { if (_listener) _listener->onRxId(PAYLOAD_TYPE_GRP_TXT, uint8_t(k), sts, id.data()); });
+      break;
+    }
+  }
   uint32_t now = millis();
   for (auto& e : _echo) {
     if (!e.tag || e.type != type || now - e.since > 120000) continue;
@@ -959,6 +1001,11 @@ void MyMesh::onRawRx(int8_t snr4, int8_t rssi, const uint8_t* raw, size_t len) {
       if (type == PAYLOAD_TYPE_TXT_MSG && !(n > 2 && pl[0] == e.prefix[0] && pl[1] == e.prefix[1])) continue;
       if (type == PAYLOAD_TYPE_ADVERT && !(n > PUB_KEY_SIZE && memcmp(pl, _self_pub, PUB_KEY_SIZE) == 0)) continue;
       e.payload.assign(pl, pl + n);
+      if (type == PAYLOAD_TYPE_TXT_MSG) {   // this DM attempt's packet: its ID
+        std::array<uint8_t, 8> id; packet_id(type, pl, n, id.data());
+        uint32_t t = e.tag;
+        defer([this, t, id]() { if (_listener) _listener->onSentId(t, id.data()); });
+      }
     } else if (e.payload.size() != n || memcmp(e.payload.data(), pl, n) != 0) continue;
     if (e.count < 255) e.count++;
     uint32_t tag = e.tag; uint8_t cnt = e.count;
