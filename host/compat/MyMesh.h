@@ -83,7 +83,11 @@ public:
     // packet IDs (MeshCore packet hash, 8 bytes): one of ours (tag), or a message packet our radio heard
     // (type GRP_TXT: a = channel index, sts = sender's timestamp; TXT_MSG to us: a = sender's key hash)
     virtual void onSentId(uint32_t ui_tag, const uint8_t* hash) {}
-    virtual void onRxId(uint8_t type, uint8_t a, uint32_t sts, const uint8_t* hash) {}
+    virtual void onRxId(uint8_t type, uint8_t a, uint32_t sts, const uint8_t* hash, uint8_t path_len, const uint8_t* path) {}
+    // MQTT feed, every packet: an observer (name; okey = its key's first 6 bytes, or null) heard it, with this
+    // path (path_len as in the header). advert_key: a zero-hop advert's sender (the observer heard it directly).
+    virtual void onFeedHeard(const char* origin, const uint8_t* okey, uint8_t path_len, const uint8_t* path,
+                             const uint8_t* advert_key, int8_t snr4, int8_t rssi, bool sig) {}
     // An advert or trace the node's radio heard (from its raw rx log); path_len as in the packet header.
     virtual void onOverheard(uint8_t type, uint8_t path_len, const uint8_t* path, const uint8_t* pl, size_t n, int8_t snr4) {}
     virtual bool onUnhandledResponse(const ContactInfo& from, uint32_t tag, const uint8_t* data, uint8_t len) { return false; }
@@ -247,7 +251,8 @@ private:
   uint32_t _track_tag = 0; uint8_t _track_type = 0;
   void echoStart(const uint8_t* payload, size_t len, const uint8_t* prefix2);
   void onRawRx(int8_t snr4, int8_t rssi, const uint8_t* raw, size_t len);
-  void onFeedPacket(const uint8_t* raw, size_t len, const std::string& origin, int8_t snr4, int8_t rssi);   // MQTT feed
+  void onFeedPacket(const uint8_t* raw, size_t len, const std::string& origin, const std::string& origin_id,
+                    int8_t snr4, int8_t rssi);   // MQTT feed
   // payload hashes seen (several observers send the same packet) and payload+observer hashes (each observer once)
   uint32_t _feed_seen[32] = {}, _feed_seen_o[64] = {}; uint8_t _feed_next = 0, _feed_next_o = 0;
   uint8_t _self_pub[PUB_KEY_SIZE] = {};

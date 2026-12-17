@@ -46,7 +46,7 @@ struct ObsIdentity {
   bool operator==(const ObsIdentity& o) const { return id == o.id && name == o.name && model == o.model && fw == o.fw && radio == o.radio; }
 };
 
-struct FeedPacket { std::vector<uint8_t> raw; std::string origin; float snr = 0; int rssi = 0; bool has_sig = false; };   // SNR/RSSI: as the observer heard it
+struct FeedPacket { std::vector<uint8_t> raw; std::string origin, origin_id; float snr = 0; int rssi = 0; bool has_sig = false; };   // origin_id: the observer's key (hex)   // SNR/RSSI: as the observer heard it
 
 class MqttFeed {
 public:

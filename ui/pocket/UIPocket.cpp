@@ -845,27 +845,12 @@ void UITask::buildConversation() {
     lv_point_t sz;
     lv_txt_get_size(&sz, shown_txt, &F12, 0, 0, LV_COORD_MAX, rc ? LV_TEXT_FLAG_RECOLOR : LV_TEXT_FLAG_NONE);
     lv_obj_set_width(t, LV_MIN(sz.x + 1, DP(BW)));   // sz is in real pixels
-    char meta[40], hm[12]; fmt_hm(m.ts, hm, sizeof(hm));
-    if (m.out) {
-      char st[32];
-      if (m.status == 3) snprintf(st, sizeof(st), "failed");
-      else if (c.is_channel) {
-        if (m.echoes) snprintf(st, sizeof(st), "heard %u repeat%s", m.echoes, m.echoes == 1 ? "" : "s");
-        else snprintf(st, sizeof(st), "sent");
-      } else if (m.status == 2) {
-        if (m.hops == 1) snprintf(st, sizeof(st), "delivered \xE2\x9C\x93 \xC2\xB7 direct");
-        else if (m.hops > 1 && m.hops <= 65) snprintf(st, sizeof(st), "delivered \xE2\x9C\x93 \xC2\xB7 %u hop%s", m.hops - 1, m.hops == 2 ? "" : "s");
-        else snprintf(st, sizeof(st), "delivered \xE2\x9C\x93");
-      }
-      else if (m.status == 0) snprintf(st, sizeof(st), "sent");
-      else if (m.status == 4) snprintf(st, sizeof(st), "not confirmed");
-      else if (retryAttempt(m.tag) > 1) snprintf(st, sizeof(st), "retry %d/%d\xE2\x80\xA6", retryAttempt(m.tag), retryTotal(m.tag));
-      else if (m.echoes) snprintf(st, sizeof(st), "heard %u repeat%s", m.echoes, m.echoes == 1 ? "" : "s");
-      else snprintf(st, sizeof(st), "sending\xE2\x80\xA6");
-      snprintf(meta, sizeof(meta), "%s \xC2\xB7 %s", hm, st);
-    } else if (invite) snprintf(meta, sizeof(meta), "%s \xC2\xB7 press to join", hm);
+    char meta[56], hm[12]; fmt_hm(m.ts, hm, sizeof(hm));
+    char st[44]; uint8_t tone; msgMeta(m, st, sizeof(st), tone);   // how far it got (core/Relays.cpp)
+    if (!m.out && invite) snprintf(meta, sizeof(meta), "%s \xC2\xB7 press to join", hm);
+    else if (st[0]) snprintf(meta, sizeof(meta), "%s \xC2\xB7 %s", hm, st);
     else snprintf(meta, sizeof(meta), "%s", hm);
-    small(b, meta, m.out ? (m.status == 3 ? C_RED : m.status == 4 ? C_AMBER_TXT : C_OUT_META) : invite ? C_ACCENT : C_TXT3);
+    small(b, meta, m.out ? (tone == 2 ? C_RED : tone == 1 ? C_AMBER_TXT : C_OUT_META) : invite ? C_ACCENT : C_TXT3);
   }
   if (!shown) {
     lv_obj_t* e = label(list, c.is_channel ? "No messages on this channel yet" : "Say hello \xE2\x80\x94 messages appear here", &F12, C_TXT3);

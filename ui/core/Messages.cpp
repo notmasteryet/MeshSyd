@@ -67,7 +67,7 @@ static bool conv_id(const CydConv& c, uint8_t& kind, uint8_t id[6]);   // (below
 
 // ---- packet IDs: MeshCore's packet hash (SHA-256 of type + payload, 8 bytes), one per packet: a DM sent
 // twice has two. Kept in RAM for Details; the same ID an observer publishes and an analyzer lists.
-static uint32_t id_key(const CydMsg& m) { return (m.ts * 2654435761u) ^ (uint32_t(m.conv) << 1) ^ m.out; }
+static uint32_t id_key(const CydMsg& m) { return UITask::msgKey(m); }
 
 void UITask::noteMsgId(const CydMsg& m, const uint8_t* h) {
   uint32_t k = id_key(m);
@@ -510,7 +510,7 @@ void UITask::retryChannel(int slot) {
   if (!m->tag) m->tag = ++_tag_ctr;
   the_mesh.uiTrackNextTx(m->tag, PAYLOAD_TYPE_GRP_TXT);
   bool ok = the_mesh.sendGroupMessage(m->ack, cd.channel, the_mesh.getNodeName(), m->text, strlen(m->text));
-  if (ok) { m->status = 2; heardAdd(m->tag, HE_SENT, OUT_PATH_UNKNOWN); toast("Sent again"); }
+  if (ok) { m->status = 2; heardAdd(m->tag, HE_SENT, OUT_PATH_UNKNOWN); toast("Sent again"); _meta_due = millis() + 31000; }
   else toast("Couldn't send");
   _dirty = true; historyChanged();
 }
@@ -591,7 +591,7 @@ void UITask::sendCompose(const char* text, uint8_t route) {
 #ifdef MESHSYD_HOST
     _msgs[(_msg_head + CYD_MAX_MSGS - 1) % CYD_MAX_MSGS].sts = ts;   // the timestamp in the packet (MQTT matches it)
 #endif
-    if (ok) heardAdd(tag, HE_SENT, OUT_PATH_UNKNOWN);
+    if (ok) { heardAdd(tag, HE_SENT, OUT_PATH_UNKNOWN); _meta_due = millis() + 31000; }
   } else {
     ContactInfo* ci = the_mesh.lookupContactByPubKey(c.pub_prefix, 6);
     if (!ci) { toast("Contact not found"); return; }

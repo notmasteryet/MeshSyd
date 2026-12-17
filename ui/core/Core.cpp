@@ -175,6 +175,9 @@ void UITask::saveHistory() {
   f.write((const uint8_t*)_convs, sizeof(_convs));
   f.write((const uint8_t*)_msgs, sizeof(CydMsg) * CYD_MAX_MSGS);
   f.close();
+#ifdef MESHSYD_HOST
+  if (_relays_dirty) { relaysSave(); _relays_dirty = false; }
+#endif
 }
 
 void UITask::applyBrightness() {
@@ -312,6 +315,9 @@ void UITask::coreBegin(DisplayDriver* disp, SensorManager* sensors, NodePrefs* n
 
   _msgs = (CydMsg*)calloc(CYD_MAX_MSGS, sizeof(CydMsg));
   if (_msgs) loadHistory();
+#ifdef MESHSYD_HOST
+  relaysLoad();
+#endif
   archScan();
   int h;   // a preview left from messages lost before the archive (48-message ring): drop it
   for (int c = 0; c < CYD_MAX_CONVS; c++)
@@ -333,6 +339,8 @@ void UITask::coreTick(unsigned long now) {
   // archive recycling: a minute after start (the clock may be set by then), then every 6 hours
   if (_arch_recycle_ms ? now - _arch_recycle_ms > 6UL * 3600 * 1000 : now > 60000) { _arch_recycle_ms = now; archRecycle(); }
   retryTick(now);
+  // a channel message of ours turns "not heard" 30 s after sending if no repeater echoed it: redraw then
+  if (_meta_due && (long)(now - _meta_due) >= 0) { _meta_due = 0; if (_screen == CydScreen::Conversation) _dirty = true; }
   if (_login_pending && now > _login_deadline) {
     _login_pending = false;
     snprintf(_login_msg, sizeof(_login_msg), "No reply. Wrong password, or node out of reach.");

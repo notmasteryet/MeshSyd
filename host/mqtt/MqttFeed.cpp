@@ -460,6 +460,12 @@ int MqttFeed::session(const FeedConfig& c, uint32_t gen, bool obs) {
             p.raw.push_back(uint8_t(hi << 4 | lo));
           }
           p.origin = jsonString(js, "origin");
+          // the observer's key: the topic (meshcore/<IATA>/<KEY>/packets), else the JSON's origin_id
+          for (size_t a = 0, z; a < tp.size(); a = z + 1) {
+            z = tp.find('/', a); if (z == std::string::npos) z = tp.size();
+            if (z - a == 64 && hexv(tp[a]) >= 0) { p.origin_id = tp.substr(a, 64); break; }
+          }
+          if (p.origin_id.empty()) p.origin_id = jsonString(js, "origin_id");
           std::string snr = jsonString(js, "SNR"), rssi = jsonString(js, "RSSI");
           if (!snr.empty() && !rssi.empty()) { p.snr = float(atof(snr.c_str())); p.rssi = atoi(rssi.c_str()); p.has_sig = true; }
           if (!p.raw.empty() && p.raw.size() <= 255) {   // (no MeshCore packet is longer)

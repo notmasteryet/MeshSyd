@@ -16,6 +16,7 @@ void UITask::noteArrival(const mesh::Packet* pkt) {
   m.snr4 = (int8_t)(s > 127 ? 127 : s < -128 ? -128 : s);
   m.tag = 0;
 #ifndef MESHSYD_HOST
+  if (!pkt->isRouteDirect()) relayAdd(m, pkt->path_len, pkt->path, 1);   // (host: from the raw rx log, onRxId)
   float fe = radio_driver.getLastFreqError();   // of whoever transmitted it last (sender or last repeater)
   if (!isnan(fe)) { m.ack = (uint32_t)(int32_t)lroundf(fe); m.tag = 1; historyChanged(); }
 #endif
@@ -47,6 +48,7 @@ void UITask::onEchoPacket(uint32_t ui_tag, const mesh::Packet* pkt) {
 #endif
   heardAdd(ui_tag, HE_ECHO, pkt->path_len, hop, (int8_t)(s > 127 ? 127 : s < -128 ? -128 : s),
            (int8_t)(r < -128 ? -128 : r > 0 ? 0 : r));
+  if (CydMsg* m = msgByTag(ui_tag)) relayAdd(*m, pkt->path_len, pkt->path, 1);   // every repeater on its path relayed it
 }
 
 #ifndef MESHSYD_HOST
@@ -64,6 +66,17 @@ bool unique_contact_by_hash(const uint8_t* h, uint8_t hsz, uint8_t out[6]) {
 void UITask::onRxPacket(const mesh::Packet* pkt) {
 #ifndef MESHSYD_HOST
   uint8_t pt = pkt->getPayloadType();
+  if ((pt == PAYLOAD_TYPE_GRP_TXT || pt == PAYLOAD_TYPE_TXT_MSG) && pkt->isRouteFlood() && pkt->getPathHashCount()) {
+    uint8_t h[MAX_HASH_SIZE]; pkt->calculatePacketHash(h);
+    for (const MsgId& x : _ids)
+      if (x.key && memcmp(x.h, h, 8) == 0) {
+        for (int j = 0; j < _msg_count; j++) {
+          const CydMsg& m = _msgs[(_msg_head + CYD_MAX_MSGS - 1 - j) % CYD_MAX_MSGS];
+          if (msgKey(m) == x.key) { relayAdd(m, pkt->path_len, pkt->path, 1); break; }
+        }
+        break;
+      }
+  }
   if (pt == PAYLOAD_TYPE_ADVERT || pt == PAYLOAD_TYPE_TRACE) {
     float s4 = pkt->getSNR() * 4;
     onOverheard(pt, pkt->path_len, pkt->path, pkt->payload, pkt->payload_len, (int8_t)(s4 > 127 ? 127 : s4 < -128 ? -128 : s4));
@@ -158,6 +171,7 @@ int UITask::msgInfo(char (*lines)[96], uint8_t* kinds, int max) const {
     else snprintf(lines[n++], 96, "Received %s", hm);
     if (m->snr4) { kinds[n] = 0; snprintf(lines[n++], 96, "SNR %.1f dB", m->snr4 / 4.0f); }
     n = idLines(m, lines, kinds, n, max);
+    n = relayLines(m, lines, kinds, n, max);
     if (m->tag == 1 && n < max) {
       char f[16]; fmt_fei((int32_t)m->ack, f, sizeof(f));
       kinds[n] = 0;
@@ -184,6 +198,7 @@ int UITask::msgInfo(char (*lines)[96], uint8_t* kinds, int max) const {
   else if (m->status == 4) snprintf(lines[n++], 96, "Not confirmed after %u attempt%s", m->attempts, m->attempts == 1 ? "" : "s");
   else snprintf(lines[n++], 96, "Sending\xE2\x80\xA6");
   n = idLines(m, lines, kinds, n, max);
+  n = relayLines(m, lines, kinds, n, max);
   // the history, oldest first
   uint32_t t0 = 0; bool any = false;
   for (int i = 0; i < CYD_MAX_HEARD && n < max; i++) {

@@ -11,6 +11,9 @@
 
 #include <helpers/ui/AbstractUITask.h>
 #include <helpers/CompanionNodePrefs.h>
+#ifdef MESHSYD_HOST
+#include <vector>
+#endif
 class BaseChatMesh;
 
 #ifndef CYD_MAX_MSGS
@@ -136,6 +139,25 @@ struct CydMsg {
 #define CYD_MAX_HEARD 40
 #define CYD_FEI_NONE  INT16_MIN
 enum : uint8_t { HE_SENT, HE_ECHO, HE_ACK };
+// Relays of a message: the repeaters that re-sent it (their path hashes), from every copy we know of: echoes
+// of ours and later repeats our radio heard (1), and the paths of observers' copies (2, MQTT). RAM; the host
+// keeps them in a file next to the history (core/Relays.cpp).
+#define CYD_RELAY_HOPS 12
+struct CydRelays {
+  uint32_t key;          // UITask::msgKey of the message (0: free)
+  uint32_t ts;           // the message's ts (to drop entries whose message is gone)
+  uint8_t  hsz;          // bytes per hash (1..3)
+  uint8_t  n;            // relays known
+  uint8_t  far;          // the most hops any copy had travelled
+  uint8_t  h[CYD_RELAY_HOPS][3];
+  uint8_t  src[CYD_RELAY_HOPS];   // bit 0: our radio heard it via this one; bit 1: in an observer's copy
+};
+#ifdef MESHSYD_HOST
+  #define CYD_MAX_RELAYS 96
+#else
+  #define CYD_MAX_RELAYS 16
+#endif
+
 struct CydHeard {
   uint32_t tag;
   uint32_t ms;           // millis()
@@ -281,6 +303,13 @@ public:
   LogSeries _noise_hist, _batt_hist;   // Home sparklines: noise floor (dBm) every 15 s, battery (mV) every 60 s
   void sampleHistory();
 private:
+  CydRelays* _relays = nullptr;      // CYD_MAX_RELAYS entries (heap)
+  uint8_t  _relays_head = 0;
+  bool     _relays_dirty = false;
+  unsigned long _meta_due = 0;       // redraw the chat then (a sent channel message may turn "not heard")
+  void relayAdd(uint32_t key, uint32_t ts, uint8_t path_len, const uint8_t* path, uint8_t src);
+  void relayAdd(const CydMsg& m, uint8_t path_len, const uint8_t* path, uint8_t src) { relayAdd(msgKey(m), m.ts, path_len, path, src); }
+  int  relayLines(const CydMsg* m, char (*lines)[96], uint8_t* kinds, int n, int max) const;
   CydHeard _heard[CYD_MAX_HEARD];
   uint8_t  _heard_head = 0;
   void noteArrival(const mesh::Packet* pkt);
@@ -493,6 +522,29 @@ private:
   void feedDmFlush(int conv);                               // a DM arrived: feed copies that came first
 public:
   int  seenCount(const CydMsg& m, uint8_t kind) const;      // observers (MQTT) that reported it / its ACK
+  // Observers (MQTT): who publishes, and what each hears directly (the last hop of what it reports).
+  // An observer whose key is a repeater contact's is that repeater; another can be linked by hand.
+  void onFeedHeard(const char* origin, const uint8_t* okey, uint8_t path_len, const uint8_t* path,
+                   const uint8_t* advert_key, int8_t snr4, int8_t rssi, bool sig) override;
+  int  observerFor(const uint8_t* pub) const;           // index into the observers seen, linked to this contact; -1
+  bool observerLinkedByHand(const uint8_t* pub) const;
+  void linkObserver(const uint8_t* pub, int obs);        // by hand; obs -1 = unlink
+  int  observerCount() const { return (int)_obs.size(); }
+  const char* observerName(int i) const { return i >= 0 && i < (int)_obs.size() ? _obs[i].name : ""; }
+  int  hearLines(const uint8_t* pub, char (*lines)[96], int max) const;   // contact screen: observers that hear it
+private:
+  struct ObsSeen { char name[24]; uint8_t key[6]; bool has_key; uint32_t pkts, first_ms, last_ms; };
+  std::vector<ObsSeen> _obs;
+  struct ObsHear { uint16_t obs; uint8_t hsz, h[3]; uint32_t n, last_ms; int8_t snr4, rssi; bool sig; };
+  std::vector<ObsHear> _obs_hear;
+  struct ObsLink { uint8_t pub[6]; char name[24]; };   // by hand: this contact is (also) that observer
+  std::vector<ObsLink> _obs_links; bool _obs_links_loaded = false;
+  void obsLinksLoad();
+  void obsLinksSave() const;
+  int  obsIndex(const char* name, const uint8_t* key, bool add);
+  bool observerIsRelay(int obs, const CydRelays* r, uint8_t* pub6) const;   // a linked repeater: did it relay?
+  void relaysLoad();
+  void relaysSave() const;
 private:
   int  seenLines(const CydMsg* m, char (*lines)[96], uint8_t* kinds, int n, int max) const;
 #endif
@@ -503,7 +555,7 @@ private:
   void noteMsgId(const CydMsg& m, const uint8_t* h);
   int  idLines(const CydMsg* m, char (*lines)[96], uint8_t* kinds, int n, int max) const;
 #ifdef MESHSYD_HOST
-  struct RxId { uint32_t ms, sts; uint8_t type, a, h[8]; };   // heard by our radio before its message arrived
+  struct RxId { uint32_t ms, sts; uint8_t type, a, h[8], path_len, path[24]; };   // heard by our radio (before its message, or a repeat)
   RxId _rxid[8] = {}; uint8_t _rxid_next = 0;
   bool rxIdMatch(const RxId& r);
   void rxIdFlush(int conv);
@@ -560,6 +612,13 @@ public:
   // Channel replies: a mention "@[Name] " (the MeshCore apps' convention; the protocol has no reply id).
   void replyTo(int slot);                          // opens Compose with the sender's mention
   bool canReply(int slot) const;                   // a received channel message with a sender
+  // A message's identity in RAM tables (packet IDs, observers' reports, relays): ts, chat, direction.
+  static uint32_t msgKey(const CydMsg& m) { return (m.ts * 2654435761u) ^ (uint32_t(m.conv) << 1) ^ m.out; }
+  // The bubble's status line after the time: how far it got (radio first; MQTT when there is a feed).
+  // tone: 0 normal, 1 warning (not heard / not confirmed), 2 failed.
+  void msgMeta(const CydMsg& m, char* buf, size_t n, uint8_t& tone) const;
+  const CydRelays* relaysOf(const CydMsg& m) const;
+  void relayCounts(const CydMsg& m, int& total, int& radio, int& far) const;
   bool canRetry(int slot) const;                   // our own channel message (its packet timestamp is known)
   void retryChannel(int slot);                     // sends the identical packet again (same timestamp: who has it drops it)
   int  replyPrefix(char* buf, size_t n) const;     // "@[Name] " while replying, else ""
@@ -640,7 +699,7 @@ public:
   void onFeedAck(uint32_t ack_crc, const mesh::Packet* pkt) override;
   void onFeedDm(uint8_t src_hash, const mesh::Packet* pkt) override;
   void onSentId(uint32_t ui_tag, const uint8_t* hash) override;
-  void onRxId(uint8_t type, uint8_t a, uint32_t sts, const uint8_t* hash) override;
+  void onRxId(uint8_t type, uint8_t a, uint32_t sts, const uint8_t* hash, uint8_t path_len, const uint8_t* path) override;
 #endif
   void onTraceRecv(mesh::Packet *pkt, uint32_t tag, uint32_t auth_code, uint8_t flags,
                    const uint8_t *path_snrs, const uint8_t *path_hashes, uint8_t path_len) override;

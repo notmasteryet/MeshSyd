@@ -598,7 +598,7 @@ void MyMesh::refreshContacts() {
 void MyMesh::loop() {
   pump(0);
   for (meshsyd::FeedPacket fp; meshsyd::MqttFeed::get().take(fp); )
-    onFeedPacket(fp.raw.data(), fp.raw.size(), fp.origin, fp.has_sig ? int8_t(std::max(-128.f, std::min(127.f, fp.snr * 4))) : int8_t(-128),
+    onFeedPacket(fp.raw.data(), fp.raw.size(), fp.origin, fp.origin_id, fp.has_sig ? int8_t(std::max(-128.f, std::min(127.f, fp.snr * 4))) : int8_t(-128),
                  fp.has_sig ? int8_t(std::max(-128, std::min(0, fp.rssi))) : int8_t(0));
   uint32_t now = millis();
   if (_offline) {   // nothing to poll; the feed's events still run
@@ -853,11 +853,36 @@ void MyMesh::echoStart(const uint8_t* payload, size_t len, const uint8_t* prefix
 // marked remote; it shows it dimmed unless our radio got it too. Nothing here is transmitted.
 // Feed packets are display-only. Never transmit, re-flood, ACK or re-publish them, or pass them to
 // MqttFeed::observe(): with "Act as observer" on, that could loop between the broker and the mesh (MqttFeed.h).
-void MyMesh::onFeedPacket(const uint8_t* raw, size_t len, const std::string& origin, int8_t snr4, int8_t rssi) {
+void MyMesh::onFeedPacket(const uint8_t* raw, size_t len, const std::string& origin, const std::string& origin_id,
+                          int8_t snr4, int8_t rssi) {
   // Anyone who can publish to the broker controls these bytes: nothing longer than a real packet (and the
   // decrypt buffer below is sized for that).
   if (len < 2 || len > 255 || !_listener) return;
   uint8_t hdr = raw[0], route = hdr & 3, type = (hdr >> 2) & 15;
+  {   // every packet: what this observer hears (the last hop), for "who hears this repeater"
+    size_t o = (route == 0 || route == 3) ? 5 : 1;
+    bool flood = route == 1 || route == 0;   // flood, or flood + transport codes
+    if (o < len && flood && type != PAYLOAD_TYPE_TRACE) {
+      uint8_t pl_len = raw[o];
+      size_t pb = size_t(pl_len & 63) * size_t((pl_len >> 6) + 1);
+      if (o + 1 + pb <= len && pb <= 64) {
+        std::string pth((const char*)raw + o + 1, pb), ak;
+        if (type == PAYLOAD_TYPE_ADVERT && !pb && o + 1 + 6 <= len) ak.assign((const char*)raw + o + 1, 6);   // advert: [pub key, ...]
+        auto hx = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; };
+        uint8_t ok[6]; bool hk = origin_id.size() >= 12;   // its key's first 6 bytes
+        for (int k = 0; hk && k < 6; k++) {
+          int hi = hx(origin_id[2 * k]), lo = hx(origin_id[2 * k + 1]);
+          if (hi < 0 || lo < 0) hk = false; else ok[k] = uint8_t(hi << 4 | lo);
+        }
+        std::string oks = hk ? std::string((const char*)ok, 6) : std::string();
+        defer([this, origin, oks, pl_len, pth, ak, snr4, rssi]() {
+          if (_listener) _listener->onFeedHeard(origin.c_str(), oks.empty() ? nullptr : (const uint8_t*)oks.data(), pl_len,
+                                                (const uint8_t*)pth.data(), ak.empty() ? nullptr : (const uint8_t*)ak.data(),
+                                                snr4, rssi, snr4 != -128);
+        });
+      }
+    }
+  }
   if (type == PAYLOAD_TYPE_TRACE && (route == ROUTE_TYPE_DIRECT || route == ROUTE_TYPE_TRANSPORT_DIRECT)) {
     // how far a trace got (the UI matches its own by tag)
     size_t o = route == ROUTE_TYPE_TRANSPORT_DIRECT ? 5 : 1;   // transport codes
@@ -981,7 +1006,8 @@ void MyMesh::onRawRx(int8_t snr4, int8_t rssi, const uint8_t* raw, size_t len) {
   if (type == PAYLOAD_TYPE_TXT_MSG && n > 4 && pl[0] == _self_pub[0] && pl[1] != _self_pub[0]) {   // a DM to us
     std::array<uint8_t, 8> id; packet_id(type, pl, n, id.data());
     uint8_t src = pl[1];
-    defer([this, src, id]() { if (_listener) _listener->onRxId(PAYLOAD_TYPE_TXT_MSG, src, 0, id.data()); });
+    std::string pth((const char*)path, pb);
+    defer([this, src, id, path_len, pth]() { if (_listener) _listener->onRxId(PAYLOAD_TYPE_TXT_MSG, src, 0, id.data(), path_len, (const uint8_t*)pth.data()); });
   } else if (type == PAYLOAD_TYPE_GRP_TXT && n > 1 + 2 + 16 && n <= 256) {   // a channel message: which, and its time
     for (int k = 0; k < MAX_GROUP_CHANNELS; k++) {
       if (!_chan_used[k] || _channels[k].channel.hash[0] != pl[0]) continue;
@@ -990,7 +1016,10 @@ void MyMesh::onRawRx(int8_t snr4, int8_t rssi, const uint8_t* raw, size_t len) {
       if (m < 6) continue;
       uint32_t sts; memcpy(&sts, plain, 4);
       std::array<uint8_t, 8> id; packet_id(type, pl, n, id.data());
-      defer([this, k, sts, id]() { if (_listener) _listener->onRxId(PAYLOAD_TYPE_GRP_TXT, uint8_t(k), sts, id.data()); });
+      std::string pth((const char*)path, pb);
+      defer([this, k, sts, id, path_len, pth]() {
+        if (_listener) _listener->onRxId(PAYLOAD_TYPE_GRP_TXT, uint8_t(k), sts, id.data(), path_len, (const uint8_t*)pth.data());
+      });
       break;
     }
   }

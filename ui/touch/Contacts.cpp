@@ -226,6 +226,30 @@ void UITask::buildContactDetail() {
                  [](lv_event_t* e) { perms_modal(); }, true);
   }
 
+#ifdef MESHSYD_HOST
+  if (meshsyd_feed_on()) {   // MQTT observers: is this node one, and which observers hear it directly
+    lv_obj_t* go = group_box(body);
+    bool relay = ci.type == ADV_TYPE_REPEATER || ci.type == ADV_TYPE_ROOM;
+    if (relay) {
+      int oi = observerFor(ci.id.pub_key);
+      bool hand = observerLinkedByHand(ci.id.pub_key);
+      char ov[48];
+      if (oi >= 0) snprintf(ov, sizeof(ov), "%s%s", observerName(oi), hand ? "" : " (same key)");
+      else snprintf(ov, sizeof(ov), hand ? "Linked, not heard yet" : "No");
+      settings_row(go, I_GLOBE, C_ACCENT, "Observer", ov, false, [](lv_event_t* e) { observer_link_modal(); }, true);
+    }
+    char hl[6][96]; int hn = hearLines(ci.id.pub_key, hl, 6);
+    lv_obj_t* hc = col(go, lv_pct(100), LV_SIZE_CONTENT, 3);
+    lv_obj_set_style_pad_hor(hc, DPS(10), 0);
+    lv_obj_set_style_pad_ver(hc, DPS(7), 0);
+    label(hc, hn ? "Heard directly by observers" : "No observer reports hearing it directly yet", &F12, hn ? C_TXT : C_TXT3);
+    for (int i = 0; i < hn; i++) {
+      lv_obj_t* l = label(hc, hl[i], &F10, C_TXT2);
+      lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+      lv_obj_set_width(l, lv_pct(100));
+    }
+  }
+#endif
   // waits on this page, until the reply or the timeout
   if (_login_pending && memcmp(_admin_pub, ci.id.pub_key, 6) == 0)
     wait_line(body, ci.type == ADV_TYPE_ROOM ? "Joining the room\xE2\x80\xA6" : "Logging in\xE2\x80\xA6", Wait::Login);

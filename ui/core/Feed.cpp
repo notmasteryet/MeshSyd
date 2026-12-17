@@ -16,7 +16,7 @@ static bool same_msg(const CydMsg& m, int conv, const char* sender, const char* 
 }
 
 // MQTT sightings are keyed by the message itself (received messages have no tag), kept in RAM for Details.
-static uint32_t seen_key(const CydMsg& m) { return (m.ts * 2654435761u) ^ (uint32_t(m.conv) << 1) ^ m.out; }
+static uint32_t seen_key(const CydMsg& m) { return UITask::msgKey(m); }
 
 void UITask::noteSeen(CydMsg& m, const mesh::Packet* pkt, uint8_t kind) {
   if (kind == 0 && pkt->has_hash) noteMsgId(m, pkt->hash);   // (kind 1: the ACK's own packet, not the message's)
@@ -30,6 +30,7 @@ void UITask::noteSeen(CydMsg& m, const mesh::Packet* pkt, uint8_t kind) {
   memcpy(s.path, pkt->path, pb < sizeof(s.path) ? pb : sizeof(s.path));
   s.sig = pkt->has_sig; s.snr4 = int8_t(pkt->snr * 4); s.rssi = pkt->rssi;
   snprintf(s.origin, sizeof(s.origin), "%s", pkt->origin);
+  if (kind == 0 && pkt->getPathHashCount()) relayAdd(m, pkt->path_len, pkt->path, 2);   // its path: who relayed it
   _dirty = true;
   if (_convs[m.conv].is_channel) historyChanged();
 }
@@ -118,13 +119,17 @@ bool UITask::rxIdMatch(const RxId& r) {
       if ((m.ts > now ? m.ts - now : now - m.ts) > 10) return false;
     }
     noteMsgId(m, r.h);
+    if (r.path_len & 63) relayAdd(m, r.path_len, r.path, 1);   // this copy's relays (first or a repeat)
     return true;
   }
   return false;
 }
 
-void UITask::onRxId(uint8_t type, uint8_t a, uint32_t sts, const uint8_t* h) {
+void UITask::onRxId(uint8_t type, uint8_t a, uint32_t sts, const uint8_t* h, uint8_t path_len, const uint8_t* path) {
   RxId r; r.ms = millis(); r.sts = sts; r.type = type; r.a = a; memcpy(r.h, h, 8);
+  size_t pb = size_t(path_len & 63) * size_t((path_len >> 6) + 1);
+  if (pb > sizeof(r.path)) { pb = 0; path_len = 0; }
+  r.path_len = path_len; memcpy(r.path, path, pb);
   if (type == PAYLOAD_TYPE_GRP_TXT && rxIdMatch(r)) return;   // a repeat of one we have
   _rxid[_rxid_next] = r;
   _rxid_next = uint8_t((_rxid_next + 1) % 8);

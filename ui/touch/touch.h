@@ -69,6 +69,9 @@ lv_obj_t* settings_row(lv_obj_t* group, const char* icon, uint32_t icon_bg, cons
                               bool last, lv_event_cb_t cb, bool chevron = true);
 lv_obj_t* group_box(lv_obj_t* p);
 void perms_modal();
+#ifdef MESHSYD_HOST
+void observer_link_modal();   // contact screen: this repeater is that MQTT observer
+#endif
 extern lv_obj_t* g_time_lbl;
 extern lv_obj_t* g_tz_lbl;
 uint32_t rpt_now(const CydRpt& t);

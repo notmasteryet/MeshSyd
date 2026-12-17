@@ -321,41 +321,9 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
     lv_point_t sz;   // labels sized to content ignore max_width, so size explicitly
     lv_txt_get_size(&sz, shown_txt, &F12, 0, 0, LV_COORD_MAX, rc ? LV_TEXT_FLAG_RECOLOR : LV_TEXT_FLAG_NONE);
     lv_obj_set_width(t, LV_MIN(sz.x + 1, DP(bubble_text_w())));   // sz is in real pixels
-    char meta[72]; char hm[12]; fmt_hm(m.ts, hm, sizeof(hm));
-    if (m.out) {
-      char st[56];
-      if (m.status == 3) snprintf(st, sizeof(st), "failed");
-      else if (c.is_channel) {
-        if (m.echoes) snprintf(st, sizeof(st), "heard %u repeat%s", m.echoes, m.echoes == 1 ? "" : "s");
-        else snprintf(st, sizeof(st), "sent");
-#ifdef MESHSYD_HOST
-        if (m.attempts == 1) strncat(st, " \xC2\xB7 seen on MQTT", sizeof(st) - strlen(st) - 1);   // observers heard it
-        else if (m.attempts > 1) { size_t l = strlen(st); snprintf(st + l, sizeof(st) - l, " \xC2\xB7 seen by %u on MQTT", m.attempts); }
-#endif
-      } else if (m.status == 2) {
-        if (m.hops == 1) snprintf(st, sizeof(st), "delivered \xE2\x9C\x93 \xC2\xB7 direct");
-        else if (m.hops > 1 && m.hops <= 65) snprintf(st, sizeof(st), "delivered \xE2\x9C\x93 \xC2\xB7 %u hop%s", m.hops - 1, m.hops == 2 ? "" : "s");
-        else snprintf(st, sizeof(st), "delivered \xE2\x9C\x93");
-      }
-      else if (m.status == 0) snprintf(st, sizeof(st), "sent");
-      else if (m.status == 4) snprintf(st, sizeof(st), "not confirmed");
-      else if (retryAttempt(m.tag) > 1) snprintf(st, sizeof(st), "retry %d/%d\xE2\x80\xA6", retryAttempt(m.tag), retryTotal(m.tag));
-      else if (m.echoes) snprintf(st, sizeof(st), "heard %u repeat%s", m.echoes, m.echoes == 1 ? "" : "s");
-      else snprintf(st, sizeof(st), "sending\xE2\x80\xA6");
-#ifdef MESHSYD_HOST
-      if (!c.is_channel && m.status != 3) {   // observers (MQTT): who heard it, who heard its ACK
-        if (m.status == 2 && m.hops == 0 && seenCount(m, 1)) snprintf(st, sizeof(st), "delivered \xE2\x9C\x93 \xC2\xB7 ACK on MQTT");
-        else if (int sc = seenCount(m, 0)) { size_t l = strlen(st); snprintf(st + l, sizeof(st) - l, " \xC2\xB7 seen by %d on MQTT", sc); }
-      }
-#endif
-      snprintf(meta, sizeof(meta), "%s \xC2\xB7 %s", hm, st);
-    } else if (missed && m.attempts > 1) snprintf(meta, sizeof(meta), "%s \xC2\xB7 missed \xC2\xB7 seen by %u on MQTT", hm, m.attempts);
-    else if (missed) snprintf(meta, sizeof(meta), "%s \xC2\xB7 missed \xC2\xB7 via MQTT", hm);
-#ifdef MESHSYD_HOST
-    else if (c.is_channel && m.attempts > 1) snprintf(meta, sizeof(meta), "%s \xC2\xB7 seen by %u on MQTT", hm, m.attempts);
-    else if (c.is_channel && m.attempts) snprintf(meta, sizeof(meta), "%s \xC2\xB7 seen on MQTT", hm);
-    else if (!c.is_channel && seenCount(m, 0)) snprintf(meta, sizeof(meta), "%s \xC2\xB7 seen by %d on MQTT", hm, seenCount(m, 0));
-#endif
+    char meta[96]; char hm[12]; fmt_hm(m.ts, hm, sizeof(hm));
+    char st[80]; uint8_t tone; msgMeta(m, st, sizeof(st), tone);   // how far it got (core/Relays.cpp)
+    if (st[0]) snprintf(meta, sizeof(meta), "%s \xC2\xB7 %s", hm, st);
     else snprintf(meta, sizeof(meta), "%s", hm);
     if (!m.out && !c.is_channel && strncmp(m.text, INVITE_PREFIX, strlen(INVITE_PREFIX)) == 0) {
       lv_obj_t* jb = row(b, 28, 6);
@@ -372,7 +340,7 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
       label(jb, I_PLUS, &icons_14, C_ACC_INK);
       label(jb, "Join channel", &F12B, C_ACC_INK);
     }
-    bubble_label(b, meta, m.out ? (m.status == 3 ? BS_META_FAIL : m.status == 4 ? BS_META_WARN : BS_META_OUT) : BS_META);
+    bubble_label(b, meta, m.out ? (tone == 2 ? BS_META_FAIL : tone == 1 ? BS_META_WARN : BS_META_OUT) : BS_META);
     last = wrap ? wrap : b;
   }
   free(hs);
