@@ -493,6 +493,27 @@ bool UITask::canReply(int slot) const {
   const CydMsg* m = msgAt(slot);
   return m && !m->out && m->sender[0] && m->conv < CYD_MAX_CONVS && _convs[m->conv].is_channel;
 }
+// Retry a channel message: no one confirms channel messages, so a send nobody repeated is just lost.
+// The resend is the identical packet (same timestamp, name and text give the same bytes and packet ID):
+// repeaters and phones that already have it drop it, so no one sees it twice; only those that missed it
+// pass it on. Its repeats add to the same "heard" count.
+bool UITask::canRetry(int slot) const {
+  const CydMsg* m = msgAt(slot);
+  return m && m->out && m->ack && m->conv < CYD_MAX_CONVS && _convs[m->conv].is_channel;
+}
+void UITask::retryChannel(int slot) {
+  if (!canRetry(slot) || noLink()) return;
+  if (slot >= CYD_MAX_MSGS) return;   // (archived: older than the history kept in RAM)
+  CydMsg* m = &_msgs[slot];
+  ChannelDetails cd;
+  if (!the_mesh.getChannel(_convs[m->conv].chan_idx, cd)) { toast("Channel not found"); return; }
+  if (!m->tag) m->tag = ++_tag_ctr;
+  the_mesh.uiTrackNextTx(m->tag, PAYLOAD_TYPE_GRP_TXT);
+  bool ok = the_mesh.sendGroupMessage(m->ack, cd.channel, the_mesh.getNodeName(), m->text, strlen(m->text));
+  if (ok) { m->status = 2; heardAdd(m->tag, HE_SENT, OUT_PATH_UNKNOWN); toast("Sent again"); }
+  else toast("Couldn't send");
+  _dirty = true; historyChanged();
+}
 void UITask::replyTo(int slot) {
   if (!canReply(slot)) return;
   const CydMsg* m = msgAt(slot);
@@ -566,7 +587,7 @@ void UITask::sendCompose(const char* text, uint8_t route) {
 #ifdef MESH_DEBUG
     Serial.printf("MeshSyd: channel send '%s' idx %d ts %lu -> %s\n", cd.name, c.chan_idx, (unsigned long)ts, ok ? "queued" : "FAILED");
 #endif
-    addMsg(_open_conv, true, nullptr, text, now_epoch(), 0, ok ? 2 : 3);
+    addMsg(_open_conv, true, nullptr, text, now_epoch(), ts, ok ? 2 : 3);   // ack = the packet's timestamp (Retry)
 #ifdef MESHSYD_HOST
     _msgs[(_msg_head + CYD_MAX_MSGS - 1) % CYD_MAX_MSGS].sts = ts;   // the timestamp in the packet (MQTT matches it)
 #endif

@@ -1531,11 +1531,17 @@ static void msg_menu(int slot) {
   lv_obj_set_width(ql, lv_pct(100));
   lv_obj_t* r = row(card, 32, 6);
   bool reply = g_ui->canReply(slot);
-  lv_coord_t bw = reply ? 66 : 100;
-  lv_obj_t* rep = reply ? btn(r, "Reply", bw, 30, C_ACCENT, C_ACC_INK, [](lv_event_t* e) { close_modal(); int k = g_ui->findMsg(g_menu_slot, g_del_ts); if (k >= 0) g_ui->replyTo(k); }) : nullptr;
-  lv_obj_t* det = btn(r, "Details", bw, 30, reply ? C_CARD2 : C_ACCENT, reply ? C_TXT : C_ACC_INK,
+  bool retry = !reply && g_ui->canRetry(slot);   // (only one of them can apply: theirs / ours)
+  lv_coord_t bw = reply || retry ? 66 : 100;
+  lv_obj_t* rep = reply ? btn(r, "Reply", bw, 30, C_ACCENT, C_ACC_INK, [](lv_event_t* e) { close_modal(); int k = g_ui->findMsg(g_menu_slot, g_del_ts); if (k >= 0) g_ui->replyTo(k); })
+                : retry ? btn(r, "Retry", bw, 30, C_ACCENT, C_ACC_INK, [](lv_event_t* e) {
+                    close_modal(); int k = g_ui->findMsg(g_menu_slot, g_del_ts);
+                    if (k >= 0) g_ui->retryChannel(k);
+                    g_ui->show(CydScreen::Conversation); })
+                : nullptr;
+  lv_obj_t* det = btn(r, "Details", bw, 30, rep ? C_CARD2 : C_ACCENT, rep ? C_TXT : C_ACC_INK,
                       [](lv_event_t* e) { close_modal(); int k = g_ui->findMsg(g_menu_slot, g_del_ts); if (k >= 0) g_ui->showMsgInfo(k); });
-  if (rep) det = rep;   // focus Reply first
+  if (rep) det = rep;   // focus Reply / Retry first
   btn(r, "Delete", bw, 30, 0x5A1F1F, C_RED, [](lv_event_t* e) {
     close_modal();
     if (!g_ui->deleteMsg(g_menu_slot, g_del_ts)) g_ui->toast("Message already gone");

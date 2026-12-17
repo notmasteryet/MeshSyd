@@ -103,7 +103,8 @@ private:
 
 struct CydMsg {
   uint32_t ts;           // epoch (our clock)
-  uint32_t ack;          // expected ACK crc for outgoing DMs; received: frequency error, Hz (int32) if tag == 1
+  uint32_t ack;          // expected ACK crc for outgoing DMs; sent channel message: the packet's timestamp (Retry);
+                         // received: frequency error, Hz (int32) if tag == 1
   uint8_t  conv;         // index into _convs
   uint8_t  out;          // 1 = sent by us
   uint8_t  status;       // 0 none, 1 sending, 2 delivered, 3 failed, 4 sent but not confirmed (no ACK after retries)
@@ -559,6 +560,8 @@ public:
   // Channel replies: a mention "@[Name] " (the MeshCore apps' convention; the protocol has no reply id).
   void replyTo(int slot);                          // opens Compose with the sender's mention
   bool canReply(int slot) const;                   // a received channel message with a sender
+  bool canRetry(int slot) const;                   // our own channel message (its packet timestamp is known)
+  void retryChannel(int slot);                     // sends the identical packet again (same timestamp: who has it drops it)
   int  replyPrefix(char* buf, size_t n) const;     // "@[Name] " while replying, else ""
   bool mentionsMe(const char* text) const;         // "@[<our name>]" in it
   // For a recolor label: "@[Name]" -> coloured "@Name" (ours amber), other '#' escaped. False: unchanged.

@@ -160,12 +160,13 @@ void msg_menu(int slot) {
   char note[64];
   snprintf(note, sizeof(note), "\"%.36s%s\"", m->text, strlen(m->text) > 36 ? "\xE2\x80\xA6" : "");
   // channel messages from others: Reply first
-  // actions: 0 Reply, 1 Copy text (host), 2 Details, 3 Delete; g_menu_acts maps the buttons shown to them
-  static const char* const all[] = { "Reply", "Copy text", "Details", "Delete" };
-  static const char* names[4];
-  static int acts[4];
+  // actions: 0 Reply, 1 Copy text (host), 2 Details, 3 Delete, 4 Retry (our channel message: send it again)
+  static const char* const all[] = { "Reply", "Copy text", "Details", "Delete", "Retry" };
+  static const char* names[5];
+  static int acts[5];
   int n = 0;
   if (g_ui->canReply(slot)) acts[n++] = 0;
+  if (g_ui->canRetry(slot)) acts[n++] = 4;
 #ifdef MESHSYD_HOST
   acts[n++] = 1;
 #endif
@@ -182,6 +183,7 @@ void msg_menu(int slot) {
     if (k == 1) { meshsyd_copy(g_ui->msgAt(g_menu_slot)->text); g_ui->toast("Copied"); return; }
 #endif
     if (k == 2) { g_ui->showMsgInfo(g_menu_slot); return; }
+    if (k == 4) { g_ui->retryChannel(g_menu_slot); g_ui->show(CydScreen::Conversation); return; }
     if (!g_ui->deleteMsg(g_menu_slot, g_del_ts)) g_ui->toast("Message already gone");
     g_ui->show(CydScreen::Conversation);
   });
