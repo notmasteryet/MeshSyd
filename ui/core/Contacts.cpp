@@ -239,6 +239,12 @@ void UITask::addContactFromText(const char* text) {
   show(SydScreen::ContactName);
 }
 
+void UITask::contactNoteEntered(const char* text) {
+  if (!setContactNote(_detail_pub, text)) toast("No room for more notes: shorten or clear one");
+  else toast(text[0] ? "Note saved" : "Note removed");
+  show(SydScreen::ContactDetail);
+}
+
 void UITask::contactKeyEntered(const char* key) {
   if (!parse_hex(key, _new_ct_key, 32)) { toast("Public key must be 64 hex digits"); show(SydScreen::ContactKey); return; }
   show(SydScreen::ContactType);

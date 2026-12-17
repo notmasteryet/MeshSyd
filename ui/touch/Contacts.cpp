@@ -226,18 +226,21 @@ void UITask::buildContactDetail() {
                  [](lv_event_t* e) { perms_modal(); }, true);
   }
 
-#ifdef MESHSYD_HOST
-  if (meshsyd_feed_on()) {   // MQTT observers: is this node one, and which observers hear it directly
-    lv_obj_t* go = group_box(body);
-    bool relay = ci.type == ADV_TYPE_REPEATER || ci.type == ADV_TYPE_ROOM;
-    if (relay) {
-      int oi = observerFor(ci.id.pub_key);
-      bool hand = observerLinkedByHand(ci.id.pub_key);
-      char ov[48];
-      if (oi >= 0) snprintf(ov, sizeof(ov), "%s%s", observerName(oi), hand ? "" : " (same key)");
-      else snprintf(ov, sizeof(ov), hand ? "Linked, not heard yet" : "No");
-      settings_row(go, I_GLOBE, C_ACCENT, "Observer", ov, false, [](lv_event_t* e) { observer_link_modal(); }, true);
+  {   // notes: anything worth remembering about this node (where it is, who runs it, ...)
+    static char note[SYD_NOTE_LEN];   // (off the stack)
+    bool has = contactNote(ci.id.pub_key, note, sizeof(note));
+    lv_obj_t* gn = group_box(body);
+    settings_row(gn, I_INFO, C_ACCENT, "Notes", has ? "Edit" : "Add", !has, [](lv_event_t* e) { g_ui->show(SydScreen::ContactNote); }, true);
+    if (has) {
+      lv_obj_t* l = label(gn, note, &F12, C_TXT);
+      lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+      lv_obj_set_width(l, lv_pct(100));
+      lv_obj_set_style_pad_hor(l, DPS(10), 0); lv_obj_set_style_pad_ver(l, DPS(7), 0);
     }
+  }
+#ifdef MESHSYD_HOST
+  if (meshsyd_feed_on()) {   // MQTT observers: which hear this node directly
+    lv_obj_t* go = group_box(body);
     char hl[6][96]; int hn = hearLines(ci.id.pub_key, hl, 6);
     lv_obj_t* hc = col(go, lv_pct(100), LV_SIZE_CONTENT, 3);
     lv_obj_set_style_pad_hor(hc, DPS(10), 0);

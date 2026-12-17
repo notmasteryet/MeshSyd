@@ -204,21 +204,3 @@ void clear_chat_modal() {
   }, nullptr);
 }
 
-#ifdef MESHSYD_HOST
-// A repeater that is also an MQTT observer under another key (or name): link them by hand, so Details can
-// tell "it heard the message but didn't relay it". Observers whose key is the repeater's are linked already.
-void observer_link_modal() {
-  static const char* names[8];
-  static int idx[8];
-  int n = 0;
-  names[n] = "Not an observer"; idx[n++] = -1;
-  for (int i = g_ui->observerCount() - 1; i >= 0 && n < 8; i--) { names[n] = g_ui->observerName(i); idx[n++] = i; }
-  choice_modal("Observer", n > 1 ? "Which MQTT observer is this repeater? (observers heard since the app started)"
-                                 : "No observer heard yet: wait for the feed, then try again.",
-               names, n, [](lv_event_t* e) {
-    close_modal();
-    g_ui->linkObserver(g_ui->detailKey(), idx[(int)(intptr_t)lv_event_get_user_data(e)]);
-    g_ui->show(SydScreen::ContactDetail);
-  });
-}
-#endif

@@ -48,16 +48,19 @@ static void kb_set_map(lv_obj_t* kb) {
   kb_apply_widths(kb);
 }
 
+// a note is free text: Enter starts a new line (the check button saves)
+bool enter_newline() { return g_ta && (int)(intptr_t)lv_obj_get_user_data(lv_scr_act()) == 18; }
+
 void update_count() {
   if (!g_count || !g_ta) return;
-  char b[16]; snprintf(b, sizeof(b), "%d / 140", (int)strlen(lv_textarea_get_text(g_ta)));
+  char b[20]; snprintf(b, sizeof(b), "%d / %d", (int)strlen(lv_textarea_get_text(g_ta)), (int)lv_textarea_get_max_length(g_ta));
   lv_label_set_text(g_count, b);
 }
 
 // screen user_data = input mode: 1 message, 2 node name, 3 admin password, 4 console command
 void submit_text() {
   if (!g_ta) return;
-  static char buf[256];   // (a message: SYD_MSG_LEN, its field's limit; a URL: longer)
+  static char buf[SYD_NOTE_LEN > 256 ? SYD_NOTE_LEN : 256];   // (a message: SYD_MSG_LEN, its field's limit; a URL, a note: longer)
   strncpy(buf, lv_textarea_get_text(g_ta), sizeof(buf) - 1);
   buf[sizeof(buf) - 1] = 0;
   int mode = (int)(intptr_t)lv_obj_get_user_data(lv_scr_act());
@@ -65,7 +68,7 @@ void submit_text() {
   while (n && buf[n - 1] == ' ') buf[--n] = 0;
   // empty allowed: password (guest), route (direct), channel key (generate one), region (none), search (all),
   // MQTT field (clears a user / password; the feed checks the others)
-  if (!n && mode != 3 && mode != 5 && mode != 7 && mode != 10 && mode != 11 && mode != 12 && mode != 16 && mode != 17) return;
+  if (!n && mode != 3 && mode != 5 && mode != 7 && mode != 10 && mode != 11 && mode != 12 && mode != 16 && mode != 17 && mode != 18) return;
   g_ta = nullptr; g_count = nullptr;
   switch (mode) {
     case 1: { uint8_t r = g_route; g_route = SYD_ROUTE_AUTO; g_ui->sendCompose(buf, r); break; }
@@ -81,6 +84,7 @@ void submit_text() {
     case 7: g_ui->channelKeyEntered(buf); break;
     case 8: g_ui->contactNameEntered(buf); break;
     case 9: g_ui->contactKeyEntered(buf); break;
+    case 18: g_ui->contactNoteEntered(buf); break;
     case 10: g_ui->setRegion(buf); g_ui->show(SydScreen::Settings); break;
     case 11: g_ui->setContactSearch(buf); break;
     case 13: {   // radio: frequency, MHz
@@ -113,7 +117,7 @@ static void kb_cb(lv_event_t* e) {
   if (!strcmp(t, "#+=")) { g_syms = true; kb_set_map(kb); return; }
   if (!strcmp(t, "abc")) { g_nums = false; g_syms = false; kb_set_map(kb); return; }
   if (!strcmp(t, I_BKSP)) { lv_textarea_del_char(g_ta); update_count(); return; }
-  if (!strcmp(t, I_ENTER)) { submit_text(); return; }
+  if (!strcmp(t, I_ENTER)) { if (enter_newline()) { lv_textarea_add_char(g_ta, '\n'); update_count(); } else submit_text(); return; }
   if (!strcmp(t, "space")) lv_textarea_add_char(g_ta, ' ');
   else lv_textarea_add_text(g_ta, t);
   if (g_shift && !g_nums && !g_syms) { g_shift = false; kb_set_map(kb); }
@@ -239,6 +243,37 @@ void UITask::buildCompose() {
   lv_obj_add_event_cb(send, [](lv_event_t* e) { submit_text(); }, LV_EVENT_SHORT_CLICKED, nullptr);
   lv_obj_add_event_cb(send, [](lv_event_t* e) { if (g_ui->openConvIsDm()) route_modal(); }, LV_EVENT_LONG_PRESSED, nullptr);
   if (g_ui->openConvIsDm()) hold_mark(send);
+  make_keyboard(root);
+}
+
+// Notes on a contact: like writing a message (several lines, a counter), saved with the check button.
+void UITask::buildContactNote() {
+  ContactInfo* ci = the_mesh.lookupContactByPubKey(_detail_pub, 32);
+  if (!ci) { show(SydScreen::Contacts); return; }
+  lv_obj_t* root = screen_root();
+  lv_obj_set_user_data(lv_scr_act(), (void*)18);
+  lv_obj_t* hd = row(root, 26, 6);
+  lv_obj_set_style_pad_left(hd, DPS(2), 0);
+  lv_obj_set_style_pad_right(hd, DPS(8), 0);
+  icon_btn(hd, I_CLOSE, 28, 24, 0, C_TXT2, nav_cb, (void*)(intptr_t)SydScreen::ContactDetail);
+  char t[48]; snprintf(t, sizeof(t), "Notes  %s", ci->name);
+  lv_obj_t* tl = label(hd, t, &F12B, C_TXT);
+  one_line(tl);
+  lv_obj_set_flex_grow(tl, 1);
+  g_count = label(hd, "", &F10, C_TXT3);
+  lv_obj_set_style_text_font(g_count, &inter_10, 0);
+  lv_obj_t* in = row(root, g_dev_kb ? LV_MIN(132, SH() / 2) : 1, 6);
+  if (!g_dev_kb) lv_obj_set_flex_grow(in, 1);
+  lv_obj_set_style_pad_hor(in, DPS(6), 0);
+  lv_obj_set_style_pad_bottom(in, DPS(6), 0);
+  lv_obj_set_flex_align(in, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  static char note[SYD_NOTE_LEN];
+  note[0] = 0;
+  contactNote(_detail_pub, note, sizeof(note));
+  g_ta = make_textarea(in, lv_pct(100), note, SYD_NOTE_LEN - 1);
+  lv_textarea_set_placeholder_text(g_ta, "Where it is, who runs it, antenna, how to reach it...");
+  update_count();
+  icon_btn(in, I_CHECK, 42, lv_pct(100), C_ACCENT, C_ACC_INK, [](lv_event_t* e) { submit_text(); }, nullptr, 10);
   make_keyboard(root);
 }
 

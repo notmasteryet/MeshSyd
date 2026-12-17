@@ -427,7 +427,7 @@ static void wheel_turn(int steps) {
 
 static void update_count() {
   if (!g_count || !g_ta) return;
-  char b[16]; snprintf(b, sizeof(b), "%d / 140", (int)strlen(lv_textarea_get_text(g_ta)));
+  char b[20]; snprintf(b, sizeof(b), "%d / %d", (int)strlen(lv_textarea_get_text(g_ta)), (int)lv_textarea_get_max_length(g_ta));
   lv_label_set_text(g_count, b);
 }
 
@@ -478,13 +478,13 @@ static void make_wheel(lv_obj_t* root, bool hex) {
 // 5 route IDs, 6 channel name, 7 channel key, 8 contact name, 9 contact key
 static void submit_text() {
   if (!g_ta) return;
-  static char buf[SYD_MSG_LEN];
+  static char buf[SYD_NOTE_LEN];
   strncpy(buf, lv_textarea_get_text(g_ta), sizeof(buf) - 1);
   buf[sizeof(buf) - 1] = 0;
   int mode = (int)(intptr_t)lv_obj_get_user_data(lv_scr_act());
   int n = strlen(buf);
   while (n && buf[n - 1] == ' ') buf[--n] = 0;
-  if (!n && mode != 3 && mode != 5 && mode != 7 && mode != 10 && mode != 11) return;   // empty password (guest), route (direct), key (new) are fine
+  if (!n && mode != 3 && mode != 5 && mode != 7 && mode != 10 && mode != 11 && mode != 18) return;   // empty password (guest), route (direct), key (new) are fine
   g_ta = nullptr; g_count = nullptr; g_wheel = false;
   switch (mode) {
     case 1: { g_typing = false; uint8_t r = g_route; g_route = SYD_ROUTE_AUTO; g_ui->sendCompose(buf, r); break; }
@@ -496,6 +496,7 @@ static void submit_text() {
     case 7: g_ui->channelKeyEntered(buf); break;
     case 8: g_ui->contactNameEntered(buf); break;
     case 9: g_ui->contactKeyEntered(buf); break;
+    case 18: g_ui->contactNoteEntered(buf); break;
     case 10: g_ui->setRegion(buf); g_ui->show(SydScreen::Settings); break;
     case 11: g_ui->setContactSearch(buf); break;
   }
@@ -526,12 +527,12 @@ static void input_screen(const char* title, const char* initial, int max_len, in
   lv_obj_t* root = screen_root();
   lv_obj_set_user_data(lv_scr_act(), (void*)(intptr_t)mode);
   lv_obj_t* hd = header(root, title, true);
-  if (mode == 1) {
-    g_count = small(hd, "0 / 140", C_TXT3);
+  if (mode == 1 || mode == 18) {
+    g_count = small(hd, "", C_TXT3);
   } else g_count = nullptr;
   lv_obj_t* body = col(root, lv_pct(100), 1, 4);
   lv_obj_set_flex_grow(body, 1);
-  g_ta = make_textarea(body, mode == 1 ? 62 : 32, initial, max_len, mode != 1);
+  g_ta = make_textarea(body, mode == 1 || mode == 18 ? 62 : 32, initial, max_len, mode != 1 && mode != 18);
   lv_obj_t* h = small(body, hint && hint[0] ? hint : "Turn to pick \xC2\xB7 press to add \xC2\xB7 hold to delete", C_TXT2);
   lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
   lv_obj_set_width(h, lv_pct(100));
@@ -1074,6 +1075,15 @@ void UITask::buildContactDetail() {
     lv_label_set_long_mode(v, i == 3 ? LV_LABEL_LONG_WRAP : LV_LABEL_LONG_DOT);   // ping: RTT, SNRs, freq error
     lv_obj_set_width(v, lv_pct(100));
   }
+  static char note[SYD_NOTE_LEN];   // (off the stack)
+  bool has_note = contactNote(ci.id.pub_key, note, sizeof(note));
+  if (has_note) {
+    scroll_list(card);   // a long note scrolls inside the facts
+    small(card, "Notes", C_TXT3);
+    lv_obj_t* v = label(card, note, &F12, C_TXT);
+    lv_label_set_long_mode(v, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(v, lv_pct(100));
+  }
 
   // actions: 2-column grid
   lv_obj_t* grid = box(body, 1, LV_SIZE_CONTENT, 0, 0, false);
@@ -1101,6 +1111,7 @@ void UITask::buildContactDetail() {
   else add("Telemetry", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->telemetryOpen(); });
   if (!node && ci.type != ADV_TYPE_SENSOR) add("Can see me", C_CARD2, C_TXT, [](lv_event_t* e) { perms_modal(); });   // their telemetry permissions (sensors never ask)
                                                                                      // (repeaters and rooms never ask)
+  add(has_note ? "Edit note" : "Add note", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->show(SydScreen::ContactNote); });
   add("Reset path", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->contactResetPath(); });
   add("Edit path", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->pathEditOpen(); });
   if (_delete_armed) add("Confirm", 0x5A1F1F, C_RED, [](lv_event_t* e) { g_ui->contactDelete(); });
@@ -1935,6 +1946,7 @@ static SydScreen back_of(SydScreen s, int open_conv) {
     case SydScreen::ChannelInfo: return open_conv >= 0 ? SydScreen::Conversation : SydScreen::Chats;
     case SydScreen::ContactName: return g_ui->namingNeighbor() ? SydScreen::Neighbors : SydScreen::Contacts;
     case SydScreen::ContactKey: return SydScreen::ContactName;
+    case SydScreen::ContactNote: return SydScreen::ContactDetail;
     case SydScreen::ContactType: return SydScreen::ContactKey;
     case SydScreen::SharePick: return SydScreen::ChannelInfo;
     case SydScreen::Activity: return SydScreen::Settings;
@@ -1996,6 +2008,13 @@ void UITask::show(SydScreen s) {
       else input_screen("New contact: name", "", 31, 8, "How this contact will appear on your device.");
       break;
     case SydScreen::ContactKey:   input_screen("Public key (64 hex)", "", 80, 9, "From their app: Settings > public key."); break;
+    case SydScreen::ContactNote: {
+      static char note[SYD_NOTE_LEN];
+      note[0] = 0;
+      contactNote(_detail_pub, note, sizeof(note));
+      input_screen("Notes", note, SYD_NOTE_LEN - 1, 18, "Empty removes it.");
+      break;
+    }
     case SydScreen::ContactType:  buildContactType(); break;
     case SydScreen::SharePick:    buildSharePick(); break;
     case SydScreen::Activity:     buildActivity(); break;

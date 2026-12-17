@@ -415,6 +415,7 @@ void UITask::show(SydScreen s) {
       else input_screen("New contact: name", "", 31, false, 8, SydScreen::Contacts, "How this contact will appear on your device.");
       break;
     case SydScreen::ContactKey:   input_screen("Public key (64 hex)", "", 80, false, 9, SydScreen::ContactName, "From their app: Settings > public key. Spaces are fine."); break;
+    case SydScreen::ContactNote:  buildContactNote(); break;
     case SydScreen::ContactType:  buildContactType(); break;
     case SydScreen::SharePick:    buildSharePick(); break;
     case SydScreen::Activity:     buildActivity(); break;
@@ -580,7 +581,7 @@ void UITask::textKey(int key) {
     case TK_RIGHT:     lv_textarea_cursor_right(g_ta); break;
     case TK_HOME:      lv_textarea_set_cursor_pos(g_ta, 0); break;
     case TK_END:       lv_textarea_set_cursor_pos(g_ta, LV_TEXTAREA_CURSOR_LAST); break;
-    case TK_ENTER:     submit_text(); return;
+    case TK_ENTER:     if (enter_newline()) { lv_textarea_add_char(g_ta, '\n'); update_count(); } else submit_text(); return;
   }
   update_count();
 }
@@ -592,7 +593,7 @@ bool UITask::isTypingScreen() const {
          _screen == SydScreen::RadioSettings || _screen == SydScreen::RptPassword ||
          _screen == SydScreen::CliInput || _screen == SydScreen::PathInput ||
          _screen == SydScreen::ChannelName || _screen == SydScreen::ChannelKey ||
-         _screen == SydScreen::ContactName || _screen == SydScreen::ContactKey || _screen == SydScreen::MapUrl || g_modal;
+         _screen == SydScreen::ContactName || _screen == SydScreen::ContactKey || _screen == SydScreen::ContactNote || _screen == SydScreen::MapUrl || g_modal;
 }
 
 void UITask::loop() {

@@ -24,6 +24,63 @@ bool UITask::isIgnored(const uint8_t* pub) const {
   return false;
 }
 
+// ---- notes on contacts: records of [key prefix 6][length 2][text], read from flash when shown ----
+static File notes_open(const char* mode) {
+#ifdef MESHSYD_HOST
+  const char* p = getenv("MESHSYD_NOTES");   // app-wide, like pictures (main_sdl.cpp)
+  if (p) return File(fopen(p, mode[0] == 'w' ? "wb" : "rb"));
+#endif
+  return SPIFFS.open("/meshsyd_notes", mode);
+}
+
+bool UITask::contactNote(const uint8_t* pub, char* out, size_t n) const {
+  File f = notes_open("r");
+  if (!f) return false;
+  uint8_t h[8];
+  bool found = false;
+  while (f.read(h, 8) == 8) {
+    size_t len = h[6] | (h[7] << 8);
+    if (memcmp(h, pub, 6) == 0) {
+      size_t k = len < n - 1 ? len : n - 1;
+      found = f.read((uint8_t*)out, k) == k && k > 0;
+      out[found ? k : 0] = 0;
+      break;
+    }
+    uint8_t skip[64];
+    while (len) { size_t k = len < sizeof(skip) ? len : sizeof(skip); if (f.read(skip, k) != k) { len = 0; break; } len -= k; }
+  }
+  f.close();
+  return found;
+}
+
+bool UITask::setContactNote(const uint8_t* pub, const char* text) {
+  size_t tl = text ? strnlen(text, SYD_NOTE_LEN - 1) : 0;
+  uint8_t* buf = (uint8_t*)malloc(SYD_NOTES_BYTES);   // only while saving
+  if (!buf) return false;
+  size_t used = 0;
+  if (File f = notes_open("r")) {   // keep the others
+    uint8_t h[8];
+    while (f.read(h, 8) == 8) {
+      size_t len = h[6] | (h[7] << 8);
+      bool keep = memcmp(h, pub, 6) != 0 && used + 8 + len <= SYD_NOTES_BYTES;
+      if (keep) { memcpy(buf + used, h, 8); if (f.read(buf + used + 8, len) != len) break; used += 8 + len; }
+      else { uint8_t skip[64]; while (len) { size_t k = len < sizeof(skip) ? len : sizeof(skip); if (f.read(skip, k) != k) { len = 0; break; } len -= k; } }
+    }
+    f.close();
+  }
+  bool ok = true;
+  if (tl) {
+    if (used + 8 + tl > SYD_NOTES_BYTES) ok = false;
+    else {
+      memcpy(buf + used, pub, 6); buf[used + 6] = uint8_t(tl); buf[used + 7] = uint8_t(tl >> 8);
+      memcpy(buf + used + 8, text, tl); used += 8 + tl;
+    }
+  }
+  if (ok) if (File f = notes_open("w")) { f.write(buf, used); f.close(); }
+  free(buf);
+  return ok;
+}
+
 // Channel senders are just names (not verified): match the ignored contact's current name, or the
 // name it had when ignored.
 bool UITask::ignoredSender(const char* sender) const {

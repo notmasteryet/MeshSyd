@@ -42,6 +42,7 @@ void chat_menu(int k);
 lv_obj_t* split_panes(lv_obj_t* root, lv_obj_t** left);
 void update_count();
 void submit_text();
+bool enter_newline();   // the open text field takes Enter as a new line (notes)
 int telemetry_card(lv_obj_t* body, const uint8_t* data, int len, const char* first_k = nullptr, const char* first_v = nullptr);   // Admin.cpp
 extern bool g_dev_kb;
 extern bool g_hw_kb;
@@ -70,7 +71,6 @@ lv_obj_t* settings_row(lv_obj_t* group, const char* icon, uint32_t icon_bg, cons
 lv_obj_t* group_box(lv_obj_t* p);
 void perms_modal();
 #ifdef MESHSYD_HOST
-void observer_link_modal();   // contact screen: this repeater is that MQTT observer
 #endif
 extern lv_obj_t* g_time_lbl;
 extern lv_obj_t* g_tz_lbl;

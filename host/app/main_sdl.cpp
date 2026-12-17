@@ -665,6 +665,7 @@ static int run(int argc, char** argv) {
     setenv("MESHSYD_FEED_CONF", (base + "/mqtt.conf").c_str(), 1);   // the MQTT feed: one for the app
     setenv("MESHSYD_PW", (base + "/meshsyd_pw").c_str(), 1);         // repeater/room passwords: app wide
     setenv("MESHSYD_NAMES", (base + "/meshsyd_names").c_str(), 1);   // names heard in adverts: app wide
+    setenv("MESHSYD_NOTES", (base + "/meshsyd_notes").c_str(), 1);   // notes on contacts: app wide
     if (!the_mesh.uiOffline()) { FILE* f = fopen((base + "/last").c_str(), "w"); if (f) { fprintf(f, "%s\n", id); fclose(f); } }
 #ifdef __ANDROID__
     if (!strcmp(argv[1], "link")) androidConnected(g_prefs.node_name, id, the_mesh.uiOffline());

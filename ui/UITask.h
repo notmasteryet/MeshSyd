@@ -27,9 +27,17 @@ class BaseChatMesh;
   #define SYD_MAX_CONVS 24
 #endif
 #define SYD_MSG_LEN 160
+#define SYD_NOTE_LEN 501   // a contact note (free text, lines), with its 0
+#ifndef SYD_NOTES_BYTES
+  #ifdef MESHSYD_HOST
+    #define SYD_NOTES_BYTES 65536   // all notes together
+  #else
+    #define SYD_NOTES_BYTES 8192
+  #endif
+#endif
 #define SYD_CONSOLE_LEN 1536
 
-enum class SydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, Settings, EditName, ContactDetail, Login, Status, Console, CliInput, PathEdit, PathInput, ChannelName, ChannelKey, ChannelInfo, ContactName, ContactKey, ContactType, SharePick, Activity, MsgInfo, Neighbors, RegionName, ContactSearch, About, FeedInput, FeedSettings, RadioSettings, NodeInfo, Telemetry, Repeater, RptPassword, Sensor, MapSettings, MapUrl };
+enum class SydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, Settings, EditName, ContactDetail, Login, Status, Console, CliInput, PathEdit, PathInput, ChannelName, ChannelKey, ChannelInfo, ContactName, ContactKey, ContactType, SharePick, Activity, MsgInfo, Neighbors, RegionName, ContactSearch, About, FeedInput, FeedSettings, RadioSettings, NodeInfo, Telemetry, Repeater, RptPassword, Sensor, MapSettings, MapUrl, ContactNote };
 
 #ifdef MESHSYD_HOST
 void meshsyd_notify(const char* conv, const char* text);   // host: system notification (Android), else nothing
@@ -523,12 +531,9 @@ private:
 public:
   int  seenCount(const SydMsg& m, uint8_t kind) const;      // observers (MQTT) that reported it / its ACK
   // Observers (MQTT): who publishes, and what each hears directly (the last hop of what it reports).
-  // An observer whose key is a repeater contact's is that repeater; another can be linked by hand.
+  // An observer whose key is a repeater contact's is that repeater.
   void onFeedHeard(const char* origin, const uint8_t* okey, uint8_t path_len, const uint8_t* path,
                    const uint8_t* advert_key, int8_t snr4, int8_t rssi, bool sig) override;
-  int  observerFor(const uint8_t* pub) const;           // index into the observers seen, linked to this contact; -1
-  bool observerLinkedByHand(const uint8_t* pub) const;
-  void linkObserver(const uint8_t* pub, int obs);        // by hand; obs -1 = unlink
   int  observerCount() const { return (int)_obs.size(); }
   const char* observerName(int i) const { return i >= 0 && i < (int)_obs.size() ? _obs[i].name : ""; }
   int  hearLines(const uint8_t* pub, char (*lines)[96], int max) const;   // contact screen: observers that hear it
@@ -537,10 +542,6 @@ private:
   std::vector<ObsSeen> _obs;
   struct ObsHear { uint16_t obs; uint8_t hsz, h[3]; uint32_t n, last_ms; int8_t snr4, rssi; bool sig; };
   std::vector<ObsHear> _obs_hear;
-  struct ObsLink { uint8_t pub[6]; char name[24]; };   // by hand: this contact is (also) that observer
-  std::vector<ObsLink> _obs_links; bool _obs_links_loaded = false;
-  void obsLinksLoad();
-  void obsLinksSave() const;
   int  obsIndex(const char* name, const uint8_t* key, bool add);
   bool observerIsRelay(int obs, const SydRelays* r, uint8_t* pub6) const;   // a linked repeater: did it relay?
   void relaysLoad();
@@ -632,6 +633,9 @@ public:
   const char* contactSearch() const { return _ct_search; }
   bool contactShown(const ContactInfo& ci) const;   // type filter + search
   bool isIgnored(const uint8_t* pub) const;
+  // Notes on a contact: free text, app-wide on host ($MESHSYD_NOTES), /meshsyd_notes on a device. Not kept in RAM.
+  bool contactNote(const uint8_t* pub, char* out, size_t n) const;   // false: none
+  bool setContactNote(const uint8_t* pub, const char* text);         // empty removes; false: no room
   void toggleIgnore();                              // the contact on ContactDetail
   void toggleFavourite();                           // the contact on ContactDetail (flags bit 0, shared with the app)
   static bool channelIsPublic(const ChannelDetails& cd);   // Public or a #hashtag channel: nothing to share
@@ -735,6 +739,8 @@ public:
   bool convMuted(int conv) const { return conv >= 0 && conv < SYD_MAX_CONVS && _convs[conv].muted; }
   void contactNameEntered(const char* name);
   void contactKeyEntered(const char* key);
+  void contactNoteEntered(const char* text);
+  void buildContactNote();
   void contactTypeChosen(uint8_t type);
   void shareMe(bool flood);
   void shareChannelTo(int contact_idx);

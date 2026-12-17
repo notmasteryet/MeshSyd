@@ -264,68 +264,10 @@ void UITask::onFeedHeard(const char* origin, const uint8_t* okey, uint8_t path_l
   if (_screen == SydScreen::ContactDetail) _dirty = true;
 }
 
-static std::string obs_conf() {   // app-wide, next to mqtt.conf
-  const char* h = getenv("MESHSYD_HOME");
-  return std::string(h && *h ? h : ".") + "/observers.conf";
-}
-
-void UITask::obsLinksLoad() {
-  if (_obs_links_loaded) return;
-  _obs_links_loaded = true;
-  std::ifstream in(obs_conf());
-  std::string line;
-  while (std::getline(in, line)) {   // "<key, 12 hex> <observer name>"
-    if (line.size() < 14 || line[12] != ' ') continue;
-    ObsLink l = {};
-    bool ok = true;
-    for (int i = 0; i < 6 && ok; i++) { unsigned v; ok = sscanf(line.c_str() + 2 * i, "%2x", &v) == 1; l.pub[i] = uint8_t(v); }
-    if (!ok) continue;
-    snprintf(l.name, sizeof(l.name), "%s", line.c_str() + 13);
-    _obs_links.push_back(l);
-  }
-}
-
-void UITask::obsLinksSave() const {
-  std::ofstream out(obs_conf(), std::ios::trunc);
-  for (const ObsLink& l : _obs_links) {
-    char k[13]; for (int i = 0; i < 6; i++) snprintf(k + 2 * i, 3, "%02X", l.pub[i]);
-    out << k << " " << l.name << "\n";
-  }
-}
-
-bool UITask::observerLinkedByHand(const uint8_t* pub) const {
-  const_cast<UITask*>(this)->obsLinksLoad();
-  for (const ObsLink& l : _obs_links) if (memcmp(l.pub, pub, 6) == 0) return true;
-  return false;
-}
-
-int UITask::observerFor(const uint8_t* pub) const {
-  const_cast<UITask*>(this)->obsLinksLoad();
-  for (const ObsLink& l : _obs_links)
-    if (memcmp(l.pub, pub, 6) == 0) {
-      for (int i = 0; i < (int)_obs.size(); i++) if (strcmp(_obs[i].name, l.name) == 0) return i;
-      return -1;   // linked, not heard from since start
-    }
-  for (int i = 0; i < (int)_obs.size(); i++) if (_obs[i].has_key && memcmp(_obs[i].key, pub, 6) == 0) return i;
-  return -1;
-}
-
-void UITask::linkObserver(const uint8_t* pub, int obs) {
-  obsLinksLoad();
-  for (auto it = _obs_links.begin(); it != _obs_links.end();) it = memcmp(it->pub, pub, 6) == 0 ? _obs_links.erase(it) : it + 1;
-  if (obs >= 0 && obs < (int)_obs.size()) {
-    ObsLink l = {}; memcpy(l.pub, pub, 6); snprintf(l.name, sizeof(l.name), "%s", _obs[obs].name);
-    _obs_links.push_back(l);
-  }
-  obsLinksSave();
-  _dirty = true;
-}
-
-// This observer is a repeater (by key or by hand): which, and did it relay the message?
+// This observer is a repeater (it reports with a repeater contact's key): which, and did it relay the message?
 bool UITask::observerIsRelay(int obs, const SydRelays* r, uint8_t* pub6) const {
   bool found = false;
-  for (const ObsLink& l : _obs_links) if (strcmp(l.name, _obs[obs].name) == 0) { memcpy(pub6, l.pub, 6); found = true; break; }
-  if (!found && _obs[obs].has_key) {
+  if (_obs[obs].has_key) {
     ContactInfo* ci = the_mesh.lookupContactByPubKey(_obs[obs].key, 6);
     if (ci && (ci->type == ADV_TYPE_REPEATER || ci->type == ADV_TYPE_ROOM)) { memcpy(pub6, _obs[obs].key, 6); found = true; }
   }
