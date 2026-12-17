@@ -19,12 +19,12 @@ void UITask::sendAdvert(bool flood) {
   toast(advertSend(flood) ? (flood ? "Advert sent to the whole mesh" : "Advert sent to nearby nodes") : "Advert failed");
 }
 
-void UITask::showActivity() { show(CydScreen::Activity); }
+void UITask::showActivity() { show(SydScreen::Activity); }
 
 void UITask::openConversation(int k) {
   if (k < 0) return;
   _open_conv = k;
-  show(CydScreen::Conversation);   // (marks it read)
+  show(SydScreen::Conversation);   // (marks it read)
 }
 
 // ---- rooms ----
@@ -34,8 +34,8 @@ void UITask::roomOpen() {
   int k = findOrAddContactConv(*ci);
   if (k < 0) return;
   _open_conv = k;
-  if (isAdminFor(_detail_pub) || offline()) { show(CydScreen::Conversation); return; }   // logged in this session
-  adminOpen(CydScreen::Conversation);   // saved password: at once; else the Join screen
+  if (isAdminFor(_detail_pub) || offline()) { show(SydScreen::Conversation); return; }   // logged in this session
+  adminOpen(SydScreen::Conversation);   // saved password: at once; else the Join screen
 }
 
 void UITask::openContact(int idx) {
@@ -45,7 +45,7 @@ void UITask::openContact(int idx) {
   memcpy(_detail_pub, ci.id.pub_key, 32);
   _delete_armed = false;
   _ping_result[0] = 0; _ping_tag = 0;
-  show(CydScreen::ContactDetail);
+  show(SydScreen::ContactDetail);
 }
 
 void UITask::contactMessage() {
@@ -62,9 +62,9 @@ void UITask::contactResetPath() {
 
 void UITask::contactDelete() {
   if (noLink()) return;
-  if (!_delete_armed) { _delete_armed = true; show(CydScreen::ContactDetail); return; }
+  if (!_delete_armed) { _delete_armed = true; show(SydScreen::ContactDetail); return; }
   // drop any conversation with them too
-  for (int i = 0; i < CYD_MAX_CONVS; i++)
+  for (int i = 0; i < SYD_MAX_CONVS; i++)
     if (_convs[i].used && !_convs[i].is_channel && memcmp(_convs[i].pub_prefix, _detail_pub, 6) == 0) {
       clearConversation(i);   // else a later chat reusing this slot would show their messages
       _convs[i].used = 0;
@@ -72,7 +72,7 @@ void UITask::contactDelete() {
     }
   bool ok = the_mesh.uiRemoveContact(_detail_pub);
   toast(ok ? "Contact deleted" : "Delete failed");
-  show(CydScreen::Contacts);
+  show(SydScreen::Contacts);
 }
 
 // Trace hash sizes are 1, 2, 4 or 8 bytes (flags & 3 = log2). A 3-byte route sends the first 2 bytes of each
@@ -84,7 +84,7 @@ uint8_t trace_flags(uint8_t thsz) { return thsz == 1 ? 0 : thsz == 2 ? 1 : thsz 
 void UITask::traceOpen() {
   if (!_pe_trace) { _pe_n = 0; _pe_hsz = trace_hsz(the_mesh.uiPathHashSize()); _trace_result[0] = 0; }   // trace IDs: 1, 2, 4 or 8 bytes   // reopening keeps the last route
   _pe_trace = true;
-  show(CydScreen::PathEdit);
+  show(SydScreen::PathEdit);
 }
 
 // Out along the hops, turn around at the last one, back the same way: a b c b a. Or "finish": a b c, the trace
@@ -110,7 +110,7 @@ void UITask::traceSend() {
     _trace_deadline = _trace_sent + (timeout ? timeout : 8000) + 3000;
     snprintf(_trace_result, sizeof(_trace_result), "Tracing\xE2\x80\xA6");
   }
-  show(CydScreen::PathEdit);
+  show(SydScreen::PathEdit);
 }
 
 void UITask::pathEditOpen() {
@@ -123,7 +123,7 @@ void UITask::pathEditOpen() {
     uint8_t hops = ci->out_path_len & 63;
     for (int i = 0; i < hops && i < 8; i++) { memcpy(_pe_path[i], &ci->out_path[i * _pe_hsz], _pe_hsz); _pe_n++; }
   }
-  show(CydScreen::PathEdit);
+  show(SydScreen::PathEdit);
 }
 
 void UITask::pathEditAdd(int idx) {
@@ -131,14 +131,14 @@ void UITask::pathEditAdd(int idx) {
   if (_pe_n >= 8) { toast("Max 8 hops"); return; }
   if (!the_mesh.getContactByIdx(idx, r)) return;
   memcpy(_pe_path[_pe_n++], r.id.pub_key, _pe_hsz);
-  show(CydScreen::PathEdit);
+  show(SydScreen::PathEdit);
 }
 
 void UITask::pathEditRemove(int hop) {
   if (hop < 0 || hop >= _pe_n) return;
   memmove(_pe_path[hop], _pe_path[hop + 1], (size_t)(_pe_n - hop - 1) * sizeof(_pe_path[0]));
   _pe_n--;
-  show(CydScreen::PathEdit);
+  show(SydScreen::PathEdit);
 }
 
 // Typed route: hex hop IDs separated by spaces, commas or ">", e.g. "a3 5f 1c" or "a35f,1c2d".
@@ -151,17 +151,17 @@ void UITask::pathEditTyped(const char* text) {
     const char* st = p;
     while (isxdigit((uint8_t)*p)) p++;
     int len = p - st;
-    if (len % 2 || len < 2 || len > 8) { toast("Each ID needs 2, 4, 6 or 8 hex digits"); show(CydScreen::PathInput); return; }
-    if (hsz && len / 2 != hsz) { toast("All IDs must be the same length"); show(CydScreen::PathInput); return; }
-    if (n >= 8) { toast("Max 8 hops"); show(CydScreen::PathInput); return; }
+    if (len % 2 || len < 2 || len > 8) { toast("Each ID needs 2, 4, 6 or 8 hex digits"); show(SydScreen::PathInput); return; }
+    if (hsz && len / 2 != hsz) { toast("All IDs must be the same length"); show(SydScreen::PathInput); return; }
+    if (n >= 8) { toast("Max 8 hops"); show(SydScreen::PathInput); return; }
     hsz = len / 2;
     for (int i = 0; i < hsz; i++) { char b[3] = { st[i * 2], st[i * 2 + 1], 0 }; hops[n][i] = (uint8_t)strtoul(b, nullptr, 16); }
     n++;
   }
-  if (hsz == 3) { toast("Use 1, 2 or 4-byte IDs"); show(CydScreen::PathInput); return; }
+  if (hsz == 3) { toast("Use 1, 2 or 4-byte IDs"); show(SydScreen::PathInput); return; }
   _pe_n = n; _pe_hsz = hsz ? hsz : 1;
   for (int i = 0; i < n; i++) memcpy(_pe_path[i], hops[i], _pe_hsz);
-  show(CydScreen::PathEdit);
+  show(SydScreen::PathEdit);
 }
 
 
@@ -175,7 +175,7 @@ void UITask::pathEditSave(bool flood) {
     ok = the_mesh.uiSetPath(_detail_pub, flat, _pe_n, _pe_hsz);
   }
   toast(!ok ? "Could not save route" : flood ? "Route cleared \xE2\x80\x94 flood" : _pe_n ? "Route saved" : "Route saved: direct");
-  show(CydScreen::ContactDetail);
+  show(SydScreen::ContactDetail);
 }
 
 // hex string (spaces / - / : ignored) -> exactly n bytes
@@ -196,7 +196,7 @@ void UITask::contactNameEntered(const char* name) {
     _nbk_naming = false;
     strncpy(_nbk_name, name, sizeof(_nbk_name) - 1);
     _nbk_name[sizeof(_nbk_name) - 1] = 0;
-    show(CydScreen::Neighbors);
+    show(SydScreen::Neighbors);
     for (int i = 0; i < _nb_n; i++)
       if (memcmp(_nb[i].pub, _nbk_pub, 6) == 0) { neighborAdd(i, _nbk_route); return; }
     toast("Not in its list any more");
@@ -204,8 +204,8 @@ void UITask::contactNameEntered(const char* name) {
   }
   strncpy(_new_ct_name, name, sizeof(_new_ct_name) - 1);
   _new_ct_name[sizeof(_new_ct_name) - 1] = 0;
-  if (_new_ct_has_key) { _new_ct_has_key = false; show(CydScreen::ContactType); return; }   // pasted key
-  show(CydScreen::ContactKey);
+  if (_new_ct_has_key) { _new_ct_has_key = false; show(SydScreen::ContactType); return; }   // pasted key
+  show(SydScreen::ContactKey);
 }
 
 // Pasted text: a contact (or channel) link as their app shares it, else a public key (64 hex digits, spaces
@@ -236,19 +236,19 @@ void UITask::addContactFromText(const char* text) {
   }
   if (the_mesh.lookupContactByPubKey(_new_ct_key, 32)) { toast("Already in contacts"); return; }
   _new_ct_has_key = true;
-  show(CydScreen::ContactName);
+  show(SydScreen::ContactName);
 }
 
 void UITask::contactKeyEntered(const char* key) {
-  if (!parse_hex(key, _new_ct_key, 32)) { toast("Public key must be 64 hex digits"); show(CydScreen::ContactKey); return; }
-  show(CydScreen::ContactType);
+  if (!parse_hex(key, _new_ct_key, 32)) { toast("Public key must be 64 hex digits"); show(SydScreen::ContactKey); return; }
+  show(SydScreen::ContactType);
 }
 
 void UITask::contactTypeChosen(uint8_t type) {
   if (noLink()) return;
   int r = the_mesh.uiAddContact(_new_ct_name, _new_ct_key, type);
   toast(r == 1 ? "Contact added" : r == -1 ? "Already in contacts" : "Contacts full");
-  show(CydScreen::Contacts);
+  show(SydScreen::Contacts);
 }
 
 void UITask::messageContact(int idx) {
@@ -264,7 +264,7 @@ void UITask::addContactFromLink(const char* name, const char* hex_key, uint8_t t
   if (!parse_hex(hex_key, key, 32)) { toast("The link's key isn't 64 hex digits"); return; }
   int r = the_mesh.uiAddContact(name, key, type);
   toast(r == 1 ? "Contact added" : r == -1 ? "Already in contacts" : "Contacts full");
-  if (r == 1) show(CydScreen::Contacts);
+  if (r == 1) show(SydScreen::Contacts);
 }
 
 void UITask::shareMe(bool flood) {
@@ -311,13 +311,13 @@ void UITask::channelNameEntered(const char* name) {
   strncpy(_new_ch_name, name, sizeof(_new_ch_name) - 1);
   _new_ch_name[sizeof(_new_ch_name) - 1] = 0;
   if (_new_ch_name[0] == '#') {
-    if (!_new_ch_name[1]) { toast("Type a name after #"); show(CydScreen::ChannelName); return; }
+    if (!_new_ch_name[1]) { toast("Type a name after #"); show(SydScreen::ChannelName); return; }
     uint8_t secret[16];
     mesh::Utils::sha256(secret, 16, (const uint8_t*)_new_ch_name, strlen(_new_ch_name));
     addChannel(secret, false);
     return;
   }
-  show(CydScreen::ChannelKey);
+  show(SydScreen::ChannelKey);
 }
 
 // key: 32 hex digits (spaces allowed) or base64 of 16 bytes; empty = new random key
@@ -337,7 +337,7 @@ void UITask::channelKeyEntered(const char* key) {
       uint8_t tmp[48];
       if (decode_base64_length((unsigned char*)clean) != 16) {
         toast("Key must be 32 hex digits");
-        show(CydScreen::ChannelKey);
+        show(SydScreen::ChannelKey);
         return;
       }
       decode_base64((unsigned char*)clean, tmp);
@@ -350,21 +350,21 @@ void UITask::channelKeyEntered(const char* key) {
 void UITask::addChannel(const uint8_t* secret, bool generated) {
   if (noLink()) return;
   int idx = the_mesh.uiAddChannel(_new_ch_name, secret);
-  if (idx == -2) { toast("You already have a channel with this key"); show(CydScreen::Chats); return; }
-  if (idx < 0) { toast("No free channel slots (16)"); show(CydScreen::Chats); return; }
+  if (idx == -2) { toast("You already have a channel with this key"); show(SydScreen::Chats); return; }
+  if (idx < 0) { toast("No free channel slots (16)"); show(SydScreen::Chats); return; }
   findOrAddChannelConv(idx, _new_ch_name);
   historyChanged();
   toast(generated ? "Channel created \xE2\x80\x94 share its key" : _new_ch_name[0] == '#' ? "Joined hashtag channel" : "Channel added");
   _info_chan = idx;
   _leave_armed = false;
-  show(generated ? CydScreen::ChannelInfo : CydScreen::Chats);
+  show(generated ? SydScreen::ChannelInfo : SydScreen::Chats);
 }
 
 void UITask::openChannelInfo() {
   if (_open_conv < 0 || !_convs[_open_conv].is_channel) return;
   _info_chan = _convs[_open_conv].chan_idx;
   _leave_armed = false;
-  show(CydScreen::ChannelInfo);
+  show(SydScreen::ChannelInfo);
 }
 
 // Bytes per hop in the paths of our floods (MeshCore's path hash mode): 1 -> 2 -> 3 -> 1. Bigger IDs tell
@@ -392,8 +392,8 @@ void UITask::toggleGps() {
 }
 
 void UITask::toggleMute(int conv) {
-  if (conv < 0 || conv >= CYD_MAX_CONVS || !_convs[conv].used) return;
-  CydConv& c = _convs[conv];
+  if (conv < 0 || conv >= SYD_MAX_CONVS || !_convs[conv].used) return;
+  SydConv& c = _convs[conv];
   c.muted = !c.muted;
   if (c.muted) c.unread = 0;   // nothing waiting from it any more
   toast(c.muted ? "Muted: no alerts from this chat" : "Unmuted");
@@ -404,10 +404,10 @@ void UITask::toggleMute(int conv) {
 // Chat list > hold > Delete chat: its messages (RAM and archive) and the entry; the contact stays, and a new
 // message from them starts a fresh chat. Channels keep their entry while we are in them (cleared only).
 void UITask::deleteChat(int conv) {
-  if (conv < 0 || conv >= CYD_MAX_CONVS || !_convs[conv].used) return;
+  if (conv < 0 || conv >= SYD_MAX_CONVS || !_convs[conv].used) return;
   clearConversation(conv);
   if (!_convs[conv].is_channel) {
-    memset(&_convs[conv], 0, sizeof(CydConv));
+    memset(&_convs[conv], 0, sizeof(SydConv));
     if (_open_conv == conv) _open_conv = -1;
   }
   _dirty = true;
@@ -416,9 +416,9 @@ void UITask::deleteChat(int conv) {
 
 void UITask::leaveChannel() {
   if (noLink()) return;
-  if (!_leave_armed) { _leave_armed = true; show(CydScreen::ChannelInfo); return; }
+  if (!_leave_armed) { _leave_armed = true; show(SydScreen::ChannelInfo); return; }
   if (!the_mesh.uiRemoveChannel(_info_chan)) { toast("Could not remove channel"); return; }
-  for (int i = 0; i < CYD_MAX_CONVS; i++)
+  for (int i = 0; i < SYD_MAX_CONVS; i++)
     if (_convs[i].used && _convs[i].is_channel && _convs[i].chan_idx == _info_chan) {
       clearConversation(i);
       _convs[i].used = 0;
@@ -426,5 +426,5 @@ void UITask::leaveChannel() {
     }
   historyChanged();
   toast("Left channel");
-  show(CydScreen::Chats);
+  show(SydScreen::Chats);
 }

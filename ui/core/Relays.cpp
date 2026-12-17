@@ -19,14 +19,14 @@ void UITask::relayAdd(uint32_t key, uint32_t ts, uint8_t path_len, const uint8_t
   uint8_t hops = path_len & 63, hsz = clamp_hsz(path_len);
   if (path_len == 0xFF) return;   // (no path: unknown)
   if (!_relays) {
-    _relays = (CydRelays*)calloc(CYD_MAX_RELAYS, sizeof(CydRelays));
+    _relays = (SydRelays*)calloc(SYD_MAX_RELAYS, sizeof(SydRelays));
     if (!_relays) return;
   }
-  CydRelays* r = nullptr;
-  for (int i = 0; i < CYD_MAX_RELAYS; i++) if (_relays[i].key == key && _relays[i].ts == ts) { r = &_relays[i]; break; }
+  SydRelays* r = nullptr;
+  for (int i = 0; i < SYD_MAX_RELAYS; i++) if (_relays[i].key == key && _relays[i].ts == ts) { r = &_relays[i]; break; }
   if (!r) {
     r = &_relays[_relays_head];
-    _relays_head = uint8_t((_relays_head + 1) % CYD_MAX_RELAYS);
+    _relays_head = uint8_t((_relays_head + 1) % SYD_MAX_RELAYS);
     memset(r, 0, sizeof(*r));
     r->key = key; r->ts = ts; r->hsz = hsz;
   }
@@ -37,7 +37,7 @@ void UITask::relayAdd(uint32_t key, uint32_t ts, uint8_t path_len, const uint8_t
     int k = 0;
     for (; k < r->n; k++) if (memcmp(r->h[k], h, r->hsz) == 0) break;
     if (k == r->n) {
-      if (r->n >= CYD_RELAY_HOPS) continue;
+      if (r->n >= SYD_RELAY_HOPS) continue;
       memcpy(r->h[k], h, hsz); r->n++;
     }
     r->src[k] |= src;
@@ -46,19 +46,19 @@ void UITask::relayAdd(uint32_t key, uint32_t ts, uint8_t path_len, const uint8_t
 #ifdef MESHSYD_HOST
   historyChanged();   // saved with the history (relaysSave)
 #endif
-  if (_screen == CydScreen::MsgInfo || _screen == CydScreen::Conversation) _dirty = true;
+  if (_screen == SydScreen::MsgInfo || _screen == SydScreen::Conversation) _dirty = true;
 }
 
-const CydRelays* UITask::relaysOf(const CydMsg& m) const {
+const SydRelays* UITask::relaysOf(const SydMsg& m) const {
   if (!_relays) return nullptr;
   uint32_t k = msgKey(m);
-  for (int i = 0; i < CYD_MAX_RELAYS; i++) if (_relays[i].key == k && _relays[i].ts == m.ts) return &_relays[i];
+  for (int i = 0; i < SYD_MAX_RELAYS; i++) if (_relays[i].key == k && _relays[i].ts == m.ts) return &_relays[i];
   return nullptr;
 }
 
-void UITask::relayCounts(const CydMsg& m, int& total, int& radio, int& far) const {
+void UITask::relayCounts(const SydMsg& m, int& total, int& radio, int& far) const {
   total = radio = far = 0;
-  const CydRelays* r = relaysOf(m);
+  const SydRelays* r = relaysOf(m);
   if (!r) return;
   total = r->n; far = r->far;
   for (int i = 0; i < r->n; i++) if (r->src[i] & 1) radio++;
@@ -72,9 +72,9 @@ static void add(char* buf, size_t n, const char* fmt, ...) {
 }
 
 // The status after the time. Radio first (works everywhere); MQTT adds what observers saw.
-void UITask::msgMeta(const CydMsg& m, char* st, size_t n, uint8_t& tone) const {
+void UITask::msgMeta(const SydMsg& m, char* st, size_t n, uint8_t& tone) const {
   tone = 0; st[0] = 0;
-  const CydConv& c = _convs[m.conv];
+  const SydConv& c = _convs[m.conv];
   int R, Rr, far; relayCounts(m, R, Rr, far);
 #ifdef MESHSYD_HOST
   int obs = c.is_channel ? m.attempts : seenCount(m, 0);
@@ -122,10 +122,10 @@ void UITask::msgMeta(const CydMsg& m, char* st, size_t n, uint8_t& tone) const {
 }
 
 // Details: the relays and what they mean.
-int UITask::relayLines(const CydMsg* m, char (*lines)[96], uint8_t* kinds, int n, int max) const {
+int UITask::relayLines(const SydMsg* m, char (*lines)[96], uint8_t* kinds, int n, int max) const {
   if (n >= max) return n;
-  const CydConv& c = _convs[m->conv];
-  const CydRelays* r = relaysOf(*m);
+  const SydConv& c = _convs[m->conv];
+  const SydRelays* r = relaysOf(*m);
   int R, Rr, far; relayCounts(*m, R, Rr, far);
 #ifdef MESHSYD_HOST
   int obs = c.is_channel ? m->attempts : seenCount(*m, 0);
@@ -261,7 +261,7 @@ void UITask::onFeedHeard(const char* origin, const uint8_t* okey, uint8_t path_l
   e.obs = uint16_t(oi); e.hsz = hsz; memcpy(e.h, h, hsz); e.n = 1; e.last_ms = now;
   e.snr4 = snr4; e.rssi = rssi; e.sig = sig;
   _obs_hear.push_back(e);
-  if (_screen == CydScreen::ContactDetail) _dirty = true;
+  if (_screen == SydScreen::ContactDetail) _dirty = true;
 }
 
 static std::string obs_conf() {   // app-wide, next to mqtt.conf
@@ -322,7 +322,7 @@ void UITask::linkObserver(const uint8_t* pub, int obs) {
 }
 
 // This observer is a repeater (by key or by hand): which, and did it relay the message?
-bool UITask::observerIsRelay(int obs, const CydRelays* r, uint8_t* pub6) const {
+bool UITask::observerIsRelay(int obs, const SydRelays* r, uint8_t* pub6) const {
   bool found = false;
   for (const ObsLink& l : _obs_links) if (strcmp(l.name, _obs[obs].name) == 0) { memcpy(pub6, l.pub, 6); found = true; break; }
   if (!found && _obs[obs].has_key) {
@@ -366,12 +366,12 @@ void UITask::relaysLoad() {
   File f = SPIFFS.open("/meshsyd_relays", "r");
   if (!f) return;
   RelHdr h;
-  if (f.read((uint8_t*)&h, sizeof(h)) == sizeof(h) && h.magic == REL_MAGIC && h.size == sizeof(CydRelays) &&
-      h.count == CYD_MAX_RELAYS) {
-    if (!_relays) _relays = (CydRelays*)calloc(CYD_MAX_RELAYS, sizeof(CydRelays));
-    if (_relays && f.read((uint8_t*)_relays, sizeof(CydRelays) * CYD_MAX_RELAYS) == sizeof(CydRelays) * CYD_MAX_RELAYS)
-      _relays_head = uint8_t(h.head % CYD_MAX_RELAYS);
-    else if (_relays) memset(_relays, 0, sizeof(CydRelays) * CYD_MAX_RELAYS);
+  if (f.read((uint8_t*)&h, sizeof(h)) == sizeof(h) && h.magic == REL_MAGIC && h.size == sizeof(SydRelays) &&
+      h.count == SYD_MAX_RELAYS) {
+    if (!_relays) _relays = (SydRelays*)calloc(SYD_MAX_RELAYS, sizeof(SydRelays));
+    if (_relays && f.read((uint8_t*)_relays, sizeof(SydRelays) * SYD_MAX_RELAYS) == sizeof(SydRelays) * SYD_MAX_RELAYS)
+      _relays_head = uint8_t(h.head % SYD_MAX_RELAYS);
+    else if (_relays) memset(_relays, 0, sizeof(SydRelays) * SYD_MAX_RELAYS);
   }
   f.close();
 }
@@ -380,9 +380,9 @@ void UITask::relaysSave() const {
   if (!_relays) return;
   File f = SPIFFS.open("/meshsyd_relays", "w");
   if (!f) return;
-  RelHdr h = { REL_MAGIC, sizeof(CydRelays), CYD_MAX_RELAYS, _relays_head };
+  RelHdr h = { REL_MAGIC, sizeof(SydRelays), SYD_MAX_RELAYS, _relays_head };
   f.write((const uint8_t*)&h, sizeof(h));
-  f.write((const uint8_t*)_relays, sizeof(CydRelays) * CYD_MAX_RELAYS);
+  f.write((const uint8_t*)_relays, sizeof(SydRelays) * SYD_MAX_RELAYS);
   f.close();
 }
 #endif

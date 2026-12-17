@@ -112,7 +112,7 @@ int batt_percent(uint16_t mv) {
 void UITask::loadPrefs() {
   File f = SPIFFS.open("/meshsyd", "r");
   if (f) {
-    CydPrefs p;   // fields missing from an older, shorter file keep their defaults
+    SydPrefs p;   // fields missing from an older, shorter file keep their defaults
     if (f.read((uint8_t*)&p, sizeof(p)) >= 4 && p.magic == 0xC7) _prefs = p;
     f.close();
   }
@@ -137,30 +137,30 @@ void UITask::loadHistory() {
   if (!f) return;
   HistHdr h;
   bool ok = f.read((uint8_t*)&h, sizeof(h)) == sizeof(h) && h.magic == HIST_MAGIC &&
-            (h.msg_size == sizeof(CydMsg) || h.msg_size == CYD_MSG_V2_SIZE || h.msg_size == CYD_MSG_V1_SIZE) &&
-            h.conv_size == sizeof(CydConv) &&
-            h.max_msgs >= 1 && h.max_msgs <= CYD_MAX_MSGS && h.max_convs == CYD_MAX_CONVS &&
+            (h.msg_size == sizeof(SydMsg) || h.msg_size == SYD_MSG_V2_SIZE || h.msg_size == SYD_MSG_V1_SIZE) &&
+            h.conv_size == sizeof(SydConv) &&
+            h.max_msgs >= 1 && h.max_msgs <= SYD_MAX_MSGS && h.max_convs == SYD_MAX_CONVS &&
             f.read((uint8_t*)_convs, sizeof(_convs)) == sizeof(_convs);
   if (ok) {
-    memset(_msgs, 0, sizeof(CydMsg) * CYD_MAX_MSGS);
-    if (h.msg_size == sizeof(CydMsg))
-      ok = f.read((uint8_t*)_msgs, sizeof(CydMsg) * h.max_msgs) == sizeof(CydMsg) * h.max_msgs;
+    memset(_msgs, 0, sizeof(SydMsg) * SYD_MAX_MSGS);
+    if (h.msg_size == sizeof(SydMsg))
+      ok = f.read((uint8_t*)_msgs, sizeof(SydMsg) * h.max_msgs) == sizeof(SydMsg) * h.max_msgs;
     else   // older file: shorter records (without 'hops' / 'sts'), the rest stays 0
       for (int i = 0; i < h.max_msgs && ok; i++) ok = f.read((uint8_t*)&_msgs[i], h.msg_size) == h.msg_size;
   }
   f.close();
-  if (!ok) { memset(_convs, 0, sizeof(_convs)); memset(_msgs, 0, sizeof(CydMsg) * CYD_MAX_MSGS); return; }
+  if (!ok) { memset(_convs, 0, sizeof(_convs)); memset(_msgs, 0, sizeof(SydMsg) * SYD_MAX_MSGS); return; }
   _msg_count = h.count > h.max_msgs ? h.max_msgs : h.count;
-  if (h.max_msgs == CYD_MAX_MSGS) {
-    _msg_head = h.head % CYD_MAX_MSGS;
+  if (h.max_msgs == SYD_MAX_MSGS) {
+    _msg_head = h.head % SYD_MAX_MSGS;
   } else {   // a smaller ring (older build): oldest first from slot 0 in the bigger one
     int start = (h.head % h.max_msgs + h.max_msgs - _msg_count) % h.max_msgs;
     std::rotate(_msgs, _msgs + start, _msgs + h.max_msgs);
-    if (_msg_count < h.max_msgs) memset(&_msgs[_msg_count], 0, sizeof(CydMsg) * (h.max_msgs - _msg_count));
-    _msg_head = _msg_count % CYD_MAX_MSGS;
+    if (_msg_count < h.max_msgs) memset(&_msgs[_msg_count], 0, sizeof(SydMsg) * (h.max_msgs - _msg_count));
+    _msg_head = _msg_count % SYD_MAX_MSGS;
     historyChanged();   // rewrite in the new size
   }
-  for (int i = 0; i < CYD_MAX_MSGS; i++) {           // pending states can't complete after a reboot
+  for (int i = 0; i < SYD_MAX_MSGS; i++) {           // pending states can't complete after a reboot
     if (_msgs[i].status == 1) _msgs[i].status = 4;   // was still waiting for an ACK: not confirmed
     if (_msgs[i].out) _msgs[i].tag = 0;            // received: tag 1 = a stored frequency error
   }
@@ -170,10 +170,10 @@ void UITask::saveHistory() {
   _save_due = 0;
   File f = SPIFFS.open("/meshsyd_hist", "w");
   if (!f) return;
-  HistHdr h = { HIST_MAGIC, sizeof(CydMsg), sizeof(CydConv), CYD_MAX_MSGS, CYD_MAX_CONVS, _msg_head, _msg_count };
+  HistHdr h = { HIST_MAGIC, sizeof(SydMsg), sizeof(SydConv), SYD_MAX_MSGS, SYD_MAX_CONVS, _msg_head, _msg_count };
   f.write((const uint8_t*)&h, sizeof(h));
   f.write((const uint8_t*)_convs, sizeof(_convs));
-  f.write((const uint8_t*)_msgs, sizeof(CydMsg) * CYD_MAX_MSGS);
+  f.write((const uint8_t*)_msgs, sizeof(SydMsg) * SYD_MAX_MSGS);
   f.close();
 #ifdef MESHSYD_HOST
   if (_relays_dirty) { relaysSave(); _relays_dirty = false; }
@@ -274,7 +274,7 @@ void UITask::ledLoop(unsigned long now) {
   if (_prefs.msg_led && now - _led_remind > 5000) {
     _led_remind = now;
     bool dm = false, any = false;
-    for (int i = 0; i < CYD_MAX_CONVS; i++)
+    for (int i = 0; i < SYD_MAX_CONVS; i++)
       if (_convs[i].used && _convs[i].unread) { any = true; if (!_convs[i].is_channel) dm = true; }
     if (any) ledFlash(dm ? LED_AMBER : LED_GREEN, 1);
   }
@@ -313,14 +313,14 @@ void UITask::coreBegin(DisplayDriver* disp, SensorManager* sensors, NodePrefs* n
 
   makeFonts();
 
-  _msgs = (CydMsg*)calloc(CYD_MAX_MSGS, sizeof(CydMsg));
+  _msgs = (SydMsg*)calloc(SYD_MAX_MSGS, sizeof(SydMsg));
   if (_msgs) loadHistory();
 #ifdef MESHSYD_HOST
   relaysLoad();
 #endif
   archScan();
   int h;   // a preview left from messages lost before the archive (48-message ring): drop it
-  for (int c = 0; c < CYD_MAX_CONVS; c++)
+  for (int c = 0; c < SYD_MAX_CONVS; c++)
     if (_convs[c].used && _convs[c].last[0] && convView(c, 1, &h, nullptr) == 0) convRefreshLast(c);
 }
 
@@ -340,11 +340,11 @@ void UITask::coreTick(unsigned long now) {
   if (_arch_recycle_ms ? now - _arch_recycle_ms > 6UL * 3600 * 1000 : now > 60000) { _arch_recycle_ms = now; archRecycle(); }
   retryTick(now);
   // a channel message of ours turns "not heard" 30 s after sending if no repeater echoed it: redraw then
-  if (_meta_due && (long)(now - _meta_due) >= 0) { _meta_due = 0; if (_screen == CydScreen::Conversation) _dirty = true; }
+  if (_meta_due && (long)(now - _meta_due) >= 0) { _meta_due = 0; if (_screen == SydScreen::Conversation) _dirty = true; }
   if (_login_pending && now > _login_deadline) {
     _login_pending = false;
     snprintf(_login_msg, sizeof(_login_msg), "No reply. Wrong password, or node out of reach.");
-    show(CydScreen::Login);
+    show(SydScreen::Login);
   }
   if (_status_pending && now > _status_deadline) { _status_pending = false; toast("No status reply"); _dirty = true; }
   if (_nb_pending && now > _nb_deadline) { _nb_pending = false; toast("No neighbors reply"); _dirty = true; }
@@ -355,23 +355,23 @@ void UITask::coreTick(unsigned long now) {
     _trace_tag = 0;
     snprintf(_trace_result, sizeof(_trace_result), "No reply%s", traceNoReply());
     if (_obs_tag && !_obs_ping) { _obs_failed = true; obsRefresh(); }
-    if (_screen == CydScreen::PathEdit) _dirty = true;
+    if (_screen == SydScreen::PathEdit) _dirty = true;
   }
   if (_tm_state == 1 && now > _tm_deadline) {
     _tm_state = 3;
-    if (_screen == CydScreen::Telemetry || _screen == CydScreen::Sensor) _dirty = true;
+    if (_screen == SydScreen::Telemetry || _screen == SydScreen::Sensor) _dirty = true;
   }
   if (_ping_tag && now > _ping_deadline) {
     _ping_tag = 0;
     snprintf(_ping_result, sizeof(_ping_result), "No reply");
     if (_obs_tag && _obs_ping) { _obs_failed = true; obsRefresh(); }
-    if (_screen == CydScreen::ContactDetail) _dirty = true;
+    if (_screen == SydScreen::ContactDetail) _dirty = true;
   }
   // minute tick refreshes clocks / "ago" labels
   uint32_t minute = now_epoch() / 60;
   if (minute != _last_minute) {
     _last_minute = minute;
-    if (_screen == CydScreen::Home || _screen == CydScreen::Chats) _dirty = true;
+    if (_screen == SydScreen::Home || _screen == SydScreen::Chats) _dirty = true;
   }
 }
 
@@ -407,17 +407,17 @@ bool UITask::cancelScreenWait() {
   bool login = _login_pending && memcmp(_admin_pub, _detail_pub, 6) == 0;
   Wait w;
   switch (_screen) {
-    case CydScreen::ContactDetail:
+    case SydScreen::ContactDetail:
       if (login) w = Wait::Login; else if (_ping_tag) w = Wait::Ping; else return false;
       break;
-    case CydScreen::Status:    if (!_status_pending) return false; w = Wait::Status; break;
-    case CydScreen::Neighbors:
+    case SydScreen::Status:    if (!_status_pending) return false; w = Wait::Status; break;
+    case SydScreen::Neighbors:
       if (_nb_pending) w = Wait::Neighbors; else if (_nbk_pending) w = Wait::NeighborKey; else return false;
       break;
-    case CydScreen::Telemetry: if (_tm_state != 1) return false; w = Wait::Telemetry; break;
-    case CydScreen::Console:   if (!_cli_pending) return false; w = Wait::Cli; break;
-    case CydScreen::Sensor:    if (!_sen_pending) return false; w = Wait::Sensor; break;
-    case CydScreen::PathEdit:  if (!_pe_trace || !_trace_tag) return false; w = Wait::Trace; break;
+    case SydScreen::Telemetry: if (_tm_state != 1) return false; w = Wait::Telemetry; break;
+    case SydScreen::Console:   if (!_cli_pending) return false; w = Wait::Cli; break;
+    case SydScreen::Sensor:    if (!_sen_pending) return false; w = Wait::Sensor; break;
+    case SydScreen::PathEdit:  if (!_pe_trace || !_trace_tag) return false; w = Wait::Trace; break;
     default: return false;
   }
   cancelWait(w);

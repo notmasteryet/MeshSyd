@@ -57,7 +57,7 @@ void update_count() {
 // screen user_data = input mode: 1 message, 2 node name, 3 admin password, 4 console command
 void submit_text() {
   if (!g_ta) return;
-  static char buf[256];   // (a message: CYD_MSG_LEN, its field's limit; a URL: longer)
+  static char buf[256];   // (a message: SYD_MSG_LEN, its field's limit; a URL: longer)
   strncpy(buf, lv_textarea_get_text(g_ta), sizeof(buf) - 1);
   buf[sizeof(buf) - 1] = 0;
   int mode = (int)(intptr_t)lv_obj_get_user_data(lv_scr_act());
@@ -68,9 +68,9 @@ void submit_text() {
   if (!n && mode != 3 && mode != 5 && mode != 7 && mode != 10 && mode != 11 && mode != 12 && mode != 16 && mode != 17) return;
   g_ta = nullptr; g_count = nullptr;
   switch (mode) {
-    case 1: { uint8_t r = g_route; g_route = CYD_ROUTE_AUTO; g_ui->sendCompose(buf, r); break; }
-    case 2: g_ui->setNodeName(buf); g_ui->show(g_ui->rptMode() ? CydScreen::Settings : CydScreen::NodeInfo); break;
-    case 16: g_ui->rptSetPassword(buf); memset(buf, 0, sizeof(buf)); g_ui->show(CydScreen::Settings); break;
+    case 1: { uint8_t r = g_route; g_route = SYD_ROUTE_AUTO; g_ui->sendCompose(buf, r); break; }
+    case 2: g_ui->setNodeName(buf); g_ui->show(g_ui->rptMode() ? SydScreen::Settings : SydScreen::NodeInfo); break;
+    case 16: g_ui->rptSetPassword(buf); memset(buf, 0, sizeof(buf)); g_ui->show(SydScreen::Settings); break;
 #ifdef MESHSYD_HOST
     case 17: map_url_submit(buf); break;   // a map URL (Map.cpp)
 #endif
@@ -81,23 +81,23 @@ void submit_text() {
     case 7: g_ui->channelKeyEntered(buf); break;
     case 8: g_ui->contactNameEntered(buf); break;
     case 9: g_ui->contactKeyEntered(buf); break;
-    case 10: g_ui->setRegion(buf); g_ui->show(CydScreen::Settings); break;
+    case 10: g_ui->setRegion(buf); g_ui->show(SydScreen::Settings); break;
     case 11: g_ui->setContactSearch(buf); break;
     case 13: {   // radio: frequency, MHz
       float f = strtof(buf, nullptr);
       if (f < 150.0f || f > 2500.0f) { g_ui->toast("Frequency: 150 to 2500 MHz"); break; }
-      g_ui->_rf_freq = f; g_ui->show(CydScreen::RadioSettings); break;
+      g_ui->_rf_freq = f; g_ui->show(SydScreen::RadioSettings); break;
     }
     case 14: {   // radio: TX power, dBm
       char* end; long p = strtol(buf, &end, 10);
       if (end == buf || p < -9 || p > g_ui->maxTxPower()) {
         char t[40]; snprintf(t, sizeof(t), "TX power: -9 to %d dBm", g_ui->maxTxPower()); g_ui->toast(t); break;
       }
-      g_ui->_rf_tx = (int8_t)p; g_ui->show(CydScreen::RadioSettings); break;
+      g_ui->_rf_tx = (int8_t)p; g_ui->show(SydScreen::RadioSettings); break;
     }
-    case 15: g_ui->nodeKeyImport(buf); memset(buf, 0, sizeof(buf)); g_ui->show(CydScreen::NodeInfo); break;   // (a private key)
+    case 15: g_ui->nodeKeyImport(buf); memset(buf, 0, sizeof(buf)); g_ui->show(SydScreen::NodeInfo); break;   // (a private key)
 #ifdef MESHSYD_HOST
-    case 12: meshsyd_feed_set(g_ui->feedField(), buf); g_ui->show(CydScreen::FeedSettings); break;
+    case 12: meshsyd_feed_set(g_ui->feedField(), buf); g_ui->show(SydScreen::FeedSettings); break;
 #endif
   }
 }
@@ -206,15 +206,15 @@ static lv_obj_t* make_textarea(lv_obj_t* p, lv_coord_t h, const char* initial, i
 }
 
 void UITask::buildCompose() {
-  if (_open_conv < 0) { show(CydScreen::Chats); return; }
-  const CydConv& c = _convs[_open_conv];
+  if (_open_conv < 0) { show(SydScreen::Chats); return; }
+  const SydConv& c = _convs[_open_conv];
   lv_obj_t* root = screen_root();
   lv_obj_set_user_data(lv_scr_act(), (void*)1);
 
   lv_obj_t* hd = row(root, 26, 6);
   lv_obj_set_style_pad_left(hd, DPS(2), 0);
   lv_obj_set_style_pad_right(hd, DPS(8), 0);
-  icon_btn(hd, I_CLOSE, 28, 24, 0, C_TXT2, nav_cb, (void*)(intptr_t)CydScreen::Conversation);
+  icon_btn(hd, I_CLOSE, 28, 24, 0, C_TXT2, nav_cb, (void*)(intptr_t)SydScreen::Conversation);
   char to[48];
   if (_reply_to[0]) snprintf(to, sizeof(to), "Reply to  %s", _reply_to);
   else snprintf(to, sizeof(to), "To  %s", c.name);
@@ -243,7 +243,7 @@ void UITask::buildCompose() {
 }
 
 void input_screen(const char* title, const char* initial, int max_len, bool password, int mode,
-                         CydScreen back, const char* hint) {
+                         SydScreen back, const char* hint) {
   lv_obj_t* root = screen_root();
   lv_obj_set_user_data(lv_scr_act(), (void*)(intptr_t)mode);
   lv_obj_t* hd = row(root, 26, 6);
@@ -293,16 +293,16 @@ void UITask::buildPathInput() {
     for (int b = 0; b < _pe_hsz; b++) len += snprintf(cur + len, sizeof(cur) - len, "%02x", _pe_path[i][b]);
   }
   cur[len] = 0;
-  input_screen("Route IDs", cur, 60, false, 5, CydScreen::PathEdit,
+  input_screen("Route IDs", cur, 60, false, 5, SydScreen::PathEdit,
                "Hex IDs in order, separated by spaces: e.g. a3 5f 1c. Empty = direct.");
 }
 
 void UITask::buildContactSearch() {
-  input_screen("Find contact", _ct_search, 20, false, 11, CydScreen::Contacts, "Part of a name, or the start of the key in hex (e.g. 3a7f). Empty = show all.");
+  input_screen("Find contact", _ct_search, 20, false, 11, SydScreen::Contacts, "Part of a name, or the start of the key in hex (e.g. 3a7f). Empty = show all.");
 }
 
 void UITask::buildRegionName() {
-  input_screen("Region", regionName(), 29, false, 10, CydScreen::Settings, rptMode()
+  input_screen("Region", regionName(), 29, false, 10, SydScreen::Settings, rptMode()
                ? "Its default scope: its own floods (adverts, replies, a room's posts) carry this region. Repeaters set up with regions pass only floods of regions they allow. Empty = none."
                : "Floods (adverts, flooded DMs, channels) carry this region. Repeaters set up with regions pass only floods of regions they allow. Empty = none.");
 }
@@ -317,18 +317,18 @@ void UITask::buildFeedInput() {
   static const char* HINT[] = { SRV, "", "", IATA, SRV, "", "", IATA };
   int f = feedField();
   char cur[128]; meshsyd_feed_get(f, cur, sizeof(cur));
-  input_screen(T[f], cur, f % 4 == 3 ? 8 : 120, f % 4 == 2, 12, CydScreen::FeedSettings, HINT[f]);
+  input_screen(T[f], cur, f % 4 == 3 ? 8 : 120, f % 4 == 2, 12, SydScreen::FeedSettings, HINT[f]);
 #endif
 }
 
 void UITask::buildEditName() {
   input_screen(rptMode() ? "Name" : "Node name", _node_prefs->node_name, 31, false, 2,
-               rptMode() ? CydScreen::Settings : CydScreen::NodeInfo, rptMode() ? "Other nodes see it in its next advert." : "");
+               rptMode() ? SydScreen::Settings : SydScreen::NodeInfo, rptMode() ? "Other nodes see it in its next advert." : "");
 }
 
 void UITask::buildRptPassword() {
   bool admin = _rpt_pw_kind == 1;
-  input_screen(admin ? "Admin password" : "Guest password", admin ? "" : _rpt.guest, 15, true, 16, CydScreen::Settings,
+  input_screen(admin ? "Admin password" : "Guest password", admin ? "" : _rpt.guest, 15, true, 16, SydScreen::Settings,
                admin ? "Logging in with it gives full control (settings, console). Must differ from the guest password."
                : rptRoom() ? "Members join the room with it. Empty = anyone can join and post."
                            : "Guests log in with it (status, read only). Empty = no guest password.");
@@ -338,11 +338,11 @@ void UITask::buildLogin() {
   ContactInfo* ci = the_mesh.lookupContactByPubKey(_detail_pub, 32);
   bool room = ci && ci->type == ADV_TYPE_ROOM;
   char t[48]; snprintf(t, sizeof(t), room ? "Join %s" : "Log in to %s", ci ? ci->name : "node");
-  input_screen(t, "", sizeof(_admin_pw) - 1, true, 3, CydScreen::ContactDetail,
+  input_screen(t, "", sizeof(_admin_pw) - 1, true, 3, SydScreen::ContactDetail,
                _login_msg[0] ? _login_msg : room ? "Room password. Leave empty for an open room."
                                                  : "Admin password. Leave empty for guest access.");
 }
 
 void UITask::buildCliInput() {
-  input_screen("Command", "", 120, false, 4, CydScreen::Console, "e.g. ver, clock, neighbors, get radio, set tx 22");
+  input_screen("Command", "", 120, false, 4, SydScreen::Console, "e.g. ver, clock, neighbors, get radio, set tx 22");
 }

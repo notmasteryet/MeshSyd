@@ -154,7 +154,7 @@ static uint32_t g_del_ts = 0;   // timestamp of the message the modal is about (
 // Hold a message: Details (its route, attempts, repeats heard) or Delete (this device only, no question).
 static int g_menu_slot = -1;
 void msg_menu(int slot) {
-  const CydMsg* m = g_ui->msgAt(slot);
+  const SydMsg* m = g_ui->msgAt(slot);
   if (!m) return;
   g_menu_slot = slot; g_del_ts = m->ts;
   char note[64];
@@ -183,9 +183,9 @@ void msg_menu(int slot) {
     if (k == 1) { meshsyd_copy(g_ui->msgAt(g_menu_slot)->text); g_ui->toast("Copied"); return; }
 #endif
     if (k == 2) { g_ui->showMsgInfo(g_menu_slot); return; }
-    if (k == 4) { g_ui->retryChannel(g_menu_slot); g_ui->show(CydScreen::Conversation); return; }
+    if (k == 4) { g_ui->retryChannel(g_menu_slot); g_ui->show(SydScreen::Conversation); return; }
     if (!g_ui->deleteMsg(g_menu_slot, g_del_ts)) g_ui->toast("Message already gone");
-    g_ui->show(CydScreen::Conversation);
+    g_ui->show(SydScreen::Conversation);
   });
 }
 
@@ -200,7 +200,7 @@ void clear_chat_modal() {
     close_modal();
     g_ui->clearConversation(g_ui->openConvIdx());
     g_ui->toast("Chat cleared");
-    g_ui->show(CydScreen::Conversation);
+    g_ui->show(SydScreen::Conversation);
   }, nullptr);
 }
 
@@ -218,7 +218,7 @@ void observer_link_modal() {
                names, n, [](lv_event_t* e) {
     close_modal();
     g_ui->linkObserver(g_ui->detailKey(), idx[(int)(intptr_t)lv_event_get_user_data(e)]);
-    g_ui->show(CydScreen::ContactDetail);
+    g_ui->show(SydScreen::ContactDetail);
   });
 }
 #endif

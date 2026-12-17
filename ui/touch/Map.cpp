@@ -102,14 +102,14 @@ bool UITask::openContactLink(const char* url) {
   memcpy(_detail_pub, ci->id.pub_key, 32);
   _delete_armed = false; _status_pending = false;
   _ping_result[0] = 0; _ping_tag = 0;
-  show(CydScreen::ContactDetail);
+  show(SydScreen::ContactDetail);
   return true;
 }
 
 void UITask::buildMapSettings() {
   map_load();
   lv_obj_t* root = screen_root();
-  sub_header(root, "Map", CydScreen::Settings);
+  sub_header(root, "Map", SydScreen::Settings);
   lv_obj_t* body = col(root, lv_pct(100), 1, DPS(8));
   lv_obj_set_flex_grow(body, 1);
   lv_obj_set_style_pad_all(body, DPS(8), 0);
@@ -122,7 +122,7 @@ void UITask::buildMapSettings() {
   for (int i = 0; i < MAP_N; i++) {
     lv_obj_t* o = settings_row(g, I_SLIDERS, C_ACCENT, MAP_NAMES[i], g_map_url[i].c_str(), i == MAP_N - 1, [](lv_event_t* e) {
       g_map_edit = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target(e));
-      g_ui->show(CydScreen::MapUrl);
+      g_ui->show(SydScreen::MapUrl);
     });
     lv_obj_set_user_data(o, (void*)(intptr_t)i);
   }
@@ -136,14 +136,14 @@ void UITask::buildMapSettings() {
     for (int i = 0; i < MAP_N; i++) g_map_url[i] = MAP_DEFAULTS[i];
     map_save();
     g_ui->toast("Map URL reset");
-    g_ui->show(CydScreen::MapSettings);
+    g_ui->show(SydScreen::MapSettings);
   });
-  tab_bar(root, CydScreen::Settings, totalUnread());
+  tab_bar(root, SydScreen::Settings, totalUnread());
 }
 
 void UITask::buildMapUrl() {
   map_load();
-  input_screen(MAP_NAMES[g_map_edit], g_map_url[g_map_edit].c_str(), 255, false, 17, CydScreen::MapSettings,
+  input_screen(MAP_NAMES[g_map_edit], g_map_url[g_map_edit].c_str(), 255, false, 17, SydScreen::MapSettings,
                "Empty: the default. {lat} {lon} {zoom} {key} are filled in.");
 }
 
@@ -151,6 +151,6 @@ void map_url_submit(const char* text) {   // input mode 17
   map_load();
   g_map_url[g_map_edit] = *text ? text : MAP_DEFAULTS[g_map_edit];
   map_save();
-  g_ui->show(CydScreen::MapSettings);
+  g_ui->show(SydScreen::MapSettings);
 }
 #endif

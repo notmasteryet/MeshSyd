@@ -132,7 +132,7 @@ void UITask::buildHome() {
     lv_obj_t* fl = label(fc, "MQTT", &F10, C_TXT3);
     lv_obj_set_style_text_font(fl, &inter_10, 0);
     lv_obj_add_flag(fc, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(fc, [](lv_event_t* e) { g_ui->show(CydScreen::Settings); }, LV_EVENT_CLICKED, nullptr);
+    lv_obj_add_event_cb(fc, [](lv_event_t* e) { g_ui->show(SydScreen::Settings); }, LV_EVENT_CLICKED, nullptr);
     feed_chip_style(fc);
     g_feed_chip = fc;
   }
@@ -267,7 +267,7 @@ void UITask::buildHome() {
     lv_obj_set_style_radius(card, DPS(10), 0);
     lv_obj_set_style_pad_hor(card, DPS(10), 0);
     pressable(card, 0x3A2E16);
-    lv_obj_add_event_cb(card, nav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)CydScreen::Chats);
+    lv_obj_add_event_cb(card, nav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)SydScreen::Chats);
     lv_obj_t* n = box(card, 22, 22, C_AMBER, 11);
     char nb[8]; snprintf(nb, sizeof(nb), "%d", unread > 99 ? 99 : unread);
     lv_obj_center(label(n, nb, &F12B, C_AMBER_INK));
@@ -275,7 +275,7 @@ void UITask::buildHome() {
     lv_obj_set_flex_grow(tc, 1);
     label(tc, unread == 1 ? "New message" : "New messages", &F12B, C_AMBER_TXT);
     char who[64] = "";
-    for (int i = 0; i < CYD_MAX_CONVS; i++) {
+    for (int i = 0; i < SYD_MAX_CONVS; i++) {
       if (_convs[i].used && _convs[i].unread) {
         if (who[0]) strncat(who, ", ", sizeof(who) - strlen(who) - 1);
         strncat(who, _convs[i].name, sizeof(who) - strlen(who) - 1);
@@ -395,7 +395,7 @@ void UITask::buildHome() {
     label(adv, "Send advert", &F12B, C_ACC_INK);
   }
 
-  tab_bar(root, CydScreen::Home, unread);
+  tab_bar(root, SydScreen::Home, unread);
 }
 
 void conv_click_cb(lv_event_t* e) { g_ui->openConversation((int)(intptr_t)lv_event_get_user_data(e)); }
@@ -403,9 +403,9 @@ void conv_click_cb(lv_event_t* e) { g_ui->openConversation((int)(intptr_t)lv_eve
 // Hold a chat in the list: Mute / Unmute, Delete chat (contacts) or Clear messages (channels).
 static int g_chat_sel = -1;
 void chat_menu(int k) {
-  if (k < 0 || k >= CYD_MAX_CONVS || !g_ui->conv(k).used) return;
+  if (k < 0 || k >= SYD_MAX_CONVS || !g_ui->conv(k).used) return;
   g_chat_sel = k;
-  const CydConv& c = g_ui->conv(k);
+  const SydConv& c = g_ui->conv(k);
   static const char* names[2];
   names[0] = c.muted ? "Unmute" : "Mute";
   names[1] = c.is_channel ? "Clear messages" : "Delete chat";
@@ -413,7 +413,7 @@ void chat_menu(int k) {
     close_modal();
     int k = g_chat_sel;
     if ((int)(intptr_t)lv_event_get_user_data(e) == 0) { g_ui->toggleMute(k); g_ui->show(g_ui->screen()); return; }
-    const CydConv& c = g_ui->conv(k);
+    const SydConv& c = g_ui->conv(k);
     int n = g_ui->convMsgCount(k);
     static char note[128];
     snprintf(note, sizeof(note), c.is_channel ? "Deletes %d message%s on %s from this device."
@@ -424,7 +424,7 @@ void chat_menu(int k) {
       bool ch = g_ui->conv(g_chat_sel).is_channel;
       g_ui->deleteChat(g_chat_sel);
       g_ui->toast(ch ? "Messages cleared" : "Chat deleted");
-      g_ui->show(g_ui->screen() == CydScreen::Conversation && g_ui->openConvIdx() < 0 ? CydScreen::Chats : g_ui->screen());
+      g_ui->show(g_ui->screen() == SydScreen::Conversation && g_ui->openConvIdx() < 0 ? SydScreen::Chats : g_ui->screen());
     }, nullptr, true);
   });
 }

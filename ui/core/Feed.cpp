@@ -8,7 +8,7 @@
 // Same message: same sender and text, and the same sender timestamp (radio and MQTT copies of one packet
 // carry the same one, however wrong the sender's clock is); the same words said again get a new one. Without
 // it (older history): arrival within 2 min (both copies are stamped on arrival; the feed is live).
-static bool same_msg(const CydMsg& m, int conv, const char* sender, const char* body, uint32_t ts, uint32_t sts) {
+static bool same_msg(const SydMsg& m, int conv, const char* sender, const char* body, uint32_t ts, uint32_t sts) {
   if (m.conv != conv || m.out || strcmp(m.sender, sender) != 0 || strcmp(m.text, body) != 0) return false;
   if (m.sts && sts) return m.sts == sts;
   uint32_t d = m.ts > ts ? m.ts - ts : ts - m.ts;
@@ -16,9 +16,9 @@ static bool same_msg(const CydMsg& m, int conv, const char* sender, const char* 
 }
 
 // MQTT sightings are keyed by the message itself (received messages have no tag), kept in RAM for Details.
-static uint32_t seen_key(const CydMsg& m) { return UITask::msgKey(m); }
+static uint32_t seen_key(const SydMsg& m) { return UITask::msgKey(m); }
 
-void UITask::noteSeen(CydMsg& m, const mesh::Packet* pkt, uint8_t kind) {
+void UITask::noteSeen(SydMsg& m, const mesh::Packet* pkt, uint8_t kind) {
   if (kind == 0 && pkt->has_hash) noteMsgId(m, pkt->hash);   // (kind 1: the ACK's own packet, not the message's)
   // channel messages keep their count in the history; DMs only in RAM (attempts is the DM's send count)
   if (kind == 0 && _convs[m.conv].is_channel && m.attempts < 255) m.attempts++;
@@ -35,7 +35,7 @@ void UITask::noteSeen(CydMsg& m, const mesh::Packet* pkt, uint8_t kind) {
   if (_convs[m.conv].is_channel) historyChanged();
 }
 
-int UITask::seenCount(const CydMsg& m, uint8_t kind) const {
+int UITask::seenCount(const SydMsg& m, uint8_t kind) const {
   if (kind == 0 && _convs[m.conv].is_channel) return m.attempts;
   uint32_t k = seen_key(m); int c = 0;
   for (const FeedSeen& s : _seen) if (s.ms && s.key == k && s.kind == kind) c++;
@@ -43,7 +43,7 @@ int UITask::seenCount(const CydMsg& m, uint8_t kind) const {
 }
 
 // Details: each observer's report, oldest first: who, the route it heard (repeater names), its signal, when.
-int UITask::seenLines(const CydMsg* m, char (*lines)[96], uint8_t* kinds, int n, int max) const {
+int UITask::seenLines(const SydMsg* m, char (*lines)[96], uint8_t* kinds, int n, int max) const {
   int heard = seenCount(*m, 0), acks = m->out ? seenCount(*m, 1) : 0;
   if ((!heard && !acks) || n >= max) return n;
   kinds[n] = 0;
@@ -77,13 +77,13 @@ int UITask::seenLines(const CydMsg* m, char (*lines)[96], uint8_t* kinds, int n,
 
 // Our DM, heard by an observer (matched by its hashes, then its bytes: we can't decrypt it).
 void UITask::onFeedEcho(uint32_t tag, const mesh::Packet* pkt) {
-  CydMsg* m = msgByTag(tag);
+  SydMsg* m = msgByTag(tag);
   if (m && !_convs[m->conv].is_channel) noteSeen(*m, pkt, 0);
 }
 
 // The ACK of one of our DMs, heard by an observer: the recipient has it, even if the ACK never reaches us.
 void UITask::onFeedAck(uint32_t crc, const mesh::Packet* pkt) {
-  CydMsg* m = nullptr;
+  SydMsg* m = nullptr;
   for (auto& r : _retry) {
     if (!r.tag) continue;
     for (int a = 0; a < r.attempt && a < 4; a++)
@@ -101,7 +101,7 @@ void UITask::onFeedAck(uint32_t crc, const mesh::Packet* pkt) {
 // Our message's packet ID, once known: a channel message's at once (the app builds the same packet), a DM
 // attempt's when its packet is first heard (our radio or an observer: it can't be built here).
 void UITask::onSentId(uint32_t tag, const uint8_t* h) {
-  if (CydMsg* m = msgByTag(tag)) noteMsgId(*m, h);
+  if (SydMsg* m = msgByTag(tag)) noteMsgId(*m, h);
 }
 
 // Our radio heard a message packet (its raw log comes before the message itself): channel (a = channel
@@ -109,8 +109,8 @@ void UITask::onSentId(uint32_t tag, const uint8_t* h) {
 bool UITask::rxIdMatch(const RxId& r) {
   uint32_t now = now_epoch();
   for (int j = 0; j < _msg_count; j++) {   // newest first
-    CydMsg& m = _msgs[(_msg_head + CYD_MAX_MSGS - 1 - j) % CYD_MAX_MSGS];
-    const CydConv& c = _convs[m.conv];
+    SydMsg& m = _msgs[(_msg_head + SYD_MAX_MSGS - 1 - j) % SYD_MAX_MSGS];
+    const SydConv& c = _convs[m.conv];
     if (m.out) continue;
     if (r.type == PAYLOAD_TYPE_GRP_TXT) {
       if (!c.is_channel || c.chan_idx != r.a || m.sts != r.sts) continue;
@@ -138,7 +138,7 @@ void UITask::onRxId(uint8_t type, uint8_t a, uint32_t sts, const uint8_t* h, uin
 void UITask::rxIdFlush(int conv) {
   for (auto& r : _rxid) {
     if (!r.ms || millis() - r.ms > 30000) continue;
-    const CydConv& c = _convs[conv];
+    const SydConv& c = _convs[conv];
     if (r.type == PAYLOAD_TYPE_GRP_TXT ? (c.is_channel && c.chan_idx == r.a) : (!c.is_channel && c.pub_prefix[0] == r.a))
       if (rxIdMatch(r)) r.ms = 0;
   }
@@ -147,8 +147,8 @@ void UITask::rxIdFlush(int conv) {
 bool UITask::feedDmMatch(uint8_t src, const mesh::Packet* pkt) {
   uint32_t now = now_epoch();
   for (int j = 0; j < _msg_count; j++) {   // newest first
-    CydMsg& m = _msgs[(_msg_head + CYD_MAX_MSGS - 1 - j) % CYD_MAX_MSGS];
-    const CydConv& c = _convs[m.conv];
+    SydMsg& m = _msgs[(_msg_head + SYD_MAX_MSGS - 1 - j) % SYD_MAX_MSGS];
+    const SydConv& c = _convs[m.conv];
     if (m.out || c.is_channel || c.pub_prefix[0] != src) continue;
     // observers report within seconds of our radio; an older one is an earlier message (wait for the new one)
     if ((m.ts > now ? m.ts - now : now - m.ts) > 10) return false;
@@ -174,7 +174,7 @@ void UITask::feedDmFlush(int conv) {
 
 void UITask::feedOwnSeen(int conv, const char* body, const mesh::Packet* pkt) {
   for (int i = _msg_count - 1; i >= 0; i--) {   // newest first
-    CydMsg& m = _msgs[(_msg_head + CYD_MAX_MSGS - _msg_count + i) % CYD_MAX_MSGS];
+    SydMsg& m = _msgs[(_msg_head + SYD_MAX_MSGS - _msg_count + i) % SYD_MAX_MSGS];
     if (m.conv != conv || !m.out || strcmp(m.text, body) != 0) continue;
     // the timestamp we sent it with (sts); older history: arrival within 2 min (the feed is live)
     if (m.sts) { if (m.sts != pkt->sent_ts) continue; }
@@ -190,7 +190,7 @@ void UITask::feedChannelMsg(int conv, const char* sender, const char* body, cons
   if (strcmp(sender, the_mesh.getNodeName()) == 0) { feedOwnSeen(conv, body, pkt); return; }   // ours
   uint32_t ts = now_epoch();   // arrival, like a radio copy (not the sender's clock: it may be wrong)
   for (int j = 0; j < _msg_count; j++) {   // newest first: the same words may have been said before
-    CydMsg& m = _msgs[(_msg_head + CYD_MAX_MSGS - 1 - j) % CYD_MAX_MSGS];
+    SydMsg& m = _msgs[(_msg_head + SYD_MAX_MSGS - 1 - j) % SYD_MAX_MSGS];
     if (!same_msg(m, conv, sender, body, ts, pkt->sent_ts)) continue;
     if (pkt->first && m.route != 3) { _feed_n++; _feed_caught++; }   // our radio had it
     noteSeen(m, pkt);
@@ -199,7 +199,7 @@ void UITask::feedChannelMsg(int conv, const char* sender, const char* body, cons
   if (!pkt->first) return;   // (the first copy was dropped: not ours to show)
   _feed_n++;
   addMsg(conv, false, sender, body, ts, 0, 0, true);   // quiet: no unread, no LED, no notification
-  CydMsg& m = _msgs[(_msg_head + CYD_MAX_MSGS - 1) % CYD_MAX_MSGS];
+  SydMsg& m = _msgs[(_msg_head + SYD_MAX_MSGS - 1) % SYD_MAX_MSGS];
   m.route = 3;
   m.sts = pkt->sent_ts;
   noteSeen(m, pkt);
@@ -207,14 +207,14 @@ void UITask::feedChannelMsg(int conv, const char* sender, const char* body, cons
 
 bool UITask::feedPromote(int conv, const char* sender, const char* body, const mesh::Packet* pkt) {
   for (int i = 0; i < _msg_count; i++) {
-    CydMsg& m = _msgs[i];
+    SydMsg& m = _msgs[i];
     if (m.route != 3 || !same_msg(m, conv, sender, body, now_epoch(), pkt ? pkt->sent_ts : 0)) continue;
     _feed_caught++;   // late, but our radio got it
     m.route = pkt && pkt->isRouteDirect() ? 2 : 1;
     m.hops = pkt && !pkt->isRouteDirect() ? pkt->getPathHashCount() + 1 : 0;
     if (pkt) { float s = pkt->getSNR() * 4; m.snr4 = (int8_t)(s > 127 ? 127 : s < -128 ? -128 : s); }
-    CydConv& c = _convs[conv];
-    bool viewing = _screen_on && (_screen == CydScreen::Conversation || _screen == CydScreen::Compose) && _open_conv == conv;
+    SydConv& c = _convs[conv];
+    bool viewing = _screen_on && (_screen == SydScreen::Conversation || _screen == SydScreen::Compose) && _open_conv == conv;
     if (!viewing && !c.muted) c.unread++;
     _dirty = true;
     historyChanged();
@@ -232,7 +232,7 @@ int UITask::convMissed(int conv) const {
 
 static int g_feed_field = 0;
 int UITask::feedField() const { return g_feed_field; }
-void UITask::feedEdit(int field) { g_feed_field = field; show(CydScreen::FeedInput); }
+void UITask::feedEdit(int field) { g_feed_field = field; show(SydScreen::FeedInput); }
 
 // Both MQTT sections in one line: "OKC · 9 packets · observer: 12 sent", "Observer: OKC · 12 sent", "Off".
 void meshsyd_feed_line(char* buf, size_t n) {
@@ -335,7 +335,7 @@ void UITask::onOverheard(uint8_t type, uint8_t path_len, const uint8_t* path, co
     if (len < (int)sizeof(t)) snprintf(t + len, sizeof(t) - len, " \xC2\xB7 %u/%d \xC2\xB7 %s", reached, total, snr);
   } else return;
   for (int i = 0; i < _ev_count; i++) {   // another copy: count it; a trace that got further updates the row
-    CydEvent& e = _events[i];
+    SydEvent& e = _events[i];
     if (e.kind != kind || e.tag != tag) continue;
     if (e.count < 255) e.count++;
     if (kind == EV_HEARD_TRACE && reached > e.flood) { e.flood = reached; strncpy(e.text, t, sizeof(e.text) - 1); }
@@ -343,23 +343,23 @@ void UITask::onOverheard(uint8_t type, uint8_t path_len, const uint8_t* path, co
     return;
   }
   logEvent(kind, t, tag, reached);
-  _events[(_ev_head + CYD_MAX_EVENTS - 1) % CYD_MAX_EVENTS].count = 1;
+  _events[(_ev_head + SYD_MAX_EVENTS - 1) % SYD_MAX_EVENTS].count = 1;
 }
 
 void UITask::logEvent(uint8_t kind, const char* text, uint32_t tag, uint8_t flood) {
-  CydEvent& e = _events[_ev_head];
+  SydEvent& e = _events[_ev_head];
   memset(&e, 0, sizeof(e));
   e.ts = clock_valid() ? now_epoch() : 0;
   e.kind = kind; e.tag = tag; e.flood = flood;
   strncpy(e.text, text, sizeof(e.text) - 1);
   if (kind == EV_ADVERT) _last_advert = _ev_head;
   else if (_last_advert == _ev_head) _last_advert = -1;   // overwritten
-  _ev_head = (_ev_head + 1) % CYD_MAX_EVENTS;
-  if (_ev_count < CYD_MAX_EVENTS) _ev_count++;
+  _ev_head = (_ev_head + 1) % SYD_MAX_EVENTS;
+  if (_ev_count < SYD_MAX_EVENTS) _ev_count++;
   _dirty = true;
 }
 
-void UITask::eventText(const CydEvent& e, char* buf, size_t n) const {
+void UITask::eventText(const SydEvent& e, char* buf, size_t n) const {
   if (e.kind == EV_ADVERT && e.count)
     snprintf(buf, n, "%s \xC2\xB7 heard %u repeat%s", e.text, e.count, e.count == 1 ? "" : "s");
   else if ((e.kind == EV_HEARD_ADVERT || e.kind == EV_HEARD_TRACE) && e.count > 1)
@@ -369,7 +369,7 @@ void UITask::eventText(const CydEvent& e, char* buf, size_t n) const {
 
 bool UITask::advertStatus(char* buf, size_t n) const {
   if (_last_advert < 0) return false;
-  const CydEvent& e = _events[_last_advert];
+  const SydEvent& e = _events[_last_advert];
   char hm[12]; fmt_hm(e.ts, hm, sizeof(hm));
   int len = snprintf(buf, n, "Last advert %s \xC2\xB7 %s", e.ts ? hm : "--:--", e.flood ? "flood" : "nearby");
   if (e.count && len < (int)n) snprintf(buf + len, n - len, " \xC2\xB7 heard %u repeat%s", e.count, e.count == 1 ? "" : "s");
@@ -381,14 +381,14 @@ void UITask::onACKRecv(uint32_t ack_crc) {
     if (!r.tag) continue;
     for (int a = 0; a < r.attempt && a < 4; a++) {
       if (r.acks[a] != ack_crc) continue;
-      CydMsg* m = msgByTag(r.tag);
+      SydMsg* m = msgByTag(r.tag);
       if (m && m->status != 2) {
         m->status = 2;
         // The route it took: a one-off Direct went zero hop; otherwise the contact's path, which a flood
         // delivery has just set (the ACK came back with the path).
         ContactInfo* ci = the_mesh.lookupContactByPubKey(r.pub, 6);
-        if (r.route == CYD_ROUTE_DIRECT) m->hops = 1;
-        else if (r.route == CYD_ROUTE_AUTO || r.route == CYD_ROUTE_FLOOD)
+        if (r.route == SYD_ROUTE_DIRECT) m->hops = 1;
+        else if (r.route == SYD_ROUTE_AUTO || r.route == SYD_ROUTE_FLOOD)
           m->hops = ci && ci->out_path_len != OUT_PATH_UNKNOWN ? (ci->out_path_len & 63) + 1 : 0;
         heardAdd(r.tag, HE_ACK, m->hops ? m->hops - 1 : OUT_PATH_UNKNOWN);
         _dirty = true; historyChanged();
@@ -401,12 +401,12 @@ void UITask::onACKRecv(uint32_t ack_crc) {
     }
   }
   for (int i = 0; i < _msg_count; i++) {
-    CydMsg& m = _msgs[i];
+    SydMsg& m = _msgs[i];
     if (m.out && (m.status == 1 || m.status == 4) && m.ack == ack_crc) { m.status = 2; _dirty = true; historyChanged(); }
   }
 }
 
-CydMsg* UITask::msgByTag(uint32_t tag) {
+SydMsg* UITask::msgByTag(uint32_t tag) {
   if (!tag) return nullptr;
   for (int i = 0; i < _msg_count; i++) if (_msgs[i].out && _msgs[i].tag == tag) return &_msgs[i];
   return nullptr;
@@ -423,16 +423,16 @@ int UITask::retryTotal(uint32_t tag) const {
 
 // Sends the next attempt. The last attempt of a routed DM resets the route and floods,
 // which also lets the recipient's flood ACK teach us a fresh route.
-bool UITask::retrySend(CydRetry& r) {
-  CydMsg* m = msgByTag(r.tag);
+bool UITask::retrySend(SydRetry& r) {
+  SydMsg* m = msgByTag(r.tag);
   ContactInfo* ci = the_mesh.lookupContactByPubKey(r.pub, 6);
   if (!m || !ci || r.attempt >= 4) return false;
   bool last = r.attempt + 1 == r.total;
-  if (r.route == CYD_ROUTE_AUTO && last && r.total > RETRY_FLOOD_TRIES && ci->out_path_len != OUT_PATH_UNKNOWN)
+  if (r.route == SYD_ROUTE_AUTO && last && r.total > RETRY_FLOOD_TRIES && ci->out_path_len != OUT_PATH_UNKNOWN)
     the_mesh.uiResetPath(ci->id.pub_key);
   ContactInfo to = *ci;   // a one-message route goes in a copy; the stored path stays
-  if (r.route == CYD_ROUTE_DIRECT) to.out_path_len = 0;
-  else if (r.route == CYD_ROUTE_FLOOD) to.out_path_len = OUT_PATH_UNKNOWN;
+  if (r.route == SYD_ROUTE_DIRECT) to.out_path_len = 0;
+  else if (r.route == SYD_ROUTE_FLOOD) to.out_path_len = OUT_PATH_UNKNOWN;
   uint32_t ack = 0, timeout = 0;
   int rc = the_mesh.sendMessage(to, r.send_ts, r.attempt, m->text, ack, timeout);
   if (rc == MSG_SEND_FAILED) return false;
@@ -454,7 +454,7 @@ void UITask::retryTick(unsigned long now) {
   for (auto& r : _retry) {
     if (!r.tag || (long)(now - r.deadline) < 0) continue;
     if (r.done) { r.tag = 0; continue; }                // linger over, no late ACK
-    CydMsg* m = msgByTag(r.tag);
+    SydMsg* m = msgByTag(r.tag);
     if (!m || m->status == 2) { r.tag = 0; continue; }
     if (r.attempt < r.total && retrySend(r)) continue;
     m->status = 4;                                      // reached the mesh (probably) but no ACK came back
@@ -508,12 +508,12 @@ void UITask::obsRefresh() {
     if (_ping_tag == _obs_tag) snprintf(_ping_result, sizeof(_ping_result), "Pinging\xE2\x80\xA6%s", suf);
     else if (_obs_failed) snprintf(_ping_result, sizeof(_ping_result), "No reply%s", suf);
     else return;
-    if (_screen == CydScreen::ContactDetail) _dirty = true;
+    if (_screen == SydScreen::ContactDetail) _dirty = true;
   } else {
     if (_trace_tag == _obs_tag) snprintf(_trace_result, sizeof(_trace_result), "Tracing\xE2\x80\xA6%s", suf);
     else if (_obs_failed) snprintf(_trace_result, sizeof(_trace_result), "No reply%s", suf[0] ? suf : traceNoReply());
     else return;
-    if (_screen == CydScreen::PathEdit) _dirty = true;
+    if (_screen == SydScreen::PathEdit) _dirty = true;
   }
 }
 

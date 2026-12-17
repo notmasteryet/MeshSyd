@@ -43,7 +43,7 @@ void UITask::toggleFavourite() {
   bool fav = !(c->flags & 0x01);
   if (!the_mesh.uiSetFavourite(_detail_pub, fav)) { toast("Couldn't change it"); return; }
   toast(fav ? "Favourite: always on top" : "No longer a favourite");
-  show(CydScreen::ContactDetail);
+  show(SydScreen::ContactDetail);
 }
 
 void UITask::toggleIgnore() {
@@ -61,7 +61,7 @@ void UITask::toggleIgnore() {
     toast("Ignored: their messages won't show");
   }
   saveIgnored();
-  show(CydScreen::ContactDetail);
+  show(SydScreen::ContactDetail);
 }
 
 // Saved repeater / room server passwords. Device: /meshsyd_pw. Host: one file for the whole app ($MESHSYD_PW, set
@@ -138,7 +138,7 @@ void UITask::neighborName(int i, bool route) {
   _nbk_route = route;
   _nbk_naming = true;
   snprintf(_nbk_name, sizeof(_nbk_name), "%02X%02X%02X%02X", _nb[i].pub[0], _nb[i].pub[1], _nb[i].pub[2], _nb[i].pub[3]);
-  show(CydScreen::ContactName);
+  show(SydScreen::ContactName);
 }
 
 void UITask::neighborAdd(int i, bool route) {
@@ -169,7 +169,7 @@ bool UITask::onUnhandledResponse(const ContactInfo& from, uint32_t tag, const ui
 #endif
     _tm_len = len > sizeof(_tm_data) ? sizeof(_tm_data) : len;
     memcpy(_tm_data, data, _tm_len);
-    if (_screen == CydScreen::Telemetry || _screen == CydScreen::Sensor) _dirty = true;
+    if (_screen == SydScreen::Telemetry || _screen == SydScreen::Sensor) _dirty = true;
     return true;
   }
   if (_nbk_pending && tag == _nbk_tag && memcmp(from.id.pub_key, _detail_pub, 6) == 0 && len >= 4) {
@@ -200,9 +200,9 @@ bool UITask::onUnhandledResponse(const ContactInfo& from, uint32_t tag, const ui
   memcpy(&total, data, 2); memcpy(&count, data + 2, 2);
   _nb_total = total;
   _nb_n = 0;
-  for (int i = 0; i < count && _nb_n < CYD_MAX_NEIGHBORS && 4 + (i + 1) * 11 <= len; i++) {
+  for (int i = 0; i < count && _nb_n < SYD_MAX_NEIGHBORS && 4 + (i + 1) * 11 <= len; i++) {
     const uint8_t* e = data + 4 + i * 11;
-    CydNeighbor& n = _nb[_nb_n++];
+    SydNeighbor& n = _nb[_nb_n++];
     memcpy(n.pub, e, 6); memcpy(&n.ago, e + 6, 4); n.snr4 = (int8_t)e[10];
   }
   _nb_at = millis();
@@ -214,14 +214,14 @@ void UITask::repeaterAdvert() {
   if (noLink()) return;
   if (isAdminFor(_detail_pub)) { sendCli("advert"); return; }
   _after_login_advert = true;
-  adminOpen(CydScreen::Console);
+  adminOpen(SydScreen::Console);
 }
 
 void UITask::setContactSearch(const char* q) {
   while (*q == ' ') q++;
   strncpy(_ct_search, q, sizeof(_ct_search) - 1);
   _ct_search[sizeof(_ct_search) - 1] = 0;
-  show(CydScreen::Contacts);
+  show(SydScreen::Contacts);
 }
 
 static char lower_c(char c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
@@ -347,13 +347,13 @@ void UITask::onStatusResult(const ContactInfo& contact, const uint8_t* data, uin
 }
 
 void UITask::consoleAppend(const char* prefix, const char* text) {
-  if (!_console) { _console = (char*)calloc(CYD_CONSOLE_LEN, 1); if (!_console) return; }
+  if (!_console) { _console = (char*)calloc(SYD_CONSOLE_LEN, 1); if (!_console) return; }
   char line[200];
   snprintf(line, sizeof(line), "%s%s\n", prefix, text);
   size_t cur = strlen(_console), add = strlen(line);
-  if (add >= CYD_CONSOLE_LEN) return;
-  if (cur + add >= CYD_CONSOLE_LEN) {   // drop oldest lines
-    size_t drop = cur + add - CYD_CONSOLE_LEN + 1;
+  if (add >= SYD_CONSOLE_LEN) return;
+  if (cur + add >= SYD_CONSOLE_LEN) {   // drop oldest lines
+    size_t drop = cur + add - SYD_CONSOLE_LEN + 1;
     char* nl = strchr(_console + drop, '\n');
     size_t cut = nl ? (nl - _console) + 1 : cur;
     memmove(_console, _console + cut, cur - cut + 1);
@@ -411,7 +411,7 @@ int meshsyd_lpp_item(uint8_t type, const uint8_t* v, char* k, size_t kn, char* o
 void UITask::telemetryOpen() {
   if (memcmp(_tm_pub, _detail_pub, 6) != 0) { memcpy(_tm_pub, _detail_pub, 6); _tm_state = 0; _tm_len = 0; }
   if (_tm_state != 1) requestTelemetry();
-  show(CydScreen::Telemetry);
+  show(SydScreen::Telemetry);
 }
 
 void UITask::requestTelemetry() {
@@ -485,7 +485,7 @@ void UITask::contactPing() {
   int entries = fwd ? 2 * hops + 1 : 2 * hops - 1;
   if (entries * th > MAX_PATH_SIZE) {
     snprintf(_ping_result, sizeof(_ping_result), "Route too long to ping");
-    show(CydScreen::ContactDetail); return;
+    show(SydScreen::ContactDetail); return;
   }
   uint8_t path[MAX_PATH_SIZE];
   int n = 0;
@@ -510,5 +510,5 @@ void UITask::contactPing() {
     _ping_deadline = _ping_sent + (timeout ? timeout : 8000) + 2000;
     snprintf(_ping_result, sizeof(_ping_result), "Pinging\xE2\x80\xA6");
   }
-  show(CydScreen::ContactDetail);
+  show(SydScreen::ContactDetail);
 }

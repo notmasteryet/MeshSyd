@@ -101,7 +101,7 @@ void meshsyd_set_density(int d);
 static int g_density = 0;   // --density D for headless runs; 0 = from the window
 static float g_k = 1;       // output pixels per panel pixel
 static float g_total = 1;   // at 100%
-static int g_text_size = 5; // the index applied (CydPrefs::text_size; 5 = 100%)
+static int g_text_size = 5; // the index applied (SydPrefs::text_size; 5 = 100%)
 static float g_zoom_cap = 9;   // the screen's short side stays at least 240 CYD pixels (the layouts' minimum)
 static float textZoom() {
   static const int PCT[] = MESHSYD_TEXT_SIZES;

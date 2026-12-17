@@ -23,12 +23,12 @@ void UITask::buildContacts() {
       int k = (int)(intptr_t)lv_event_get_user_data(e) + (meshsyd_can_scan_qr() ? 0 : 1);
       if (k == 0) meshsyd_scan_qr();
       else if (k == 1) meshsyd_paste_contact();
-      else g_ui->show(CydScreen::ContactName);
+      else g_ui->show(SydScreen::ContactName);
     });
   }, nullptr);
   if (false)
 #endif
-  icon_btn(tb, I_PLUS, 30, 26, C_CARD2, C_ACCENT, nav_cb, (void*)(intptr_t)CydScreen::ContactName);
+  icon_btn(tb, I_PLUS, 30, 26, C_CARD2, C_ACCENT, nav_cb, (void*)(intptr_t)SydScreen::ContactName);
 
   // segmented filter
   lv_obj_t* segw = row(root, 32, 0);
@@ -48,7 +48,7 @@ void UITask::buildContacts() {
     pressable(s, C_CARD2);
     lv_obj_add_event_cb(s, filter_cb, LV_EVENT_SHORT_CLICKED, (void*)(intptr_t)i);
     if (i == 0) {   // hold All: find by name or key
-      lv_obj_add_event_cb(s, [](lv_event_t* e) { g_ui->setContactFilter(0); g_ui->show(CydScreen::ContactSearch); }, LV_EVENT_LONG_PRESSED, nullptr);
+      lv_obj_add_event_cb(s, [](lv_event_t* e) { g_ui->setContactFilter(0); g_ui->show(SydScreen::ContactSearch); }, LV_EVENT_LONG_PRESSED, nullptr);
       hold_mark(s);
     }
     lv_obj_t* l = label(s, names[i], &F10, on ? C_TXT : C_TXT2);
@@ -131,7 +131,7 @@ void UITask::buildContacts() {
     lv_obj_t* al = label(r, ago, &F10, C_TXT3);
     lv_obj_set_style_text_font(al, &inter_10, 0);
   }
-  tab_bar(root, CydScreen::Contacts, totalUnread());
+  tab_bar(root, SydScreen::Contacts, totalUnread());
 }
 
 lv_obj_t* action_btn(lv_obj_t* p, const char* icon, const char* text, uint32_t bg, uint32_t fg, lv_event_cb_t cb) {
@@ -152,13 +152,13 @@ lv_obj_t* action_btn(lv_obj_t* p, const char* icon, const char* text, uint32_t b
 
 void UITask::buildContactDetail() {
   ContactInfo* cp = the_mesh.lookupContactByPubKey(_detail_pub, 32);
-  if (!cp) { show(CydScreen::Contacts); return; }
+  if (!cp) { show(SydScreen::Contacts); return; }
   ContactInfo ci = *cp;
   lv_obj_t* root = screen_root();
 
   lv_obj_t* hd = row(root, 34, 4);
   lv_obj_set_style_pad_left(hd, DPS(2), 0);
-  icon_btn(hd, I_LEFT, 30, 30, 0, C_TXT, nav_cb, (void*)(intptr_t)CydScreen::Contacts);
+  icon_btn(hd, I_LEFT, 30, 30, 0, C_TXT, nav_cb, (void*)(intptr_t)SydScreen::Contacts);
   label(hd, "Contact", &F16B, C_TXT);
 
   lv_obj_t* body = col(root, lv_pct(100), 1, 8);
@@ -267,22 +267,22 @@ void UITask::buildContactDetail() {
     action_btn(r0, I_CHAT, "Open room", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->contactMessage(); });
     action_btn(r0, I_TOWER, "Ping", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->contactPing(); });
     lv_obj_t* r1 = pair();
-    action_btn(r1, I_HEART, "Status", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->adminOpen(CydScreen::Status); });
-    action_btn(r1, I_TERMINAL, "Console", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->adminOpen(CydScreen::Console); });
+    action_btn(r1, I_HEART, "Status", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->adminOpen(SydScreen::Status); });
+    action_btn(r1, I_TERMINAL, "Console", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->adminOpen(SydScreen::Console); });
   } else if (node) {
     lv_obj_t* a0 = pair();
-    action_btn(a0, I_HEART, "Status", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->adminOpen(CydScreen::Status); });
-    action_btn(a0, I_TERMINAL, "Console", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->adminOpen(CydScreen::Console); });
+    action_btn(a0, I_HEART, "Status", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->adminOpen(SydScreen::Status); });
+    action_btn(a0, I_TERMINAL, "Console", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->adminOpen(SydScreen::Console); });
     if (ci.type == ADV_TYPE_REPEATER) {
       lv_obj_t* a3 = pair();
-      action_btn(a3, I_USERS, "Neighbors", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->adminOpen(CydScreen::Neighbors); });
+      action_btn(a3, I_USERS, "Neighbors", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->adminOpen(SydScreen::Neighbors); });
       action_btn(a3, I_BULLHORN, "Advert", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->repeaterAdvert(); });
     }
   }
   if (ci.type == ADV_TYPE_SENSOR) {   // its readings and settings, or any command (an admin login first)
     lv_obj_t* s0 = pair();
     action_btn(s0, I_THERMO, "Sensor", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->sensorOpen(); });
-    action_btn(s0, I_TERMINAL, "Console", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->adminOpen(CydScreen::Console); });
+    action_btn(s0, I_TERMINAL, "Console", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->adminOpen(SydScreen::Console); });
   }
   if (!room) {
     lv_obj_t* a1 = pair();
@@ -330,10 +330,10 @@ void UITask::buildContactDetail() {
     label(fr, hasSavedPassword(ci.id.pub_key) ? (room ? "Forget room password" : "Forget saved password") : "Log out", &F12, C_TXT2);
   }
 
-  tab_bar(root, CydScreen::Contacts, totalUnread());
+  tab_bar(root, SydScreen::Contacts, totalUnread());
 }
 
-lv_obj_t* sub_header(lv_obj_t* root, const char* title, CydScreen back) {
+lv_obj_t* sub_header(lv_obj_t* root, const char* title, SydScreen back) {
   lv_obj_t* hd = row(root, 34, 4);
   lv_obj_set_style_pad_left(hd, DPS(2), 0);
   lv_obj_set_style_pad_right(hd, DPS(8), 0);
@@ -347,7 +347,7 @@ lv_obj_t* sub_header(lv_obj_t* root, const char* title, CydScreen back) {
 // Activity log: adverts sent (and the repeats heard), paths learned, new contacts. Newest first; RAM only.
 void UITask::buildActivity() {
   lv_obj_t* root = screen_root();
-  sub_header(root, "Activity", CydScreen::Settings);
+  sub_header(root, "Activity", SydScreen::Settings);
   lv_obj_t* body = col(root, lv_pct(100), 1, 4);
   lv_obj_set_flex_grow(body, 1);
   lv_obj_set_style_pad_hor(body, DPS(8), 0);
@@ -363,7 +363,7 @@ void UITask::buildActivity() {
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
   }
   for (int i = 0; i < _ev_count; i++) {
-    const CydEvent& e = eventAt(i);
+    const SydEvent& e = eventAt(i);
     lv_obj_t* r = row(body, LV_SIZE_CONTENT, 8);
     lv_obj_set_style_pad_ver(r, DPS(5), 0);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
@@ -381,13 +381,13 @@ void UITask::buildActivity() {
     lv_obj_t* tm = label(r, e.ts ? hm : "--:--", &F10, C_TXT3);
     lv_obj_set_style_text_font(tm, &inter_10, 0);
   }
-  tab_bar(root, CydScreen::Settings, totalUnread());
+  tab_bar(root, SydScreen::Settings, totalUnread());
 }
 
 // A message's Details: how it went out (attempts, route), the repeats heard, the ACK; or how it arrived.
 void UITask::buildMsgInfo() {
   lv_obj_t* root = screen_root();
-  sub_header(root, "Message details", CydScreen::Conversation);
+  sub_header(root, "Message details", SydScreen::Conversation);
   lv_obj_t* body = col(root, lv_pct(100), 1, 4);
   lv_obj_set_flex_grow(body, 1);
   lv_obj_set_style_pad_hor(body, DPS(8), 0);
@@ -397,7 +397,7 @@ void UITask::buildMsgInfo() {
   style_scrollbar(body);
   static char lines[24][96]; uint8_t kinds[24];
   int n = msgInfo(lines, kinds, 24);
-  const CydMsg* m = msgAt(_info_slot);
+  const SydMsg* m = msgAt(_info_slot);
   if (n && m) {   // the message itself, as a quote
     lv_obj_t* q = label(body, m->text, &F12, C_TXT);
     lv_label_set_long_mode(q, LV_LABEL_LONG_WRAP);
@@ -419,7 +419,7 @@ void UITask::buildMsgInfo() {
     lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
     lv_obj_set_flex_grow(t, 1);
   }
-  tab_bar(root, CydScreen::Chats, totalUnread());
+  tab_bar(root, SydScreen::Chats, totalUnread());
 }
 
 // A repeater's neighbours: name (or key prefix), SNR, last heard. Strongest first.
@@ -429,7 +429,7 @@ static uint8_t g_nb_act[3];   // the menu's buttons: 1 open, 2 route via, 3 add 
 void neighbor_menu(int i) {
   if (i < 0 || i >= g_ui->neighborCount()) return;
   g_nb_sel = i;
-  const CydNeighbor& nb = g_ui->neighborAt(i);
+  const SydNeighbor& nb = g_ui->neighborAt(i);
   int k = g_ui->neighborContactIdx(i);
   ContactInfo ci; bool known = k >= 0 && the_mesh.getContactByIdx(k, ci);
   ContactInfo* rep = the_mesh.lookupContactByPubKey(g_ui->detailPub(), 32);

@@ -43,7 +43,7 @@ void UITask::rptPollPosts() {
     _room_conv = findOrAddChannelConv(0xFE, _node_prefs->node_name);
     if (_room_conv < 0) return;
     _room_since = 0;   // saved history (this room's folder): go on after its newest post
-    for (int i = 0; i < CYD_MAX_MSGS; i++)
+    for (int i = 0; i < SYD_MAX_MSGS; i++)
       if (_msgs[i].conv == _room_conv && _msgs[i].ts > _room_since) _room_since = _msgs[i].ts;
   }
   const bool history = _room_since == 0;   // what it kept before we connected: not "unread"
@@ -65,7 +65,7 @@ void UITask::rptRefresh() {
   if (!rptMode()) return;
   meshsyd::Console& con = the_mesh.console();
   std::string r;
-  CydRpt& t = _rpt;
+  SydRpt& t = _rpt;
   if (!t.board[0]) {   // once: what doesn't change behind our back
     if (con.run("board", &r)) snprintf(t.board, sizeof(t.board), "%s", r.c_str());
     meshsyd::ConsoleRadio rd;
@@ -155,13 +155,13 @@ void UITask::sendCli(const char* cmd) {
 #ifdef MESHSYD_HOST
   if (rptMode()) {   // the console itself: the reply comes back at once
     consoleAppend("> ", cmd);
-    show(CydScreen::Console);   // the command in the log while it runs
+    show(SydScreen::Console);   // the command in the log while it runs
     busy("Running\xE2\x80\xA6");
     std::string r;
     bool ok = the_mesh.console().run(cmd, &r, 3000);
     consoleAppend("", !ok ? "(no answer)" : r.empty() ? "(done)" : r.c_str());
     if (strncmp(cmd, "set ", 4) == 0) { _rpt.board[0] = 0; _rpt_next = 0; }   // e.g. set radio: read it again
-    show(CydScreen::Console);
+    show(SydScreen::Console);
     return;
   }
 #endif
@@ -171,5 +171,5 @@ void UITask::sendCli(const char* cmd) {
   consoleAppend("> ", cmd);
   if (the_mesh.uiSendCli(_admin_pub, cmd, timeout) == MSG_SEND_FAILED) consoleAppend("", "(send failed)");
   else { _cli_pending = true; _cli_deadline = millis() + (timeout ? timeout : 10000) + 4000; }
-  show(CydScreen::Console);
+  show(SydScreen::Console);
 }

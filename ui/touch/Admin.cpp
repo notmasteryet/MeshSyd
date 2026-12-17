@@ -7,7 +7,7 @@ void UITask::buildNeighbors() {
   ContactInfo* ci = the_mesh.lookupContactByPubKey(_detail_pub, 32);
   lv_obj_t* root = screen_root();
   char t[48]; snprintf(t, sizeof(t), "%s", rptMode() ? "Neighbors" : ci ? ci->name : "Neighbors");
-  lv_obj_t* hd = sub_header(root, t, rptMode() ? CydScreen::Repeater : CydScreen::ContactDetail);
+  lv_obj_t* hd = sub_header(root, t, rptMode() ? SydScreen::Repeater : SydScreen::ContactDetail);
   icon_btn(hd, I_SYNC, 30, 26, C_CARD2, C_ACCENT, [](lv_event_t* e) { g_ui->requestNeighbors(); }, nullptr);
   lv_obj_t* body = col(root, lv_pct(100), 1, 0);
   lv_obj_set_flex_grow(body, 1);
@@ -31,7 +31,7 @@ void UITask::buildNeighbors() {
     lv_obj_set_style_pad_ver(hl, DPS(6), 0);
   }
   for (int i = 0; i < n; i++) {
-    const CydNeighbor& nb = _nb[i];
+    const SydNeighbor& nb = _nb[i];
     lv_obj_t* r = row(body, 34, 8);
     lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, 0);
     lv_obj_set_style_border_width(r, DPS(1), 0);
@@ -60,7 +60,7 @@ void UITask::buildNeighbors() {
     lv_obj_t* vl = label(r, v, &F10, nb.snr4 >= 0 ? C_GREEN : nb.snr4 > -40 ? C_AMBER_TXT : C_RED);
     lv_obj_set_style_text_font(vl, &inter_10, 0);
   }
-  tab_bar(root, rptMode() ? CydScreen::Repeater : CydScreen::Contacts, totalUnread());
+  tab_bar(root, rptMode() ? SydScreen::Repeater : SydScreen::Contacts, totalUnread());
 }
 
 void fmt_dur(uint32_t s, char* b, size_t n) {
@@ -114,7 +114,7 @@ void UITask::buildTelemetry() {
   ContactInfo* ci = the_mesh.lookupContactByPubKey(_detail_pub, 32);
   lv_obj_t* root = screen_root();
   char t[48]; snprintf(t, sizeof(t), "%s", ci ? ci->name : "Telemetry");
-  lv_obj_t* hd = sub_header(root, t, CydScreen::ContactDetail);
+  lv_obj_t* hd = sub_header(root, t, SydScreen::ContactDetail);
   icon_btn(hd, I_SYNC, 30, 26, C_CARD2, C_ACCENT, [](lv_event_t* e) { g_ui->requestTelemetry(); }, nullptr);
 
   lv_obj_t* body = col(root, lv_pct(100), 1, 6);
@@ -135,7 +135,7 @@ void UITask::buildTelemetry() {
     lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(l, lv_pct(100));
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-    tab_bar(root, CydScreen::Contacts, totalUnread());
+    tab_bar(root, SydScreen::Contacts, totalUnread());
     return;
   }
   char v[48];
@@ -146,7 +146,7 @@ void UITask::buildTelemetry() {
     lv_obj_t* l = label(body, "They share only what's above.", &F10, C_TXT2);
     lv_obj_set_style_text_font(l, &inter_10, 0);
   }
-  tab_bar(root, CydScreen::Contacts, totalUnread());
+  tab_bar(root, SydScreen::Contacts, totalUnread());
 }
 
 void UITask::buildStatus() {
@@ -154,7 +154,7 @@ void UITask::buildStatus() {
   ContactInfo* ci = the_mesh.lookupContactByPubKey(_detail_pub, 32);
   lv_obj_t* root = screen_root();
   char t[48]; snprintf(t, sizeof(t), "%s", ci ? ci->name : "Status");
-  lv_obj_t* hd = sub_header(root, t, CydScreen::ContactDetail);
+  lv_obj_t* hd = sub_header(root, t, SydScreen::ContactDetail);
   icon_btn(hd, I_SYNC, 30, 26, C_CARD2, C_ACCENT, [](lv_event_t* e) { g_ui->requestStatus(); }, nullptr);
 
   lv_obj_t* body = col(root, lv_pct(100), 1, 6);
@@ -171,7 +171,7 @@ void UITask::buildStatus() {
     lv_obj_set_style_pad_top(l, DPS(20), 0);
     lv_obj_set_width(l, lv_pct(100));
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-    tab_bar(root, CydScreen::Contacts, totalUnread());
+    tab_bar(root, SydScreen::Contacts, totalUnread());
     return;
   }
   // RepeaterStats layout (simple_repeater/MyMesh.h)
@@ -215,7 +215,7 @@ void UITask::buildStatus() {
     lv_obj_t* ul = label(body, upd, &F10, C_TXT3);
     lv_obj_set_style_text_font(ul, &inter_10, 0);
   }
-  tab_bar(root, CydScreen::Contacts, totalUnread());
+  tab_bar(root, SydScreen::Contacts, totalUnread());
 }
 
 static void cli_chip_cb(lv_event_t* e) { g_ui->sendCli((const char*)lv_event_get_user_data(e)); }
@@ -224,7 +224,7 @@ void UITask::buildConsole() {
   ContactInfo* ci = the_mesh.lookupContactByPubKey(_detail_pub, 32);
   lv_obj_t* root = screen_root();
   char t[48]; snprintf(t, sizeof(t), "Console \xC2\xB7 %s", rptMode() ? _node_prefs->node_name : ci ? ci->name : "");
-  sub_header(root, t, rptMode() ? CydScreen::Repeater : CydScreen::ContactDetail);
+  sub_header(root, t, rptMode() ? SydScreen::Repeater : SydScreen::ContactDetail);
 
   lv_obj_t* log = col(root, lv_pct(100), 1, 0);
   lv_obj_set_flex_grow(log, 1);
@@ -288,7 +288,7 @@ void UITask::buildConsole() {
   lv_obj_set_style_border_color(fake, lv_color_hex(0x2D3640), 0);
   lv_obj_set_style_pad_hor(fake, DPS(12), 0);
   pressable(fake, C_CARD2);
-  lv_obj_add_event_cb(fake, nav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)CydScreen::CliInput);
+  lv_obj_add_event_cb(fake, nav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)SydScreen::CliInput);
   label(fake, "Type a command\xE2\x80\xA6", &F12, C_TXT3);
 
   if (last) { lv_obj_update_layout(log); lv_obj_scroll_to_view(last, LV_ANIM_OFF); }

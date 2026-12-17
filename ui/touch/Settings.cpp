@@ -57,13 +57,13 @@ void perms_modal() {
                names, 3, [](lv_event_t* e) {
     close_modal();
     g_ui->setContactPerms((int)(intptr_t)lv_event_get_user_data(e));
-    g_ui->show(CydScreen::ContactDetail);
+    g_ui->show(SydScreen::ContactDetail);
   }, cur);
 }
 
 lv_obj_t* g_time_lbl = nullptr;
 lv_obj_t* g_tz_lbl = nullptr;
-uint32_t rpt_now(const CydRpt& t) {   // its clock now (read every 5 s; counted on in between)
+uint32_t rpt_now(const SydRpt& t) {   // its clock now (read every 5 s; counted on in between)
   return t.clock_epoch ? t.clock_epoch + uint32_t((millis() - t.at) / 1000) : 0;
 }
 
@@ -248,7 +248,7 @@ static void time_modal() {
   lv_obj_set_flex_align(ok, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   pressable(ok, 0x8AD8FF);
   label(ok, "Done", &F12B, C_ACC_INK);
-  lv_obj_add_event_cb(ok, [](lv_event_t* e) { g_time_lbl = g_tz_lbl = g_rpt_clk_lbl = nullptr; close_modal(); g_ui->show(CydScreen::Settings); }, LV_EVENT_CLICKED, nullptr);
+  lv_obj_add_event_cb(ok, [](lv_event_t* e) { g_time_lbl = g_tz_lbl = g_rpt_clk_lbl = nullptr; close_modal(); g_ui->show(SydScreen::Settings); }, LV_EVENT_CLICKED, nullptr);
 }
 
 void UITask::buildSettings() {
@@ -268,24 +268,24 @@ void UITask::buildSettings() {
   const bool rpt = rptMode();
   if (rpt) {
     lv_obj_t* g0 = group_box(body);   // who it is, who may log in
-    settings_row(g0, I_USER, C_ACCENT, "Name", _node_prefs->node_name, false, [](lv_event_t* e) { g_ui->show(CydScreen::EditName); });
+    settings_row(g0, I_USER, C_ACCENT, "Name", _node_prefs->node_name, false, [](lv_event_t* e) { g_ui->show(SydScreen::EditName); });
     settings_row(g0, I_LOCK, C_AMBER, "Admin password", "Change", false,
-                 [](lv_event_t* e) { g_ui->_rpt_pw_kind = 1; g_ui->show(CydScreen::RptPassword); });
+                 [](lv_event_t* e) { g_ui->_rpt_pw_kind = 1; g_ui->show(SydScreen::RptPassword); });
     settings_row(g0, I_LOCK, 0xB392F0, "Guest password", _rpt.guest[0] ? _rpt.guest : rptRoom() ? "Open" : "None", true,
-                 [](lv_event_t* e) { g_ui->_rpt_pw_kind = 2; g_ui->show(CydScreen::RptPassword); });
+                 [](lv_event_t* e) { g_ui->_rpt_pw_kind = 2; g_ui->show(SydScreen::RptPassword); });
   }
   lv_obj_t* g1 = group_box(body);
   if (!rpt)
-    settings_row(g1, I_USER, C_ACCENT, "Node", _node_prefs->node_name, false, [](lv_event_t* e) { g_ui->show(CydScreen::NodeInfo); });
+    settings_row(g1, I_USER, C_ACCENT, "Node", _node_prefs->node_name, false, [](lv_event_t* e) { g_ui->show(SydScreen::NodeInfo); });
   char radio[40];
   snprintf(radio, sizeof(radio), "%.3f \xC2\xB7 SF%d", _node_prefs->freq, _node_prefs->sf);
   settings_row(g1, I_SIGNAL, C_GREEN, "Radio", radio, false,
-               [](lv_event_t* e) { g_ui->radioEditStart(); g_ui->show(CydScreen::RadioSettings); });
+               [](lv_event_t* e) { g_ui->radioEditStart(); g_ui->show(SydScreen::RadioSettings); });
   char rg[34]; snprintf(rg, sizeof(rg), "%s", regionName()[0] ? regionName() : "None");   // floods carry it
-  settings_row(g1, I_GLOBE, C_ACCENT, "Region", rg, false, [](lv_event_t* e) { g_ui->show(CydScreen::RegionName); });
+  settings_row(g1, I_GLOBE, C_ACCENT, "Region", rg, false, [](lv_event_t* e) { g_ui->show(SydScreen::RegionName); });
   char phs[12]; snprintf(phs, sizeof(phs), "%u byte%s", the_mesh.uiPathHashSize(), the_mesh.uiPathHashSize() == 1 ? "" : "s");
   settings_row(g1, I_HASH, C_GREEN, "Path hash size", phs, false,
-               [](lv_event_t* e) { g_ui->cyclePathHashSize(); g_ui->show(CydScreen::Settings); }, false);
+               [](lv_event_t* e) { g_ui->cyclePathHashSize(); g_ui->show(SydScreen::Settings); }, false);
 #ifndef MESHSYD_HOST   // the node's own Bluetooth; the apps can't change it (and may be using it)
   {
     char bt[24];
@@ -303,13 +303,13 @@ void UITask::buildSettings() {
     else if (gs == 2) snprintf(gv, sizeof(gv), "On \xC2\xB7 no fix yet");
     else if (gs == 3) snprintf(gv, sizeof(gv), "On \xC2\xB7 %.4f, %.4f", la, lo);
     if (gs) settings_row(g1, I_PIN, C_ACCENT, "GPS", gv, false,
-                         [](lv_event_t* e) { g_ui->toggleGps(); g_ui->show(CydScreen::Settings); }, false);
+                         [](lv_event_t* e) { g_ui->toggleGps(); g_ui->show(SydScreen::Settings); }, false);
   }
 #endif
   // MeshCore's room server can't turn repeat on ("repeat now deprecated"): only offer turning it off
   if (!rptRoom() || repeatOn())
     settings_row(g1, I_SYNC, C_GREEN, "Repeat packets", repeatOn() ? "On" : "Off", !rpt,
-                 [](lv_event_t* e) { g_ui->toggleRepeat(); g_ui->show(CydScreen::Settings); }, false);
+                 [](lv_event_t* e) { g_ui->toggleRepeat(); g_ui->show(SydScreen::Settings); }, false);
   if (rpt)
     settings_row(g1, I_POWER, C_RED, "Restart", "", true, [](lv_event_t* e) {
       confirm_modal(g_ui->rptRoom() ? "Restart the room server?" : "Restart the repeater?",
@@ -349,7 +349,7 @@ void UITask::buildSettings() {
   settings_row(g3, I_MOON, 0xB392F0, "Screen off", SCREEN_OFF_TXT[_prefs.screen_off_idx], false, [](lv_event_t* e) {
     g_ui->prefs().screen_off_idx = (g_ui->prefs().screen_off_idx + 1) % 5;
     g_ui->prefsChanged();
-    g_ui->show(CydScreen::Settings);
+    g_ui->show(SydScreen::Settings);
   }, false);
 #endif
   char clk[32]; fmt_hm(clock_valid() ? now_epoch() : 0, clk, sizeof(clk));   // "15:37 · UTC-6"
@@ -367,7 +367,7 @@ void UITask::buildSettings() {
   settings_row(g3, I_BELL, C_RED, "Message LED", _prefs.msg_led ? "On" : "Off", true, [](lv_event_t* e) {
     g_ui->prefs().msg_led = !g_ui->prefs().msg_led;
     g_ui->prefsChanged();
-    g_ui->show(CydScreen::Settings);
+    g_ui->show(SydScreen::Settings);
   }, false);
 #endif
 #ifdef MESHSYD_HOST
@@ -380,7 +380,7 @@ void UITask::buildSettings() {
       g_ui->prefs().kb_mode = (g_ui->prefs().kb_mode + 1) % 3;
       g_ui->prefsChanged();
       g_ui->applyKeyboardMode();
-      g_ui->show(CydScreen::Settings);
+      g_ui->show(SydScreen::Settings);
     }, false);
   }
   {   // the whole UI scales (main_sdl.cpp picks the sharpest fonts for it and rebuilds the screen)
@@ -398,7 +398,7 @@ void UITask::buildSettings() {
         close_modal();
         g_ui->prefs().text_size = (uint8_t)(intptr_t)lv_event_get_user_data(e);
         g_ui->prefsChanged();
-        g_ui->show(CydScreen::Settings);   // the app loop sees the new size and rebuilds at it
+        g_ui->show(SydScreen::Settings);   // the app loop sees the new size and rebuilds at it
       }, g_ui->prefs().text_size);   // the current size highlighted
     });
   }
@@ -411,7 +411,7 @@ void UITask::buildSettings() {
 #if defined(MESHSYD_HOST) && !defined(MESHSYD_HANDHELD)   // the map needs a browser (the handheld has none)
   bool map = meshsyd_can_open_map();
   settings_row(g5, I_ROUTE, C_GREEN, "Trace route", "", !map, [](lv_event_t* e) { g_ui->traceOpen(); });
-  if (map) settings_row(g5, I_MAP, C_GREEN, "Map", "CoreScope", true, [](lv_event_t* e) { g_ui->show(CydScreen::MapSettings); });
+  if (map) settings_row(g5, I_MAP, C_GREEN, "Map", "CoreScope", true, [](lv_event_t* e) { g_ui->show(SydScreen::MapSettings); });
 #else
   settings_row(g5, I_ROUTE, C_GREEN, "Trace route", "", true, [](lv_event_t* e) { g_ui->traceOpen(); });
 #endif
@@ -420,7 +420,7 @@ void UITask::buildSettings() {
   {   // MQTT feed: its own screen
     lv_obj_t* gm = group_box(body);
     char st[64]; meshsyd_feed_short(st, sizeof(st));
-    settings_row(gm, I_DISH, C_ACCENT, "MQTT", st, true, [](lv_event_t* e) { g_ui->show(CydScreen::FeedSettings); });
+    settings_row(gm, I_DISH, C_ACCENT, "MQTT", st, true, [](lv_event_t* e) { g_ui->show(SydScreen::FeedSettings); });
   }
 #endif
   }
@@ -429,9 +429,9 @@ void UITask::buildSettings() {
   char about[48];
   if (rpt) snprintf(about, sizeof(about), "MeshSyd " MESHSYD_VERSION);
   else snprintf(about, sizeof(about), "MeshSyd " MESHSYD_VERSION " \xC2\xB7 %u mV", getBattMilliVolts());
-  settings_row(g4, I_INFO, C_TXT2, "About", about, true, [](lv_event_t* e) { g_ui->show(CydScreen::About); });
+  settings_row(g4, I_INFO, C_TXT2, "About", about, true, [](lv_event_t* e) { g_ui->show(SydScreen::About); });
 
-  tab_bar(root, CydScreen::Settings, totalUnread());
+  tab_bar(root, SydScreen::Settings, totalUnread());
 }
 
 // Settings > MQTT feed: on/off, broker, login, region; what it does; live status.
@@ -471,7 +471,7 @@ static void feed_server_modal(bool obs) {
     if (i >= N_FEED_PRESETS) { g_ui->feedEdit(g_srv_obs ? 4 : 0); return; }
     meshsyd_feed_set(g_srv_obs ? 4 : 0, FEED_PRESETS[i].url);
     if (g_srv_obs) meshsyd_feed_set_obs_node_key(true);
-    g_ui->show(CydScreen::FeedSettings);
+    g_ui->show(SydScreen::FeedSettings);
   }, sel);
 }
 static void section_title(lv_obj_t* body, const char* t) {
@@ -499,7 +499,7 @@ static void section_hint(lv_obj_t* body, const char* t) {
 void UITask::buildFeedSettings() {
 #ifdef MESHSYD_HOST
   lv_obj_t* root = screen_root();
-  sub_header(root, "MQTT", CydScreen::Settings);
+  sub_header(root, "MQTT", SydScreen::Settings);
   lv_obj_t* body = col(root, lv_pct(100), 1, 6);
   lv_obj_set_flex_grow(body, 1);
   lv_obj_set_style_pad_hor(body, DPS(10), 0);
@@ -519,7 +519,7 @@ void UITask::buildFeedSettings() {
   settings_row(g1, I_DISH, C_ACCENT, "Read the feed", !v[0][0] ? "Set a server" : meshsyd_feed_on() ? "On" : "Off", false, [](lv_event_t* e) {
     char s[128]; meshsyd_feed_get(0, s, sizeof(s));
     if (!s[0]) { feed_server_modal(false); return; }
-    meshsyd_feed_enable(!meshsyd_feed_on()); g_ui->show(CydScreen::FeedSettings);
+    meshsyd_feed_enable(!meshsyd_feed_on()); g_ui->show(SydScreen::FeedSettings);
   }, false);
   settings_row(g1, I_TOWER, C_GREEN, "Server", v[0][0] ? feed_server_name(v[0]) : "not set", false, [](lv_event_t* e) { feed_server_modal(false); });
   settings_row(g1, I_USER, C_GREEN, "User", v[1][0] ? v[1] : "none", false, [](lv_event_t* e) { g_ui->feedEdit(1); });
@@ -536,12 +536,12 @@ void UITask::buildFeedSettings() {
   settings_row(g2, I_DISH, C_AMBER, "Act as observer", !v[4][0] ? "Set a server" : meshsyd_feed_observing() ? "On" : "Off", false, [](lv_event_t* e) {
     char s[128]; meshsyd_feed_get(4, s, sizeof(s));
     if (!s[0]) { feed_server_modal(true); return; }
-    meshsyd_feed_set_observe(!meshsyd_feed_observing()); g_ui->show(CydScreen::FeedSettings);
+    meshsyd_feed_set_observe(!meshsyd_feed_observing()); g_ui->show(SydScreen::FeedSettings);
   }, false);
   settings_row(g2, I_TOWER, C_GREEN, "Server", v[4][0] ? feed_server_name(v[4]) : "not set", false, [](lv_event_t* e) { feed_server_modal(true); });
   bool nk = meshsyd_feed_obs_node_key();
   settings_row(g2, I_LOCK, C_AMBER, "Login", nk ? "Node key" : "User and password", false, [](lv_event_t* e) {
-    meshsyd_feed_set_obs_node_key(!meshsyd_feed_obs_node_key()); g_ui->show(CydScreen::FeedSettings);
+    meshsyd_feed_set_obs_node_key(!meshsyd_feed_obs_node_key()); g_ui->show(SydScreen::FeedSettings);
   }, false);
   if (!nk) {
     settings_row(g2, I_USER, C_GREEN, "User", v[5][0] ? v[5] : "none", false, [](lv_event_t* e) { g_ui->feedEdit(5); });
@@ -558,7 +558,7 @@ void UITask::buildFeedSettings() {
 #ifdef __ANDROID__
   lv_obj_t* g3 = group_box(body);
   settings_row(g3, I_SUN, 0xB392F0, "Stay awake", meshsyd_feed_awake() ? "On" : "Off", true, [](lv_event_t* e) {
-    meshsyd_feed_set_awake(!meshsyd_feed_awake()); g_ui->show(CydScreen::FeedSettings);
+    meshsyd_feed_set_awake(!meshsyd_feed_awake()); g_ui->show(SydScreen::FeedSettings);
   }, false);
   section_hint(body, "While connected with MQTT on, keep the tablet's CPU and Wi-Fi running with the screen off, so "
                      "MQTT doesn't drop when it sleeps (uses more battery).");
@@ -611,7 +611,7 @@ static lv_obj_t* scroll_body(lv_obj_t* root) {
 void UITask::buildRadioSettings() {
   if (_rf_sf == 0) radioEditStart();
   lv_obj_t* root = screen_root();
-  sub_header(root, "Radio", CydScreen::Settings);
+  sub_header(root, "Radio", SydScreen::Settings);
   lv_obj_t* body = scroll_body(root);
   int pm = radioPresetMatch(), np; const RadioPreset* pre = radioPresets(&np);
   lv_obj_t* g1 = group_box(body);
@@ -623,7 +623,7 @@ void UITask::buildRadioSettings() {
       int n; const RadioPreset* p = radioPresets(&n);
       int i = (int)(intptr_t)lv_event_get_user_data(e);
       g_ui->_rf_freq = p[i].freq; g_ui->_rf_bw = p[i].bw; g_ui->_rf_sf = p[i].sf; g_ui->_rf_cr = p[i].cr;
-      g_ui->show(CydScreen::RadioSettings);
+      g_ui->show(SydScreen::RadioSettings);
     });
   });
   lv_obj_t* g2 = group_box(body);
@@ -635,15 +635,15 @@ void UITask::buildRadioSettings() {
   snprintf(v[4], sizeof(v[4]), "%d dBm", _rf_tx);
   settings_row(g2, I_SIGNAL, C_GREEN, "Frequency", v[0], false, [](lv_event_t* e) {
     char b[16]; snprintf(b, sizeof(b), "%.3f", g_ui->_rf_freq);
-    input_screen("Frequency, MHz", b, 10, false, 13, CydScreen::RadioSettings, "e.g. 910.525");
+    input_screen("Frequency, MHz", b, 10, false, 13, SydScreen::RadioSettings, "e.g. 910.525");
   });
-  settings_row(g2, I_SIGNAL, C_GREEN, "Bandwidth", v[1], false, [](lv_event_t* e) { g_ui->radioStep(0); g_ui->show(CydScreen::RadioSettings); }, false);
-  settings_row(g2, I_SIGNAL, C_GREEN, "Spreading factor", v[2], false, [](lv_event_t* e) { g_ui->radioStep(1); g_ui->show(CydScreen::RadioSettings); }, false);
-  settings_row(g2, I_SIGNAL, C_GREEN, "Coding rate", v[3], false, [](lv_event_t* e) { g_ui->radioStep(2); g_ui->show(CydScreen::RadioSettings); }, false);
+  settings_row(g2, I_SIGNAL, C_GREEN, "Bandwidth", v[1], false, [](lv_event_t* e) { g_ui->radioStep(0); g_ui->show(SydScreen::RadioSettings); }, false);
+  settings_row(g2, I_SIGNAL, C_GREEN, "Spreading factor", v[2], false, [](lv_event_t* e) { g_ui->radioStep(1); g_ui->show(SydScreen::RadioSettings); }, false);
+  settings_row(g2, I_SIGNAL, C_GREEN, "Coding rate", v[3], false, [](lv_event_t* e) { g_ui->radioStep(2); g_ui->show(SydScreen::RadioSettings); }, false);
   settings_row(g2, I_BOLT, C_AMBER, "TX power", v[4], true, [](lv_event_t* e) {
     char b[8], h[48]; snprintf(b, sizeof(b), "%d", g_ui->_rf_tx);
     snprintf(h, sizeof(h), "-9 to %d dBm", g_ui->maxTxPower());
-    input_screen("TX power, dBm", b, 4, false, 14, CydScreen::RadioSettings, h);
+    input_screen("TX power, dBm", b, 4, false, 14, SydScreen::RadioSettings, h);
   });
   note_label(body, "Tap bandwidth, SF or CR for the next value. Every node in a mesh uses the same frequency, "
                    "bandwidth, SF and CR: change them only to join another mesh.", C_TXT3);
@@ -658,14 +658,14 @@ void UITask::buildRadioSettings() {
     lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
     note_label(bar, cur, C_AMBER_TXT);
     lv_obj_t* br = row(bar, LV_SIZE_CONTENT, 8);
-    lv_obj_t* rv = wide_btn(br, "Revert", false, [](lv_event_t* e) { g_ui->radioEditStart(); g_ui->show(CydScreen::RadioSettings); });
+    lv_obj_t* rv = wide_btn(br, "Revert", false, [](lv_event_t* e) { g_ui->radioEditStart(); g_ui->show(SydScreen::RadioSettings); });
     lv_obj_t* ap = wide_btn(br, "Apply", true, [](lv_event_t* e) {
       const NodePrefs* p = g_ui->nodePrefs();
       bool mesh_change = g_ui->_rf_freq != p->freq || g_ui->_rf_bw != p->bw || g_ui->_rf_sf != p->sf || g_ui->_rf_cr != p->cr;
-      if (!mesh_change) { g_ui->radioApply(); g_ui->show(CydScreen::RadioSettings); return; }
+      if (!mesh_change) { g_ui->radioApply(); g_ui->show(SydScreen::RadioSettings); return; }
       confirm_modal("Change radio settings?", "Nodes on other settings can't hear this one: it leaves the current "
                     "mesh unless the others change too.", "Apply", [](lv_event_t* e) {
-        close_modal(); g_ui->radioApply(); g_ui->show(CydScreen::RadioSettings);
+        close_modal(); g_ui->radioApply(); g_ui->show(SydScreen::RadioSettings);
       }, nullptr);
     });
     lv_obj_set_width(rv, 1); lv_obj_set_flex_grow(rv, 1);
@@ -700,7 +700,7 @@ static void key_modal() {
 // Settings > Node: name, public key (share / copy), private key (show / import).
 void UITask::buildNodeInfo() {
   lv_obj_t* root = screen_root();
-  sub_header(root, "Node", CydScreen::Settings);
+  sub_header(root, "Node", SydScreen::Settings);
   lv_obj_t* body = scroll_body(root);
   lv_obj_t* g1 = group_box(body);
 #ifdef MESHSYD_HOST
@@ -708,7 +708,7 @@ void UITask::buildNodeInfo() {
 #else
   bool pick = false;
 #endif
-  settings_row(g1, I_USER, C_ACCENT, "Name", _node_prefs->node_name, !pick, [](lv_event_t* e) { g_ui->show(CydScreen::EditName); });
+  settings_row(g1, I_USER, C_ACCENT, "Name", _node_prefs->node_name, !pick, [](lv_event_t* e) { g_ui->show(SydScreen::EditName); });
 #ifdef MESHSYD_HOST
   if (pick)
     settings_row(g1, I_IMAGE, C_GREEN, "Picture", meshsyd_has_picture(the_mesh.selfPubKey()) ? "Set" : "None", true,
@@ -751,7 +751,7 @@ void UITask::buildNodeInfo() {
     confirm_modal("Replace this node's identity?", "The node takes the identity of the imported key. Contacts "
                   "know it by that key; back up the current one first if you may want it back.", "Continue", [](lv_event_t* e) {
       close_modal();
-      input_screen("Private key", "", 140, false, 15, CydScreen::NodeInfo, "128 hex digits (64 bytes), as Show private key gives it.");
+      input_screen("Private key", "", 140, false, 15, SydScreen::NodeInfo, "128 hex digits (64 bytes), as Show private key gives it.");
     }, nullptr);
   });
 }

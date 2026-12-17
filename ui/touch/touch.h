@@ -23,7 +23,7 @@ lv_obj_t* qr_code(lv_obj_t* p, const char* text, lv_coord_t size);
 lv_obj_t* screen_root();
 void nav_cb(lv_event_t* e);
 void click_target(lv_obj_t* o);
-void tab_bar(lv_obj_t* root, CydScreen active, int unread);
+void tab_bar(lv_obj_t* root, SydScreen active, int unread);
 lv_obj_t* title_bar(lv_obj_t* root, const char* title);
 lv_obj_t* icon_btn(lv_obj_t* p, const char* icon, lv_coord_t w, lv_coord_t h, uint32_t bg, uint32_t fg,
                           lv_event_cb_t cb, void* ud, lv_coord_t radius = 8);
@@ -47,9 +47,9 @@ extern bool g_dev_kb;
 extern bool g_hw_kb;
 extern bool g_kb_request;
 void input_screen(const char* title, const char* initial, int max_len, bool password, int mode,
-                         CydScreen back, const char* hint);
+                         SydScreen back, const char* hint);
 lv_obj_t* action_btn(lv_obj_t* p, const char* icon, const char* text, uint32_t bg, uint32_t fg, lv_event_cb_t cb);
-lv_obj_t* sub_header(lv_obj_t* root, const char* title, CydScreen back);
+lv_obj_t* sub_header(lv_obj_t* root, const char* title, SydScreen back);
 void neighbor_menu(int i);
 void fmt_dur(uint32_t s, char* b, size_t n);
 lv_obj_t* chip(lv_obj_t* p, const char* text, uint32_t bg, uint32_t fg);
@@ -74,7 +74,7 @@ void observer_link_modal();   // contact screen: this repeater is that MQTT obse
 #endif
 extern lv_obj_t* g_time_lbl;
 extern lv_obj_t* g_tz_lbl;
-uint32_t rpt_now(const CydRpt& t);
+uint32_t rpt_now(const SydRpt& t);
 long rpt_clock_off(uint32_t rn, char* out, size_t n);
 extern lv_obj_t* g_rpt_clk_lbl;
 void time_refresh_label();

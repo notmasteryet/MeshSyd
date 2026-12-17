@@ -8,7 +8,7 @@
 
 void UITask::buildChats() {
   refreshChannels();
-  if (split_view() && _open_conv >= 0 && _convs[_open_conv].used) { show(CydScreen::Conversation); return; }
+  if (split_view() && _open_conv >= 0 && _convs[_open_conv].used) { show(SydScreen::Conversation); return; }
   lv_obj_t* root = screen_root();
   if (split_view()) {
     lv_obj_t* left;
@@ -18,7 +18,7 @@ void UITask::buildChats() {
     label(right, I_CHAT, &icons_18, C_TXT3);
     label(right, "Pick a chat", &F12, C_TXT3);
   } else chatList(root);
-  tab_bar(root, CydScreen::Chats, totalUnread());
+  tab_bar(root, SydScreen::Chats, totalUnread());
 }
 
 void UITask::chatList(lv_obj_t* parent) {
@@ -26,7 +26,7 @@ void UITask::chatList(lv_obj_t* parent) {
   char hm[12]; fmt_hm(clock_valid() ? now_epoch() : 0, hm, sizeof(hm));
   lv_obj_t* tl = label(tb, hm, &F10, C_TXT2);
   lv_obj_set_style_text_font(tl, &inter_10, 0);
-  icon_btn(tb, I_PLUS, 30, 26, C_CARD2, C_ACCENT, nav_cb, (void*)(intptr_t)CydScreen::ChannelName);
+  icon_btn(tb, I_PLUS, 30, 26, C_CARD2, C_ACCENT, nav_cb, (void*)(intptr_t)SydScreen::ChannelName);
 
   lv_obj_t* list = col(parent, lv_pct(100), 1, 2);
   lv_obj_set_flex_grow(list, 1);
@@ -36,8 +36,8 @@ void UITask::chatList(lv_obj_t* parent) {
   style_scrollbar(list);
 
   // order: most recent first; channels without messages last
-  int order[CYD_MAX_CONVS], n = 0;
-  for (int i = 0; i < CYD_MAX_CONVS; i++) if (_convs[i].used) order[n++] = i;
+  int order[SYD_MAX_CONVS], n = 0;
+  for (int i = 0; i < SYD_MAX_CONVS; i++) if (_convs[i].used) order[n++] = i;
   for (int i = 1; i < n; i++) {
     int v = order[i], j = i - 1;
     while (j >= 0 && _convs[order[j]].last_ts < _convs[v].last_ts) { order[j + 1] = order[j]; j--; }
@@ -50,11 +50,11 @@ void UITask::chatList(lv_obj_t* parent) {
     lv_obj_set_width(e, lv_pct(100));
   }
   for (int i = 0; i < n; i++) {
-    const CydConv& c = _convs[order[i]];
+    const SydConv& c = _convs[order[i]];
     lv_obj_t* r = row(list, 40, 8);
     lv_obj_set_style_pad_hor(r, DPS(6), 0);
     lv_obj_set_style_radius(r, DPS(9), 0);
-    bool sel = order[i] == _open_conv && _screen == CydScreen::Conversation;   // split view: the open one
+    bool sel = order[i] == _open_conv && _screen == SydScreen::Conversation;   // split view: the open one
     if (c.unread || sel) { lv_obj_set_style_bg_color(r, lv_color_hex(sel ? C_CARD2 : C_CARD), 0); lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0); }
     pressable(r, C_CARD2);
     lv_obj_add_event_cb(r, conv_click_cb, LV_EVENT_SHORT_CLICKED, (void*)(intptr_t)order[i]);   // hold: chat_menu
@@ -98,16 +98,16 @@ void UITask::buildConversation() {
   if (rptRoom()) {   // the room's posts, as a tab
     if (_room_conv < 0) rptPollPosts();
     _open_conv = _room_conv;
-    if (_open_conv < 0) { show(CydScreen::Home); return; }
+    if (_open_conv < 0) { show(SydScreen::Home); return; }
     _convs[_open_conv].unread = 0;
     lv_obj_t* root = screen_root();
     lv_obj_t* pane = col(root, lv_pct(100), 1, 0);   // the tab bar first: the chat scrolls to its end in the room left
     lv_obj_set_flex_grow(pane, 1);
-    tab_bar(root, CydScreen::Conversation, totalUnread());
+    tab_bar(root, SydScreen::Conversation, totalUnread());
     conversationPane(pane, false);
     return;
   }
-  if (_open_conv < 0 || !_convs[_open_conv].used) { _open_conv = -1; show(CydScreen::Chats); return; }
+  if (_open_conv < 0 || !_convs[_open_conv].used) { _open_conv = -1; show(SydScreen::Chats); return; }
   lv_obj_t* root = screen_root();
   if (!split_view()) { conversationPane(root, true); return; }
   lv_obj_t* left;
@@ -116,7 +116,7 @@ void UITask::buildConversation() {
   g_conv_w = SW() - LV_MIN(320, SW() * 2 / 5);   // bubbles sized to the pane
   conversationPane(right, false);
   g_conv_w = 0;
-  tab_bar(root, CydScreen::Chats, totalUnread());
+  tab_bar(root, SydScreen::Chats, totalUnread());
 }
 
 static bool g_keep_top = false;   // next conversation build: stay at the top (older messages just added)
@@ -185,7 +185,7 @@ static bool room_key_sender(const char* s) {
 }
 
 void UITask::conversationPane(lv_obj_t* parent, bool back) {
-  const CydConv& c = _convs[_open_conv];
+  const SydConv& c = _convs[_open_conv];
 
   // header
   lv_obj_t* hd = row(parent, 34, 6);
@@ -196,7 +196,7 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
   lv_obj_set_style_border_color(hd, lv_color_hex(C_BORDER), 0);
   lv_obj_set_style_pad_left(hd, DPS(2), 0);
   lv_obj_set_style_pad_right(hd, DPS(8), 0);
-  if (back) icon_btn(hd, I_LEFT, 30, 30, 0, C_TXT, nav_cb, (void*)(intptr_t)CydScreen::Chats);
+  if (back) icon_btn(hd, I_LEFT, 30, 30, 0, C_TXT, nav_cb, (void*)(intptr_t)SydScreen::Chats);
   else lv_obj_set_style_pad_left(hd, DPS(10), 0);
   avatar(hd, 24, c.name, false, c.is_channel, c.is_channel ? nullptr : c.pub_prefix);
   lv_obj_t* tc = col(hd, 1, LV_SIZE_CONTENT);
@@ -280,14 +280,14 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
     (void)l;
     pressable(ob, C_CARD2);
     lv_obj_add_event_cb(ob, [](lv_event_t* e) { g_ui->_view_max += (int)(intptr_t)lv_event_get_user_data(e); g_keep_top = true;
-                                                g_ui->show(CydScreen::Conversation); }, LV_EVENT_CLICKED, (void*)(intptr_t)PAGE);
+                                                g_ui->show(SydScreen::Conversation); }, LV_EVENT_CLICKED, (void*)(intptr_t)PAGE);
   }
   bubble_styles();
   for (int i = skip; i < nh; i++) {
     int slot = hs[i];
-    const CydMsg* mp = msgAt(slot);
+    const SydMsg* mp = msgAt(slot);
     if (!mp) continue;
-    const CydMsg m = *mp;   // an archived message is a copy that the next msgAt() replaces
+    const SydMsg m = *mp;   // an archived message is a copy that the next msgAt() replaces
     shown++;
     const bool missed = !m.out && m.route == 3;   // only via the MQTT feed: dimmed, an outline instead of a fill
     // our own bubbles go right: inside a full-width row
@@ -312,7 +312,7 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
       lv_obj_set_style_border_width(b, DPS(2), 0);
       lv_obj_set_style_border_color(b, lv_color_hex(C_AMBER), 0);
     }
-    char fm[2 * CYD_MSG_LEN];
+    char fm[2 * SYD_MSG_LEN];
     bool rc = c.is_channel && fmtMentions(m.text, fm, sizeof(fm));
     const char* shown_txt = rc ? fm : m.text;
     lv_obj_t* t = bubble_label(b, shown_txt, missed ? BS_TXT_MISSED : BS_TXT);
@@ -334,7 +334,7 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
       lv_obj_set_style_pad_hor(jb, DPS(12), 0);
       pressable(jb, 0x8AD8FF);
       lv_obj_add_event_cb(jb, [](lv_event_t* e) {
-                            const CydMsg* im = g_ui->msgAt((int)(intptr_t)lv_event_get_user_data(e));
+                            const SydMsg* im = g_ui->msgAt((int)(intptr_t)lv_event_get_user_data(e));
                             if (im) g_ui->joinChannelFromText(im->text); },
                           LV_EVENT_CLICKED, (void*)(intptr_t)slot);
       label(jb, I_PLUS, &icons_14, C_ACC_INK);
@@ -367,12 +367,12 @@ void UITask::conversationPane(lv_obj_t* parent, bool back) {
   lv_obj_set_style_border_color(fake, lv_color_hex(0x2D3640), 0);
   lv_obj_set_style_pad_hor(fake, DPS(12), 0);
   pressable(fake, C_CARD2);
-  lv_obj_add_event_cb(fake, nav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)CydScreen::Compose);
+  lv_obj_add_event_cb(fake, nav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)SydScreen::Compose);
   char ph[48]; snprintf(ph, sizeof(ph), "Message %s\xE2\x80\xA6", c.name);
   lv_obj_t* pl = label(fake, ph, &F12, C_TXT3);
   one_line(pl);
   lv_obj_set_flex_grow(pl, 1);
-  icon_btn(ib, I_SEND, 36, 30, C_ACCENT, C_ACC_INK, nav_cb, (void*)(intptr_t)CydScreen::Compose, 15);
+  icon_btn(ib, I_SEND, 36, 30, C_ACCENT, C_ACC_INK, nav_cb, (void*)(intptr_t)SydScreen::Compose, 15);
 
   if (g_keep_top) { g_keep_top = false; lv_obj_update_layout(list); lv_obj_scroll_to_y(list, 0, LV_ANIM_OFF); }   // "Show older"
   else if (last) { lv_obj_update_layout(list); lv_obj_scroll_to_view(last, LV_ANIM_OFF); }

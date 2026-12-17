@@ -17,8 +17,8 @@ bool UITask::rptSensor() const {
 void UITask::sensorOpen() {
   const uint8_t* who = rptMode() ? the_mesh.selfPubKey() : _detail_pub;
   if (memcmp(_sen.pub, who, 6) != 0) { memset(&_sen, 0, sizeof(_sen)); memcpy(_sen.pub, who, 6); }
-  if (!rptMode() && !isAdminFor(_detail_pub)) { adminOpen(CydScreen::Sensor); return; }   // login first: then here
-  show(CydScreen::Sensor);
+  if (!rptMode() && !isAdminFor(_detail_pub)) { adminOpen(SydScreen::Sensor); return; }   // login first: then here
+  show(SydScreen::Sensor);
   if (!_sen_pending) sensorRefresh();
 }
 
@@ -81,14 +81,14 @@ void UITask::sensorReply(const char* text) {
       const char* e = strchr(p, '\n'); if (!e) e = p + strlen(p);
       const char* eq = (const char*)memchr(p, '=', e - p);
       if (!strncmp(p, "... next:", 9)) next = atoi(p + 9);
-      else if (eq && eq > p && _sen.nvar < CYD_SENSOR_VARS) {
-        CydSensorVar& v = _sen.var[_sen.nvar++];
+      else if (eq && eq > p && _sen.nvar < SYD_SENSOR_VARS) {
+        SydSensorVar& v = _sen.var[_sen.nvar++];
         snprintf(v.k, sizeof(v.k), "%.*s", (int)(eq - p), p);
         snprintf(v.v, sizeof(v.v), "%.*s", (int)(e - eq - 1), eq + 1);
       }
       p = *e ? e + 1 : e;
     }
-    if (next > 0 && _sen.nvar < CYD_SENSOR_VARS) {
+    if (next > 0 && _sen.nvar < SYD_SENSOR_VARS) {
       char cmd[24]; snprintf(cmd, sizeof(cmd), "sensor list %d", next);
       sensorSend(1, cmd);
       return;

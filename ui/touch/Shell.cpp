@@ -24,7 +24,7 @@ lv_coord_t g_conv_w = 0;   // width the conversation is laid out in (0 = the scr
 // on-screen keyboard height: 176 px in portrait (CYD), half the height in landscape
 #ifdef MESHSYD_HOST
 #endif
-uint8_t g_route = CYD_ROUTE_AUTO;   // route for the next typed message (set by route_modal)
+uint8_t g_route = SYD_ROUTE_AUTO;   // route for the next typed message (set by route_modal)
 bool g_shift = false;
 bool g_nums = false;
 bool g_syms = false;
@@ -173,11 +173,11 @@ lv_obj_t* screen_root() {
 // shared chrome: tab bar, headers, toast
 // =====================================================================
 void nav_cb(lv_event_t* e) {
-  g_ui->show((CydScreen)(intptr_t)lv_event_get_user_data(e));
+  g_ui->show((SydScreen)(intptr_t)lv_event_get_user_data(e));
 }
 // Where the current screen's back / close button goes (recorded by icon_btn), for the BOOT button.
 static bool g_has_back = false;
-static CydScreen g_back = CydScreen::Home;
+static SydScreen g_back = SydScreen::Home;
 
 // Containers from box()/row()/col() are clickable (LVGL default), so a tap on the text column inside a
 // pressable row hit that column and never reached the row's handler: only the avatar/padding worked.
@@ -201,26 +201,26 @@ void click_target(lv_obj_t* o) {
   lv_obj_add_event_cb(o, click_through_cb, LV_EVENT_CHILD_CREATED, nullptr);
 }
 
-void tab_bar(lv_obj_t* root, CydScreen active, int unread) {
+void tab_bar(lv_obj_t* root, SydScreen active, int unread) {
   lv_obj_t* bar = box(root, lv_pct(100), 46, C_CARD);
   lv_obj_set_style_border_side(bar, LV_BORDER_SIDE_TOP, 0);
   lv_obj_set_style_border_width(bar, DPS(1), 0);
   lv_obj_set_style_border_color(bar, lv_color_hex(C_BORDER), 0);
   lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
-  struct T { CydScreen s; const char* icon; const char* name; } tabs[] = {
-    { CydScreen::Home, I_HOME, "Home" }, { CydScreen::Chats, I_CHAT, "Chats" },
-    { CydScreen::Contacts, I_USERS, "Contacts" }, { CydScreen::Settings, I_SLIDERS, "Settings" },
+  struct T { SydScreen s; const char* icon; const char* name; } tabs[] = {
+    { SydScreen::Home, I_HOME, "Home" }, { SydScreen::Chats, I_CHAT, "Chats" },
+    { SydScreen::Contacts, I_USERS, "Contacts" }, { SydScreen::Settings, I_SLIDERS, "Settings" },
   };
   T rtabs[] = {   // repeater mode: its console is the link
-    { CydScreen::Home, I_HOME, "Home" }, { CydScreen::Repeater, I_TOWER, "Repeater" }, { CydScreen::Settings, I_SLIDERS, "Settings" },
+    { SydScreen::Home, I_HOME, "Home" }, { SydScreen::Repeater, I_TOWER, "Repeater" }, { SydScreen::Settings, I_SLIDERS, "Settings" },
   };
   T otabs[] = {   // a room server's: its posts too
-    { CydScreen::Home, I_HOME, "Home" }, { CydScreen::Conversation, I_CHAT, "Posts" }, { CydScreen::Repeater, I_TOWER, "Room" },
-    { CydScreen::Settings, I_SLIDERS, "Settings" },
+    { SydScreen::Home, I_HOME, "Home" }, { SydScreen::Conversation, I_CHAT, "Posts" }, { SydScreen::Repeater, I_TOWER, "Room" },
+    { SydScreen::Settings, I_SLIDERS, "Settings" },
   };
   T stabs[] = {   // a sensor's: its readings and settings too
-    { CydScreen::Home, I_HOME, "Home" }, { CydScreen::Sensor, I_THERMO, "Sensor" }, { CydScreen::Repeater, I_TOWER, "Node" },
-    { CydScreen::Settings, I_SLIDERS, "Settings" },
+    { SydScreen::Home, I_HOME, "Home" }, { SydScreen::Sensor, I_THERMO, "Sensor" }, { SydScreen::Repeater, I_TOWER, "Node" },
+    { SydScreen::Settings, I_SLIDERS, "Settings" },
   };
   const bool rpt = g_ui->rptMode(), room = g_ui->rptRoom(), sensor = g_ui->rptSensor();
   const int ntabs = rpt && !room && !sensor ? 3 : 4;
@@ -235,7 +235,7 @@ void tab_bar(lv_obj_t* root, CydScreen active, int unread) {
     label(b, t.icon, &icons_18, c);
     lv_obj_t* l = label(b, t.name, &F10, c);
     lv_obj_set_style_text_font(l, &inter_10, 0);
-    if ((t.s == CydScreen::Chats || t.s == CydScreen::Conversation) && unread > 0) {
+    if ((t.s == SydScreen::Chats || t.s == SydScreen::Conversation) && unread > 0) {
       lv_obj_t* bd = badge(b, unread);
       lv_obj_add_flag(bd, LV_OBJ_FLAG_IGNORE_LAYOUT);
       lv_obj_align(bd, LV_ALIGN_TOP_MID, DPS(12), DPS(4));
@@ -260,7 +260,7 @@ lv_obj_t* icon_btn(lv_obj_t* p, const char* icon, lv_coord_t w, lv_coord_t h, ui
   lv_obj_t* l = label(b, icon, &icons_14, fg);
   lv_obj_center(l);
   if (cb) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
-  if (cb == nav_cb && (icon == I_LEFT || icon == I_CLOSE)) { g_has_back = true; g_back = (CydScreen)(intptr_t)ud; }
+  if (cb == nav_cb && (icon == I_LEFT || icon == I_CLOSE)) { g_has_back = true; g_back = (SydScreen)(intptr_t)ud; }
   return b;
 }
 
@@ -311,12 +311,12 @@ void UITask::ledSet(uint8_t color) {
 // =====================================================================
 // BOOT click / Android back: close a dialog, else do what the screen's back (or close) button does, else
 // go Home; on Home the screen goes off (not on desktop/Android: the system handles the display there).
-bool UITask::canGoBack() const { return g_modal || g_has_back || _screen != CydScreen::Home; }
+bool UITask::canGoBack() const { return g_modal || g_has_back || _screen != SydScreen::Home; }
 
 void UITask::goBack() {
   if (g_modal) { close_modal(); g_time_lbl = g_tz_lbl = g_rpt_clk_lbl = nullptr; return; }
   if (g_has_back) { show(g_back); return; }
-  if (_screen != CydScreen::Home) { show(CydScreen::Home); return; }
+  if (_screen != SydScreen::Home) { show(SydScreen::Home); return; }
 #ifndef MESHSYD_HOST
   screenOff();
 #endif
@@ -367,64 +367,64 @@ void UITask::parkScreen() {
 #endif
 }
 
-void UITask::show(CydScreen s) {
+void UITask::show(SydScreen s) {
   ScrollMark marks[6]; int nmarks = 0;
   const bool rebuild = s == _screen;
   if (rebuild && g_park_n >= 0) { nmarks = g_park_n; memcpy(marks, g_park_marks, sizeof(marks)); }
   else if (rebuild) { uint16_t idx = 0; scroll_walk(lv_scr_act(), idx, marks, nmarks, 6, true); }
   g_park_n = -1;
   if (g_toast && s != _screen) { /* keep toast across screens */ }
-  if (s != CydScreen::ContactName) _nbk_naming = false;
-  if (s != CydScreen::Compose) _reply_to[0] = 0;
+  if (s != SydScreen::ContactName) _nbk_naming = false;
+  if (s != SydScreen::Compose) _reply_to[0] = 0;
   _screen = s;
   g_has_back = false;
   reset_widget_ptrs();
   lv_obj_set_user_data(lv_scr_act(), nullptr);
   switch (s) {
-    case CydScreen::Home:         buildHome(); break;
-    case CydScreen::Chats:        buildChats(); break;
-    case CydScreen::Conversation: convRead(_open_conv); buildConversation(); break;
-    case CydScreen::Compose:      buildCompose(); break;
-    case CydScreen::Contacts:     buildContacts(); break;
-    case CydScreen::Settings:     buildSettings(); break;
-    case CydScreen::EditName:     buildEditName(); break;
-    case CydScreen::RptPassword:  buildRptPassword(); break;
-    case CydScreen::RegionName:   buildRegionName(); break;
-    case CydScreen::FeedInput:    buildFeedInput(); break;
-    case CydScreen::ContactSearch: buildContactSearch(); break;
-    case CydScreen::About:        buildAbout(); break;
-    case CydScreen::FeedSettings: buildFeedSettings(); break;
-    case CydScreen::Repeater:     buildRepeater(); break;
-    case CydScreen::RadioSettings: buildRadioSettings(); break;
-    case CydScreen::NodeInfo:     buildNodeInfo(); break;
-    case CydScreen::ContactDetail: buildContactDetail(); break;
-    case CydScreen::Login:        buildLogin(); break;
-    case CydScreen::Status:       buildStatus(); break;
-    case CydScreen::Telemetry:    buildTelemetry(); break;
-    case CydScreen::Sensor:       buildSensor(); break;
-    case CydScreen::Console:      buildConsole(); break;
-    case CydScreen::CliInput:     buildCliInput(); break;
-    case CydScreen::PathEdit:     buildPathEdit(); break;
-    case CydScreen::PathInput:    buildPathInput(); break;
-    case CydScreen::ChannelName:  buildChannelName(); break;
-    case CydScreen::ChannelKey:   buildChannelKey(); break;
-    case CydScreen::ChannelInfo:  buildChannelInfo(); break;
-    case CydScreen::ContactName:
-      if (namingNeighbor()) input_screen("Neighbor: name", neighborNameDraft(), 31, false, 8, CydScreen::Neighbors,
+    case SydScreen::Home:         buildHome(); break;
+    case SydScreen::Chats:        buildChats(); break;
+    case SydScreen::Conversation: convRead(_open_conv); buildConversation(); break;
+    case SydScreen::Compose:      buildCompose(); break;
+    case SydScreen::Contacts:     buildContacts(); break;
+    case SydScreen::Settings:     buildSettings(); break;
+    case SydScreen::EditName:     buildEditName(); break;
+    case SydScreen::RptPassword:  buildRptPassword(); break;
+    case SydScreen::RegionName:   buildRegionName(); break;
+    case SydScreen::FeedInput:    buildFeedInput(); break;
+    case SydScreen::ContactSearch: buildContactSearch(); break;
+    case SydScreen::About:        buildAbout(); break;
+    case SydScreen::FeedSettings: buildFeedSettings(); break;
+    case SydScreen::Repeater:     buildRepeater(); break;
+    case SydScreen::RadioSettings: buildRadioSettings(); break;
+    case SydScreen::NodeInfo:     buildNodeInfo(); break;
+    case SydScreen::ContactDetail: buildContactDetail(); break;
+    case SydScreen::Login:        buildLogin(); break;
+    case SydScreen::Status:       buildStatus(); break;
+    case SydScreen::Telemetry:    buildTelemetry(); break;
+    case SydScreen::Sensor:       buildSensor(); break;
+    case SydScreen::Console:      buildConsole(); break;
+    case SydScreen::CliInput:     buildCliInput(); break;
+    case SydScreen::PathEdit:     buildPathEdit(); break;
+    case SydScreen::PathInput:    buildPathInput(); break;
+    case SydScreen::ChannelName:  buildChannelName(); break;
+    case SydScreen::ChannelKey:   buildChannelKey(); break;
+    case SydScreen::ChannelInfo:  buildChannelInfo(); break;
+    case SydScreen::ContactName:
+      if (namingNeighbor()) input_screen("Neighbor: name", neighborNameDraft(), 31, false, 8, SydScreen::Neighbors,
                                          "Then the repeater is asked for its key. Its own advert renames it later.");
-      else input_screen("New contact: name", "", 31, false, 8, CydScreen::Contacts, "How this contact will appear on your device.");
+      else input_screen("New contact: name", "", 31, false, 8, SydScreen::Contacts, "How this contact will appear on your device.");
       break;
-    case CydScreen::ContactKey:   input_screen("Public key (64 hex)", "", 80, false, 9, CydScreen::ContactName, "From their app: Settings > public key. Spaces are fine."); break;
-    case CydScreen::ContactType:  buildContactType(); break;
-    case CydScreen::SharePick:    buildSharePick(); break;
-    case CydScreen::Activity:     buildActivity(); break;
-    case CydScreen::MsgInfo:      buildMsgInfo(); break;
-    case CydScreen::Neighbors:    buildNeighbors(); break;
+    case SydScreen::ContactKey:   input_screen("Public key (64 hex)", "", 80, false, 9, SydScreen::ContactName, "From their app: Settings > public key. Spaces are fine."); break;
+    case SydScreen::ContactType:  buildContactType(); break;
+    case SydScreen::SharePick:    buildSharePick(); break;
+    case SydScreen::Activity:     buildActivity(); break;
+    case SydScreen::MsgInfo:      buildMsgInfo(); break;
+    case SydScreen::Neighbors:    buildNeighbors(); break;
 #ifdef MESHSYD_HOST
-    case CydScreen::MapSettings:  buildMapSettings(); break;
-    case CydScreen::MapUrl:       buildMapUrl(); break;
+    case SydScreen::MapSettings:  buildMapSettings(); break;
+    case SydScreen::MapUrl:       buildMapUrl(); break;
 #else
-    case CydScreen::MapSettings: case CydScreen::MapUrl: break;
+    case SydScreen::MapSettings: case SydScreen::MapUrl: break;
 #endif
   }
   if (rebuild && nmarks) { lv_obj_update_layout(lv_scr_act()); uint16_t idx = 0; scroll_walk(lv_scr_act(), idx, marks, nmarks, 6, false); }
@@ -437,7 +437,7 @@ void UITask::show(CydScreen s) {
 
 void UITask::buildAbout() {
   lv_obj_t* root = screen_root();
-  sub_header(root, "About", CydScreen::Settings);
+  sub_header(root, "About", SydScreen::Settings);
   lv_obj_t* body = col(root, lv_pct(100), 1, 0);
   lv_obj_set_flex_grow(body, 1);
   lv_obj_set_style_pad_hor(body, DPS(10), 0);
@@ -458,7 +458,7 @@ void UITask::buildAbout() {
     lv_label_set_long_mode(v, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(v, lv_pct(100));
   }
-  tab_bar(root, CydScreen::Settings, totalUnread());
+  tab_bar(root, SydScreen::Settings, totalUnread());
 }
 
 static void splash() {
@@ -501,7 +501,7 @@ void UITask::begin(DisplayDriver* disp, SensorManager* sensors, NodePrefs* node_
   refreshChannels();
   _last_touch = millis();
   _next_tick = millis() + 1200;   // let the splash breathe
-  _screen = CydScreen::Home;
+  _screen = SydScreen::Home;
   _dirty = true;
 #ifdef MESH_DEBUG
   Serial.printf("MeshSyd: heap free %u, largest %u, min %u\n", ESP.getFreeHeap(), heap_caps_get_largest_free_block(MALLOC_CAP_8BIT), ESP.getMinFreeHeap());
@@ -542,7 +542,7 @@ void UITask::applyKeyboardMode() {
   if (g_ta && !g_modal) rebuildKeepText();   // add/remove the on-screen keyboard
 }
 bool UITask::textInputActive() const { return g_ta != nullptr; }
-int UITask::textInputKind() const { return _screen == CydScreen::Compose ? 1 : 0; }
+int UITask::textInputKind() const { return _screen == SydScreen::Compose ? 1 : 0; }
 const void* UITask::textInputField() const { return g_ta; }
 void UITask::textInputBefore(char* buf, size_t n) const {
   buf[0] = 0;
@@ -555,7 +555,7 @@ void UITask::textInputBefore(char* buf, size_t n) const {
 }
 bool UITask::deviceKeyboard() const { return g_dev_kb; }
 void UITask::setHardwareKeyboard(bool present) { g_hw_kb = present; applyKeyboardMode(); }
-void UITask::setDisconnectHandler(void (*cb)()) { g_disconnect_cb = cb; if (_screen == CydScreen::Home) _dirty = true; }
+void UITask::setDisconnectHandler(void (*cb)()) { g_disconnect_cb = cb; if (_screen == SydScreen::Home) _dirty = true; }
 bool UITask::takeKeyboardRequest() { bool r = g_kb_request; g_kb_request = false; return r; }
 void UITask::textInput(const char* utf8) {
   if (!g_ta || g_modal) return;
@@ -587,12 +587,12 @@ void UITask::textKey(int key) {
 
 // Screens with typed input or an open modal: a rebuild would throw away what's being edited.
 bool UITask::isTypingScreen() const {
-  return _screen == CydScreen::Compose || _screen == CydScreen::EditName || _screen == CydScreen::Login ||
-         _screen == CydScreen::RegionName || _screen == CydScreen::ContactSearch || _screen == CydScreen::FeedInput ||
-         _screen == CydScreen::RadioSettings || _screen == CydScreen::RptPassword ||
-         _screen == CydScreen::CliInput || _screen == CydScreen::PathInput ||
-         _screen == CydScreen::ChannelName || _screen == CydScreen::ChannelKey ||
-         _screen == CydScreen::ContactName || _screen == CydScreen::ContactKey || _screen == CydScreen::MapUrl || g_modal;
+  return _screen == SydScreen::Compose || _screen == SydScreen::EditName || _screen == SydScreen::Login ||
+         _screen == SydScreen::RegionName || _screen == SydScreen::ContactSearch || _screen == SydScreen::FeedInput ||
+         _screen == SydScreen::RadioSettings || _screen == SydScreen::RptPassword ||
+         _screen == SydScreen::CliInput || _screen == SydScreen::PathInput ||
+         _screen == SydScreen::ChannelName || _screen == SydScreen::ChannelKey ||
+         _screen == SydScreen::ContactName || _screen == SydScreen::ContactKey || _screen == SydScreen::MapUrl || g_modal;
 }
 
 void UITask::loop() {
@@ -609,7 +609,7 @@ void UITask::loop() {
     else wake();
   } else if (ev == BUTTON_EVENT_LONG_PRESS) {
     wake();
-    show(CydScreen::Home);
+    show(SydScreen::Home);
   }
 
   // Screen just woke: bring the content up to date (clock, "ago" labels, new messages) and push it to
@@ -654,7 +654,7 @@ void UITask::loop() {
   unsigned long off = screenOffMillis();
   if (_screen_on && off && now - _last_touch > off) {
     screenOff();
-    if (_screen == CydScreen::Compose || _screen == CydScreen::EditName) { /* keep */ }
+    if (_screen == SydScreen::Compose || _screen == SydScreen::EditName) { /* keep */ }
   }
 
 #ifdef MESH_DEBUG
@@ -681,10 +681,10 @@ void UITask::loop() {
   // room server: new posts every 5 s (one short command)
   if (rptRoom() && now >= _room_next) { _room_next = now + 5000; rptPollPosts(); }
   // a sensor on USB: its Sensor tab reads the settings and the last reading on the first visit
-  if (rptSensor() && _screen == CydScreen::Sensor && !_sen_tried && !g_modal) { _sen_tried = true; sensorOpen(); }
+  if (rptSensor() && _screen == SydScreen::Sensor && !_sen_tried && !g_modal) { _sen_tried = true; sensorOpen(); }
   if (_names_dirty && (int32_t)(now - _names_save) >= 0) saveNames();
   // repeater mode: its stats on Home every 5 s (the console answers in milliseconds)
-  if (rptMode() && (_screen == CydScreen::Home || _screen == CydScreen::Status) && _screen_on && !g_modal && !isTypingScreen() && now >= _rpt_next) {
+  if (rptMode() && (_screen == SydScreen::Home || _screen == SydScreen::Status) && _screen_on && !g_modal && !isTypingScreen() && now >= _rpt_next) {
     _rpt_next = now + 5000;
     rptRefresh();
   }

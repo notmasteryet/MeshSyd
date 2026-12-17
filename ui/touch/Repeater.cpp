@@ -67,7 +67,7 @@ void UITask::buildRptHome() {
   lv_obj_set_scroll_dir(body, LV_DIR_VER);
   lv_obj_set_scrollbar_mode(body, LV_SCROLLBAR_MODE_OFF);
 #ifdef MESHSYD_HOST
-  const CydRpt& t = _rpt;
+  const SydRpt& t = _rpt;
   // its clock, as the companion's Home shows the node's (our time zone and 12/24 h)
   lv_obj_t* clk = col(body, lv_pct(100), LV_SIZE_CONTENT, 2);
   lv_obj_set_flex_align(clk, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -142,7 +142,7 @@ void UITask::buildRptHome() {
     lv_obj_set_style_pad_ver(c, DPS(7), 0);
     if (i == 0) {   // tap: the list
       pressable(c, C_CARD2);
-      lv_obj_add_event_cb(c, [](lv_event_t* e) { g_ui->requestNeighbors(); g_ui->show(CydScreen::Neighbors); }, LV_EVENT_CLICKED, nullptr);
+      lv_obj_add_event_cb(c, [](lv_event_t* e) { g_ui->requestNeighbors(); g_ui->show(SydScreen::Neighbors); }, LV_EVENT_CLICKED, nullptr);
     }
     lv_obj_t* kl = label(c, st[i].k, &F10, C_TXT2);
     lv_obj_set_style_text_font(kl, &inter_10, 0);
@@ -164,13 +164,13 @@ void UITask::buildRptHome() {
   label(adv, I_BULLHORN, &icons_14, C_ACC_INK);
   label(adv, "Send advert", &F12B, C_ACC_INK);
 
-  tab_bar(root, CydScreen::Home, totalUnread());
+  tab_bar(root, SydScreen::Home, totalUnread());
 }
 
 // Status (repeater mode): everything stats-core / -radio / -packets say
 void UITask::buildRptStatus() {
   lv_obj_t* root = screen_root();
-  lv_obj_t* hd = sub_header(root, "Status", CydScreen::Repeater);
+  lv_obj_t* hd = sub_header(root, "Status", SydScreen::Repeater);
   icon_btn(hd, I_SYNC, 30, 26, C_CARD2, C_ACCENT, [](lv_event_t* e) { g_ui->rptRefresh(); }, nullptr);
   lv_obj_t* body = col(root, lv_pct(100), 1, 6);
   lv_obj_set_flex_grow(body, 1);
@@ -180,7 +180,7 @@ void UITask::buildRptStatus() {
   lv_obj_set_scroll_dir(body, LV_DIR_VER);
   style_scrollbar(body);
 #ifdef MESHSYD_HOST
-  const CydRpt& t = _rpt;
+  const SydRpt& t = _rpt;
   char v[12][40];
   if (t.batt_mv) snprintf(v[0], 40, "%lu.%02lu V \xC2\xB7 %d%%", (unsigned long)t.batt_mv / 1000, (unsigned long)t.batt_mv % 1000 / 10, batt_percent(t.batt_mv));
   else snprintf(v[0], 40, "\xE2\x80\x94");
@@ -204,7 +204,7 @@ void UITask::buildRptStatus() {
   lv_obj_t* ul = label(body, "Updates every 5 s", &F10, C_TXT3);
   lv_obj_set_style_text_font(ul, &inter_10, 0);
 #endif
-  tab_bar(root, CydScreen::Repeater, totalUnread());
+  tab_bar(root, SydScreen::Repeater, totalUnread());
 }
 
 // the Repeater tab: like a repeater contact's screen, run on the console instead of over the mesh
@@ -219,7 +219,7 @@ void UITask::buildRepeater() {
   lv_obj_set_scroll_dir(body, LV_DIR_VER);
   style_scrollbar(body);
 #ifdef MESHSYD_HOST
-  const CydRpt& t = _rpt;
+  const SydRpt& t = _rpt;
   const uint8_t* me = the_mesh.selfPubKey();
   lv_obj_t* top = row(body, 52, 10);
   avatar(top, 48, _node_prefs->node_name, true, false, me);
@@ -264,10 +264,10 @@ void UITask::buildRepeater() {
     return r;
   };
   lv_obj_t* a0 = pair();
-  action_btn(a0, I_HEART, "Status", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->show(CydScreen::Status); });
-  action_btn(a0, I_TERMINAL, "Console", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->show(CydScreen::Console); });
+  action_btn(a0, I_HEART, "Status", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->show(SydScreen::Status); });
+  action_btn(a0, I_TERMINAL, "Console", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->show(SydScreen::Console); });
   lv_obj_t* a1 = pair();
-  action_btn(a1, I_USERS, "Neighbors", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->requestNeighbors(); g_ui->show(CydScreen::Neighbors); });
+  action_btn(a1, I_USERS, "Neighbors", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->requestNeighbors(); g_ui->show(SydScreen::Neighbors); });
   action_btn(a1, I_BULLHORN, "Advert", C_CARD2, C_TXT, [](lv_event_t* e) { advert_modal(); });
   lv_obj_t* a2 = pair();
   action_btn(a2, I_CLOCK, "Set clock", C_CARD2, C_TXT, [](lv_event_t* e) {
@@ -282,5 +282,5 @@ void UITask::buildRepeater() {
   lv_obj_set_style_text_font(hint, &inter_10, 0);
   lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
   lv_obj_set_width(hint, lv_pct(100));
-  tab_bar(root, CydScreen::Repeater, totalUnread());
+  tab_bar(root, SydScreen::Repeater, totalUnread());
 }

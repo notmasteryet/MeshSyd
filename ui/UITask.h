@@ -16,20 +16,20 @@
 #endif
 class BaseChatMesh;
 
-#ifndef CYD_MAX_MSGS
+#ifndef SYD_MAX_MSGS
   #ifdef MESHSYD_HOST
-    #define CYD_MAX_MSGS 200    // desktop/Android/web: the newest in RAM, older ones in the archive
+    #define SYD_MAX_MSGS 200    // desktop/Android/web: the newest in RAM, older ones in the archive
   #else
-    #define CYD_MAX_MSGS 48
+    #define SYD_MAX_MSGS 48
   #endif
 #endif
-#ifndef CYD_MAX_CONVS
-  #define CYD_MAX_CONVS 24
+#ifndef SYD_MAX_CONVS
+  #define SYD_MAX_CONVS 24
 #endif
-#define CYD_MSG_LEN 160
-#define CYD_CONSOLE_LEN 1536
+#define SYD_MSG_LEN 160
+#define SYD_CONSOLE_LEN 1536
 
-enum class CydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, Settings, EditName, ContactDetail, Login, Status, Console, CliInput, PathEdit, PathInput, ChannelName, ChannelKey, ChannelInfo, ContactName, ContactKey, ContactType, SharePick, Activity, MsgInfo, Neighbors, RegionName, ContactSearch, About, FeedInput, FeedSettings, RadioSettings, NodeInfo, Telemetry, Repeater, RptPassword, Sensor, MapSettings, MapUrl };
+enum class SydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, Settings, EditName, ContactDetail, Login, Status, Console, CliInput, PathEdit, PathInput, ChannelName, ChannelKey, ChannelInfo, ContactName, ContactKey, ContactType, SharePick, Activity, MsgInfo, Neighbors, RegionName, ContactSearch, About, FeedInput, FeedSettings, RadioSettings, NodeInfo, Telemetry, Repeater, RptPassword, Sensor, MapSettings, MapUrl };
 
 #ifdef MESHSYD_HOST
 void meshsyd_notify(const char* conv, const char* text);   // host: system notification (Android), else nothing
@@ -104,7 +104,7 @@ private:
   }
 };
 
-struct CydMsg {
+struct SydMsg {
   uint32_t ts;           // epoch (our clock)
   uint32_t ack;          // expected ACK crc for outgoing DMs; sent channel message: the packet's timestamp (Retry);
                          // received: frequency error, Hz (int32) if tag == 1
@@ -114,10 +114,10 @@ struct CydMsg {
   uint8_t  echoes;       // times we heard a repeater re-send it
   uint32_t tag;          // echo-tracking id for outgoing messages; received: 1 = 'ack' holds a frequency error
   char     sender[24];   // channel messages: who said it
-  char     text[CYD_MSG_LEN];
+  char     text[SYD_MSG_LEN];
   uint8_t  hops;         // sent DM, delivered: route length + 1 (1 = zero hop); received: hops + 1 if it
                          // came by flood; 0 = unknown / came by a direct route
-  uint8_t  route;        // sent DM: CYD_ROUTE_* + 1; received: 1 = by flood, 2 = by a direct route, 3 = only via
+  uint8_t  route;        // sent DM: SYD_ROUTE_* + 1; received: 1 = by flood, 2 = by a direct route, 3 = only via
                          // the MQTT feed (our radio missed it: shown dimmed); 0 = unknown
   int8_t   snr4;         // received: SNR x 4
   uint8_t  attempts;     // sent DM: attempts made; channel message (sent or received): observers that reported
@@ -127,38 +127,38 @@ struct CydMsg {
                          // carry the same one); 0 = unknown (older history)
 #endif
 };
-#define CYD_MSG_V1_SIZE offsetof(CydMsg, hops)   // history files written before 'hops' (migrated on load)
+#define SYD_MSG_V1_SIZE offsetof(SydMsg, hops)   // history files written before 'hops' (migrated on load)
 #ifdef MESHSYD_HOST
-#define CYD_MSG_V2_SIZE offsetof(CydMsg, sts)    // host history written before 'sts'
+#define SYD_MSG_V2_SIZE offsetof(SydMsg, sts)    // host history written before 'sts'
 #else
-#define CYD_MSG_V2_SIZE sizeof(CydMsg)
+#define SYD_MSG_V2_SIZE sizeof(SydMsg)
 #endif
 
 // Per-message history (RAM only, since boot): each send attempt, each repeat heard, the ACK.
-// One ring for all messages, keyed by CydMsg.tag. Shown by the message's Details.
-#define CYD_MAX_HEARD 40
-#define CYD_FEI_NONE  INT16_MIN
+// One ring for all messages, keyed by SydMsg.tag. Shown by the message's Details.
+#define SYD_MAX_HEARD 40
+#define SYD_FEI_NONE  INT16_MIN
 enum : uint8_t { HE_SENT, HE_ECHO, HE_ACK };
 // Relays of a message: the repeaters that re-sent it (their path hashes), from every copy we know of: echoes
 // of ours and later repeats our radio heard (1), and the paths of observers' copies (2, MQTT). RAM; the host
 // keeps them in a file next to the history (core/Relays.cpp).
-#define CYD_RELAY_HOPS 12
-struct CydRelays {
+#define SYD_RELAY_HOPS 12
+struct SydRelays {
   uint32_t key;          // UITask::msgKey of the message (0: free)
   uint32_t ts;           // the message's ts (to drop entries whose message is gone)
   uint8_t  hsz;          // bytes per hash (1..3)
   uint8_t  n;            // relays known
   uint8_t  far;          // the most hops any copy had travelled
-  uint8_t  h[CYD_RELAY_HOPS][3];
-  uint8_t  src[CYD_RELAY_HOPS];   // bit 0: our radio heard it via this one; bit 1: in an observer's copy
+  uint8_t  h[SYD_RELAY_HOPS][3];
+  uint8_t  src[SYD_RELAY_HOPS];   // bit 0: our radio heard it via this one; bit 1: in an observer's copy
 };
 #ifdef MESHSYD_HOST
-  #define CYD_MAX_RELAYS 96
+  #define SYD_MAX_RELAYS 96
 #else
-  #define CYD_MAX_RELAYS 16
+  #define SYD_MAX_RELAYS 16
 #endif
 
-struct CydHeard {
+struct SydHeard {
   uint32_t tag;
   uint32_t ms;           // millis()
   uint8_t  kind;         // HE_*
@@ -166,14 +166,14 @@ struct CydHeard {
   uint8_t  hop[2];       // ECHO: hash of the repeater we heard it from (last hop)
   int8_t   snr4;         // ECHO: SNR x 4
   int8_t   rssi;         // ECHO: dBm
-  int16_t  fei;          // ECHO: frequency error of the repeat, Hz (CYD_FEI_NONE: not measured)
+  int16_t  fei;          // ECHO: frequency error of the repeat, Hz (SYD_FEI_NONE: not measured)
 };
 
 // A repeater's neighbour list (REQ_TYPE_GET_NEIGHBOURS reply), strongest first.
-#define CYD_MAX_NEIGHBORS 11       // what fits one reply with 6-byte key prefixes
-struct CydNeighbor { uint8_t pub[6]; uint32_t ago; int8_t snr4; };
+#define SYD_MAX_NEIGHBORS 11       // what fits one reply with 6-byte key prefixes
+struct SydNeighbor { uint8_t pub[6]; uint32_t ago; int8_t snr4; };
 // Repeater mode (host: the link is a repeater's USB console): its stats-core / -radio / -packets and clock
-struct CydRpt {
+struct SydRpt {
   bool have = false;
   unsigned long at = 0;
   uint32_t batt_mv = 0, uptime = 0, errors = 0, queue = 0, tx_air = 0, rx_air = 0;
@@ -188,29 +188,29 @@ struct CydRpt {
 // ("sensor list" -> "N vars\nkey=value\n...", "sensor set <key> <value>" -> "ok"), read over its CLI (USB, or a
 // mesh login). Its readings are its telemetry (Cayenne LPP): over the mesh a telemetry request; on USB the
 // optional "telemetry" command ("> <LPP hex>"), which stock firmware doesn't have.
-#define CYD_SENSOR_VARS 16
-struct CydSensorVar { char k[16]; char v[33]; };
-struct CydSensor {
+#define SYD_SENSOR_VARS 16
+struct SydSensorVar { char k[16]; char v[33]; };
+struct SydSensor {
   uint8_t pub[6];        // whose (USB: the node's own key)
   uint8_t nvar, total;   // shown, and how many it has ("N vars")
   bool listed;           // "sensor list" answered (nvar 0: it has no settings)
   bool no_usb_telem;     // USB: it has no "telemetry" command
-  CydSensorVar var[CYD_SENSOR_VARS];
+  SydSensorVar var[SYD_SENSOR_VARS];
 };
 
 // Carrier frequency error of what we hear from a node (it transmitted the packet itself: the
 // originator of a zero-hop packet, or the last repeater of a flood). Radios that can measure it only.
-#define CYD_FEI_SLOTS 24
-struct CydFei { uint8_t pub[6]; int32_t last; int32_t sum; uint16_t n; uint32_t at; };
+#define SYD_FEI_SLOTS 24
+struct SydFei { uint8_t pub[6]; int32_t last; int32_t sum; uint16_t n; uint32_t at; };
 
 // Activity log (RAM only): what the mesh told us back, and interesting packets overheard. Newest first in the UI.
 #ifdef MESHSYD_HOST
-#define CYD_MAX_EVENTS 40
+#define SYD_MAX_EVENTS 40
 #else
-#define CYD_MAX_EVENTS 20
+#define SYD_MAX_EVENTS 20
 #endif
 enum : uint8_t { EV_ADVERT, EV_PATH, EV_CONTACT, EV_HEARD_ADVERT, EV_HEARD_TRACE };
-struct CydEvent {
+struct SydEvent {
   uint32_t ts;           // epoch (0 if the clock wasn't set)
   uint32_t tag;          // adverts: echo-tracking tag; heard: advert key/time hash, trace tag
   uint8_t  kind;         // EV_*
@@ -222,7 +222,7 @@ struct CydEvent {
 // Device-side DM auto-retry (RAM only; not part of the saved history).
 // Every attempt reuses the original timestamp, so the recipient sees one message; each attempt has its own
 // ACK hash, and an ACK for any attempt confirms delivery (also late, within the linger window).
-#define CYD_MAX_RETRY     4
+#define SYD_MAX_RETRY     4
 #define RETRY_DIRECT_TRIES 3     // with a known route: 3 direct tries, then 1 flood (route reset)
 #define RETRY_FLOOD_TRIES  3     // without a route: 3 flood tries
 #define RETRY_LINGER_MS   60000  // keep listening for a late ACK after giving up
@@ -230,22 +230,22 @@ struct CydEvent {
 // resets the path and floods. Direct: zero hop (only a node in radio range gets it). Flood: through
 // every repeater (the ACK teaches the node a fresh path). Direct and Flood apply to that one message:
 // the stored path is not changed.
-#define CYD_ROUTE_AUTO   0
-#define CYD_ROUTE_DIRECT 1
-#define CYD_ROUTE_FLOOD  2
-struct CydRetry {
-  uint32_t tag;          // CydMsg.tag of the message (0 = slot free)
+#define SYD_ROUTE_AUTO   0
+#define SYD_ROUTE_DIRECT 1
+#define SYD_ROUTE_FLOOD  2
+struct SydRetry {
+  uint32_t tag;          // SydMsg.tag of the message (0 = slot free)
   uint8_t  pub[6];
   uint32_t send_ts;      // timestamp sent on the wire (same for all attempts)
   uint8_t  attempt;      // attempts sent so far
   uint8_t  total;        // planned attempts
   bool     done;         // gave up; only waiting for a late ACK
-  uint8_t  route;        // CYD_ROUTE_*
+  uint8_t  route;        // SYD_ROUTE_*
   uint32_t acks[4];
   unsigned long deadline;
 };
 
-struct CydConv {
+struct SydConv {
   uint8_t  used;
   uint8_t  is_channel;
   uint8_t  chan_idx;
@@ -266,7 +266,7 @@ struct CydConv {
 
 int meshsyd_lpp_item(uint8_t type, const uint8_t* v, char* k, size_t kn, char* out, size_t on);   // Cayenne LPP: name, value; size (0 unknown)
 
-struct CydPrefs {
+struct SydPrefs {
   uint8_t  magic = 0xC7;
   uint8_t  brightness = 160;
   uint8_t  screen_off_idx = 1;   // 15s, 30s, 1m, 5m, never
@@ -289,12 +289,12 @@ class UITask : public AbstractUITask {
   SensorManager* _sensors = nullptr;
   NodePrefs* _node_prefs = nullptr;
 
-  CydPrefs _prefs;
-  CydMsg*  _msgs = nullptr;        // heap: CYD_MAX_MSGS entries
+  SydPrefs _prefs;
+  SydMsg*  _msgs = nullptr;        // heap: SYD_MAX_MSGS entries
   uint16_t _msg_head = 0, _msg_count = 0;
   uint32_t _tag_ctr = 0;
-  CydConv  _convs[CYD_MAX_CONVS];
-  CydEvent _events[CYD_MAX_EVENTS];
+  SydConv  _convs[SYD_MAX_CONVS];
+  SydEvent _events[SYD_MAX_EVENTS];
   char     _reply_to[24] = "";   // Compose: replying to this channel sender
 public:
   // A phone / app on Bluetooth (the PIN and the BT icon). Not hasConnection(): with USB enabled that's always
@@ -303,14 +303,14 @@ public:
   LogSeries _noise_hist, _batt_hist;   // Home sparklines: noise floor (dBm) every 15 s, battery (mV) every 60 s
   void sampleHistory();
 private:
-  CydRelays* _relays = nullptr;      // CYD_MAX_RELAYS entries (heap)
+  SydRelays* _relays = nullptr;      // SYD_MAX_RELAYS entries (heap)
   uint8_t  _relays_head = 0;
   bool     _relays_dirty = false;
   unsigned long _meta_due = 0;       // redraw the chat then (a sent channel message may turn "not heard")
   void relayAdd(uint32_t key, uint32_t ts, uint8_t path_len, const uint8_t* path, uint8_t src);
-  void relayAdd(const CydMsg& m, uint8_t path_len, const uint8_t* path, uint8_t src) { relayAdd(msgKey(m), m.ts, path_len, path, src); }
-  int  relayLines(const CydMsg* m, char (*lines)[96], uint8_t* kinds, int n, int max) const;
-  CydHeard _heard[CYD_MAX_HEARD];
+  void relayAdd(const SydMsg& m, uint8_t path_len, const uint8_t* path, uint8_t src) { relayAdd(msgKey(m), m.ts, path_len, path, src); }
+  int  relayLines(const SydMsg* m, char (*lines)[96], uint8_t* kinds, int n, int max) const;
+  SydHeard _heard[SYD_MAX_HEARD];
   uint8_t  _heard_head = 0;
   void noteArrival(const mesh::Packet* pkt);
   void heardAdd(uint32_t tag, uint8_t kind, uint8_t path_len, const uint8_t* hop = nullptr, int8_t snr4 = 0, int8_t rssi = 0);
@@ -321,7 +321,7 @@ private:
   void logEvent(uint8_t kind, const char* text, uint32_t tag = 0, uint8_t flood = 0);
   bool advertSend(bool flood);
 
-  CydScreen _screen = CydScreen::Home;
+  SydScreen _screen = SydScreen::Home;
   int       _open_conv = -1;
   int       _contact_filter = 0;   // 0 all, 1 people, 2 repeaters/rooms
   char      _ct_search[24] = "";   // Contacts: name substring (any case) or key hex prefix
@@ -378,7 +378,7 @@ private:
   uint8_t   _admin_pub[32];           // full key of the node we're logged in to (this session)
   bool      _admin_ok = false;
   char      _admin_pw[24] = "";
-  CydScreen _after_login = CydScreen::Status;
+  SydScreen _after_login = SydScreen::Status;
   bool      _login_pending = false;
   unsigned long _login_deadline = 0;
   char      _login_msg[48] = "";
@@ -386,14 +386,14 @@ private:
   uint8_t   _status_len = 0;
   bool      _status_pending = false;
   unsigned long _status_deadline = 0, _status_at = 0;
-  char*     _console = nullptr;        // heap, CYD_CONSOLE_LEN
+  char*     _console = nullptr;        // heap, SYD_CONSOLE_LEN
   bool      _cli_pending = false;
   unsigned long _cli_deadline = 0;
   bool      isAdminFor(const uint8_t* pub) const { return _admin_ok && memcmp(_admin_pub, pub, 6) == 0; }
   bool      _after_login_advert = false;   // Advert pressed before logging in: send it once logged in
   // repeater neighbours
-  CydFei*   _fei = nullptr;          // heap, CYD_FEI_SLOTS, on the first measurement
-  CydNeighbor _nb[CYD_MAX_NEIGHBORS];
+  SydFei*   _fei = nullptr;          // heap, SYD_FEI_SLOTS, on the first measurement
+  SydNeighbor _nb[SYD_MAX_NEIGHBORS];
   uint8_t   _nb_n = 0;
   uint16_t  _nb_total = 0;
   uint8_t   _nb_pub[6] = {};
@@ -412,20 +412,20 @@ private:
   // saved admin passwords (flash, /meshsyd_pw), one per node
   struct SavedPw { uint8_t pub[6]; char pw[24]; };
 #ifdef MESHSYD_HOST
-  #define CYD_MAX_PWS 64   // app wide (all nodes share them), $MESHSYD_PW
+  #define SYD_MAX_PWS 64   // app wide (all nodes share them), $MESHSYD_PW
 #else
-  #define CYD_MAX_PWS 8
+  #define SYD_MAX_PWS 8
 #endif
-  SavedPw   _pws[CYD_MAX_PWS];
+  SavedPw   _pws[SYD_MAX_PWS];
   // Names heard in adverts (any node, contact or not), newest first: names room post authors and other bare keys.
   // App wide on the host ($MESHSYD_NAMES); /meshsyd_names on a device. Contacts are looked up first.
   struct NameEntry { uint8_t pub[6]; char name[32]; };
 #ifdef MESHSYD_HOST
-  #define CYD_MAX_NAMES 4096
+  #define SYD_MAX_NAMES 4096
 #else
-  #define CYD_MAX_NAMES 192
+  #define SYD_MAX_NAMES 192
 #endif
-  NameEntry* _names = nullptr;   // CYD_MAX_NAMES, allocated by loadNames
+  NameEntry* _names = nullptr;   // SYD_MAX_NAMES, allocated by loadNames
   int        _names_n = 0;
   bool       _names_dirty = false;
   uint32_t   _names_save = 0;
@@ -455,9 +455,9 @@ private:
   void loadPrefs();
   void coreBegin(DisplayDriver* display, SensorManager* sensors, NodePrefs* node_prefs);
   void coreTick(unsigned long now);
-  CydRetry _retry[CYD_MAX_RETRY] = {};
-  CydMsg*  msgByTag(uint32_t tag);
-  bool     retrySend(CydRetry& r);
+  SydRetry _retry[SYD_MAX_RETRY] = {};
+  SydMsg*  msgByTag(uint32_t tag);
+  bool     retrySend(SydRetry& r);
   void     retryTick(unsigned long now);
 public:
   int      retryAttempt(uint32_t tag) const;   // attempt number in progress (1-based), 0 if not retrying
@@ -517,11 +517,11 @@ private:
   FeedSeen _seen[64] = {}; uint8_t _seen_head = 0;
   struct FeedDmWait { uint32_t ms; uint8_t src; mesh::Packet pkt; };   // a feed copy of a DM to us, before the radio's
   FeedDmWait _dm_wait[8] = {}; uint8_t _dm_wait_next = 0;
-  void noteSeen(CydMsg& m, const mesh::Packet* pkt, uint8_t kind = 0);   // an observer reported this message
+  void noteSeen(SydMsg& m, const mesh::Packet* pkt, uint8_t kind = 0);   // an observer reported this message
   bool feedDmMatch(uint8_t src, const mesh::Packet* pkt);   // a received DM it belongs to? noted
   void feedDmFlush(int conv);                               // a DM arrived: feed copies that came first
 public:
-  int  seenCount(const CydMsg& m, uint8_t kind) const;      // observers (MQTT) that reported it / its ACK
+  int  seenCount(const SydMsg& m, uint8_t kind) const;      // observers (MQTT) that reported it / its ACK
   // Observers (MQTT): who publishes, and what each hears directly (the last hop of what it reports).
   // An observer whose key is a repeater contact's is that repeater; another can be linked by hand.
   void onFeedHeard(const char* origin, const uint8_t* okey, uint8_t path_len, const uint8_t* path,
@@ -542,18 +542,18 @@ private:
   void obsLinksLoad();
   void obsLinksSave() const;
   int  obsIndex(const char* name, const uint8_t* key, bool add);
-  bool observerIsRelay(int obs, const CydRelays* r, uint8_t* pub6) const;   // a linked repeater: did it relay?
+  bool observerIsRelay(int obs, const SydRelays* r, uint8_t* pub6) const;   // a linked repeater: did it relay?
   void relaysLoad();
   void relaysSave() const;
 private:
-  int  seenLines(const CydMsg* m, char (*lines)[96], uint8_t* kinds, int n, int max) const;
+  int  seenLines(const SydMsg* m, char (*lines)[96], uint8_t* kinds, int n, int max) const;
 #endif
   bool feedPromote(int conv, const char* sender, const char* body, const mesh::Packet* pkt);
   // packet IDs (MeshCore's packet hash, 8 bytes: what observers publish and analyzers list), for Details (RAM)
   struct MsgId { uint32_t key; uint8_t h[8]; };
   MsgId _ids[48] = {}; uint8_t _ids_head = 0;
-  void noteMsgId(const CydMsg& m, const uint8_t* h);
-  int  idLines(const CydMsg* m, char (*lines)[96], uint8_t* kinds, int n, int max) const;
+  void noteMsgId(const SydMsg& m, const uint8_t* h);
+  int  idLines(const SydMsg* m, char (*lines)[96], uint8_t* kinds, int n, int max) const;
 #ifdef MESHSYD_HOST
   struct RxId { uint32_t ms, sts; uint8_t type, a, h[8], path_len, path[24]; };   // heard by our radio (before its message, or a repeat)
   RxId _rxid[8] = {}; uint8_t _rxid_next = 0;
@@ -564,21 +564,21 @@ private:
   void dropMsg(int slot);              // wipe one ring slot (stops its DM retry)
   void makeRoom();                     // ring full: free the oldest slot without emptying a quiet chat
   // archive: messages moved out of the ring, in flash (core/Messages.cpp)
-  uint16_t _arch_first[CYD_MAX_CONVS] = {}, _arch_last[CYD_MAX_CONVS] = {};   // chunk numbers per chat
-  uint8_t  _arch_any[CYD_MAX_CONVS] = {};
+  uint16_t _arch_first[SYD_MAX_CONVS] = {}, _arch_last[SYD_MAX_CONVS] = {};   // chunk numbers per chat
+  uint8_t  _arch_any[SYD_MAX_CONVS] = {};
   unsigned long _arch_recycle_ms = 0;
   void archScan();
-  void archAppend(const CydMsg& m);
+  void archAppend(const SydMsg& m);
   void archRemoveConv(int conv);
   bool archDropOldest();
   void archDropFirst(int conv);
-  bool archRead(int handle, CydMsg& m) const;
+  bool archRead(int handle, SydMsg& m) const;
   bool archMark(int handle, uint32_t ts);
   void archRecycle();
 public:
   int findMsg(int slot, uint32_t ts) const;   // slot of the message seen at 'slot' with 'ts' (makeRoom may move
                                               // a message one slot newer), -1 if gone
-  // newest 'max' messages of a chat, oldest first, as msgAt() handles (archived ones >= CYD_MAX_MSGS)
+  // newest 'max' messages of a chat, oldest first, as msgAt() handles (archived ones >= SYD_MAX_MSGS)
   int convView(int conv, int max, int* out, bool* more) const;
   int  _view_max = 0, _view_conv = -1;        // how many the open chat shows ("Show older" adds more)
 private:
@@ -586,7 +586,7 @@ private:
 
 public:
   // deleting history (this device only; nothing is sent)
-  const CydMsg* msgAt(int handle) const;   // ring slot, or an archived message (a copy, valid until the next call)
+  const SydMsg* msgAt(int handle) const;   // ring slot, or an archived message (a copy, valid until the next call)
   bool deleteMsg(int slot, uint32_t ts);   // ts guards against the slot having been reused meanwhile
   int  convMsgCount(int conv) const;
   void clearConversation(int conv);
@@ -599,7 +599,7 @@ public:
              BaseChatMesh* mesh, uint32_t ble_pin, const char* ver, const char* build_date);
 
   // navigation (public: used by LVGL event callbacks)
-  void show(CydScreen s);
+  void show(SydScreen s);
   void openConversation(int conv);
   // Read on screen here: unread off, and the other side told (the radio's own UI <-> the MeshSyd app on it), when
   // the chat or its newest message changed since the last time
@@ -608,17 +608,17 @@ public:
   int8_t   _read_told_conv = -1;
   uint32_t _read_told_ts = 0;
   void openContact(int contact_idx);
-  void sendCompose(const char* text, uint8_t route = CYD_ROUTE_AUTO);
+  void sendCompose(const char* text, uint8_t route = SYD_ROUTE_AUTO);
   // Channel replies: a mention "@[Name] " (the MeshCore apps' convention; the protocol has no reply id).
   void replyTo(int slot);                          // opens Compose with the sender's mention
   bool canReply(int slot) const;                   // a received channel message with a sender
   // A message's identity in RAM tables (packet IDs, observers' reports, relays): ts, chat, direction.
-  static uint32_t msgKey(const CydMsg& m) { return (m.ts * 2654435761u) ^ (uint32_t(m.conv) << 1) ^ m.out; }
+  static uint32_t msgKey(const SydMsg& m) { return (m.ts * 2654435761u) ^ (uint32_t(m.conv) << 1) ^ m.out; }
   // The bubble's status line after the time: how far it got (radio first; MQTT when there is a feed).
   // tone: 0 normal, 1 warning (not heard / not confirmed), 2 failed.
-  void msgMeta(const CydMsg& m, char* buf, size_t n, uint8_t& tone) const;
-  const CydRelays* relaysOf(const CydMsg& m) const;
-  void relayCounts(const CydMsg& m, int& total, int& radio, int& far) const;
+  void msgMeta(const SydMsg& m, char* buf, size_t n, uint8_t& tone) const;
+  const SydRelays* relaysOf(const SydMsg& m) const;
+  void relayCounts(const SydMsg& m, int& total, int& radio, int& far) const;
   bool canRetry(int slot) const;                   // our own channel message (its packet timestamp is known)
   void retryChannel(int slot);                     // sends the identical packet again (same timestamp: who has it drops it)
   int  replyPrefix(char* buf, size_t n) const;     // "@[Name] " while replying, else ""
@@ -627,7 +627,7 @@ public:
   bool fmtMentions(const char* in, char* out, size_t n) const;
   void sendAdvert(bool flood = false);   // zero hop (nearby) or flood (whole mesh)
   bool openConvIsDm() const { return _open_conv >= 0 && !_convs[_open_conv].is_channel; }
-  void setContactFilter(int f) { _contact_filter = f; show(CydScreen::Contacts); }
+  void setContactFilter(int f) { _contact_filter = f; show(SydScreen::Contacts); }
   void setContactSearch(const char* q);
   const char* contactSearch() const { return _ct_search; }
   bool contactShown(const ContactInfo& ci) const;   // type filter + search
@@ -648,12 +648,12 @@ public:
   bool consumeWakeTouch();
   void endWakeTouch();
 
-  CydPrefs& prefs() { return _prefs; }
+  SydPrefs& prefs() { return _prefs; }
   void prefsChanged() { savePrefs(); applyBrightness(); if (!_prefs.msg_led) { _led_steps = 0; ledSet(0); } }
   void setNodeName(const char* name);
   void toggleBluetooth();
   int  openConvIdx() const { return _open_conv; }
-  CydScreen screen() const { return _screen; }
+  SydScreen screen() const { return _screen; }
   const uint8_t* detailKey() const { return _detail_pub; }   // the open contact's key
   void goBack();            // pocket view: encoder long-press
   bool canGoBack() const;   // goBack() would do something (a dialog, a screen to go back to, not Home)
@@ -717,7 +717,7 @@ public:
   const char* traceNoReply() const { return _trace_back || _pe_n < 2 || memcmp(_pe_path[_pe_n - 1], _pe_path[0], _pe_hsz) == 0
                                             ? " (a hop didn't answer, or the trace got lost)"
                                             : " (it finishes at the last hop: you get it only if you hear that one)"; }
-  void traceToggleBack() { _trace_back = !_trace_back; _trace_result[0] = 0; show(CydScreen::PathEdit); }
+  void traceToggleBack() { _trace_back = !_trace_back; _trace_result[0] = 0; show(SydScreen::PathEdit); }
   void pathEditAdd(int contact_idx);
   void pathEditRemove(int hop);
   void pathEditSave(bool flood);
@@ -732,7 +732,7 @@ public:
   void toggleMute(int conv);   // channels (any conversation works)
   void deleteChat(int conv);   // messages + the chat entry (contacts; channels: cleared only)
   int  infoChanConv() { return _info_chan < 0 ? -1 : findOrAddChannelConv(_info_chan, nullptr); }
-  bool convMuted(int conv) const { return conv >= 0 && conv < CYD_MAX_CONVS && _convs[conv].muted; }
+  bool convMuted(int conv) const { return conv >= 0 && conv < SYD_MAX_CONVS && _convs[conv].muted; }
   void contactNameEntered(const char* name);
   void contactKeyEntered(const char* key);
   void contactTypeChosen(uint8_t type);
@@ -744,7 +744,7 @@ public:
   void addContactFromText(const char* text);   // the clipboard: a meshcore:// link, or a 64-hex public key
   void messageContact(int contact_idx);   // straight to the chat (pocket: hold a contact)
   const char* nodeName() const { return _node_prefs ? _node_prefs->node_name : ""; }
-  void adminOpen(CydScreen target);
+  void adminOpen(SydScreen target);
   void submitLogin(const char* password);
   void requestStatus();
   void telemetryOpen();                    // the contact detail's Telemetry button
@@ -756,7 +756,7 @@ public:
   uint8_t   _tm_mode_node[6] = {};      // the node telemetryModeCheck() last ran for (once per node connected)
   void sendCli(const char* cmd);
   // a sensor's Sensor screen (a sensor contact after login, or the sensor on USB): settings and readings
-  CydSensor _sen = {};
+  SydSensor _sen = {};
   uint8_t   _sen_pending = 0;           // CLI reply awaited: 1 settings list, 3 telemetry (USB)
   bool      _sen_tried = false;         // USB: the Sensor tab asked once already
   bool      _sen_fresh = false;         // the next "sensor list" page is the first: it replaces the list
@@ -766,7 +766,7 @@ public:
   void sensorRead();                    // readings only (telemetry)
   void sensorSend(uint8_t kind, const char* cmd);
   void sensorReply(const char* text);   // nullptr: no answer
-  const CydSensor& sensorState() const { return _sen; }
+  const SydSensor& sensorState() const { return _sen; }
   bool sensorTelemFor(const uint8_t* pub) const { return _tm_state == 2 && memcmp(_tm_pub, pub, 6) == 0; }
   bool rptSensor() const;               // repeater mode, and the node is a sensor
   bool rptMode() const;            // host: a repeater's USB console is the link (Home / Repeater / Settings)
@@ -779,7 +779,7 @@ public:
   uint8_t _rpt_pw_kind = 0;
   void buildRptPassword();               // its radio settings changed: they apply after a reboot
   void rptAction(int a);             // 0 advert (flood), 1 advert to neighbors, 2 set its clock, 3 reboot
-  const CydRpt& rpt() const { return _rpt; }
+  const SydRpt& rpt() const { return _rpt; }
   // A room server contact (companion): Message logs in (saved password, else the Join screen; empty = an open room;
   // the posts we missed come then) and opens its chat, each post with its author.
   void roomOpen();                   // the room in _detail_pub
@@ -792,13 +792,13 @@ public:
   void buildRptHome();
   void buildRepeater();
   void buildRptStatus();
-  CydRpt _rpt;
+  SydRpt _rpt;
   unsigned long _rpt_next = 0;
   void requestNeighbors();
   void repeaterAdvert();                 // the repeater's own advert (its CLI "advert"; logs in first)
   bool onUnhandledResponse(const ContactInfo& from, uint32_t tag, const uint8_t* data, uint8_t len) override;
   int  neighborCount() const { return _nb_n; }
-  const CydNeighbor& neighborAt(int i) const { return _nb[i]; }
+  const SydNeighbor& neighborAt(int i) const { return _nb[i]; }
   uint16_t neighborsTotal() const { return _nb_total; }
   bool neighborsPending() const { return _nb_pending; }
   // A neighbour of the repeater in _detail_pub (tap one in the list):
@@ -876,10 +876,10 @@ public:
   void buildContactSearch();
   void buildAbout();
   int  aboutRows(const char** keys, char (*vals)[48], int max) const;
-  const CydConv& conv(int i) const { return _convs[i]; }
+  const SydConv& conv(int i) const { return _convs[i]; }
   int eventCount() const { return _ev_count; }
-  const CydEvent& eventAt(int i) const { return _events[(_ev_head + CYD_MAX_EVENTS - 1 - i) % CYD_MAX_EVENTS]; }   // 0 = newest
-  void eventText(const CydEvent& e, char* buf, size_t n) const;   // with the repeats heard, for adverts
+  const SydEvent& eventAt(int i) const { return _events[(_ev_head + SYD_MAX_EVENTS - 1 - i) % SYD_MAX_EVENTS]; }   // 0 = newest
+  void eventText(const SydEvent& e, char* buf, size_t n) const;   // with the repeats heard, for adverts
   bool advertStatus(char* buf, size_t n) const;                  // "Last advert 19:42 · flood · heard 3 repeats"
   void showActivity();
   void showMsgInfo(int slot);

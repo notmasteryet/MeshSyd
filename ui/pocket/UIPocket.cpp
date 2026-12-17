@@ -119,7 +119,7 @@ static void clear_chat_modal(int conv, bool from_list = false);
 static void flood_advert_modal();
 static void route_modal(const char* text);
 static void perms_modal();
-static uint8_t g_route = CYD_ROUTE_AUTO;   // route for the next typed message (set by route_modal)
+static uint8_t g_route = SYD_ROUTE_AUTO;   // route for the next typed message (set by route_modal)
 
 // Holding the knob runs the focused item's other action, if it has one: delete a message, clear a chat,
 // message a contact, flood an advert. (Back is the BOOT button.)
@@ -236,7 +236,7 @@ static void focus_nth(int n) {
   if (last) lv_group_focus_obj(last);
 }
 
-static void nav_cb(lv_event_t* e) { g_ui->show((CydScreen)(intptr_t)lv_event_get_user_data(e)); }
+static void nav_cb(lv_event_t* e) { g_ui->show((SydScreen)(intptr_t)lv_event_get_user_data(e)); }
 
 static void scroll_list(lv_obj_t* o) {
   lv_obj_add_flag(o, LV_OBJ_FLAG_SCROLLABLE);
@@ -245,7 +245,7 @@ static void scroll_list(lv_obj_t* o) {
 }
 
 // Left icon rail for the four top-level screens. Icons sit in the middle band, clear of the corners.
-static void rail(lv_obj_t* parent, CydScreen active, int unread) {
+static void rail(lv_obj_t* parent, SydScreen active, int unread) {
   lv_obj_t* r = col(parent, RAIL_W, lv_pct(100), 6);
   lv_obj_set_style_bg_color(r, lv_color_hex(C_CARD), 0);
   lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0);
@@ -253,14 +253,14 @@ static void rail(lv_obj_t* parent, CydScreen active, int unread) {
   lv_obj_set_style_border_width(r, DPS(1), 0);
   lv_obj_set_style_border_color(r, lv_color_hex(C_BORDER), 0);
   lv_obj_set_flex_align(r, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  struct T { CydScreen s; const char* icon; } tabs[] = {
-    { CydScreen::Home, I_HOME }, { CydScreen::Chats, I_CHAT }, { CydScreen::Contacts, I_USERS }, { CydScreen::Settings, I_SLIDERS } };
+  struct T { SydScreen s; const char* icon; } tabs[] = {
+    { SydScreen::Home, I_HOME }, { SydScreen::Chats, I_CHAT }, { SydScreen::Contacts, I_USERS }, { SydScreen::Settings, I_SLIDERS } };
   for (auto& t : tabs) {
     bool on = t.s == active;
     lv_obj_t* b = box(r, 32, 30, on ? C_ACC_SOFT : 0, 8, on);
     focusable(b, nav_cb, (void*)(intptr_t)t.s);
     lv_obj_center(label(b, t.icon, &icons_18, on ? C_ACCENT : C_TXT2));
-    if (t.s == CydScreen::Chats && unread > 0) {
+    if (t.s == SydScreen::Chats && unread > 0) {
       lv_obj_t* bd = badge(b, unread);
       lv_obj_align(bd, LV_ALIGN_TOP_RIGHT, DPS(4), DPS(-3));
     }
@@ -269,7 +269,7 @@ static void rail(lv_obj_t* parent, CydScreen active, int unread) {
 
 // Clears the screen. With a rail: returns the content column right of it; without: a full-width column.
 // Either way the content keeps PAD_X from the right edge (and the left edge when there's no rail).
-static lv_obj_t* screen_root(bool with_rail = false, CydScreen active = CydScreen::Home, int unread = 0) {
+static lv_obj_t* screen_root(bool with_rail = false, SydScreen active = SydScreen::Home, int unread = 0) {
   lv_obj_t* scr = lv_scr_act();
   lv_group_remove_all_objs(g_grp);
   lv_group_set_editing(g_grp, false);
@@ -454,7 +454,7 @@ static void wheel_press() {
 static void wheel_hold() {
   int tok, arg;
   wheel_item(g_wsel, &tok, &arg);
-  if (tok == 3 && g_typing && g_ui->screen() == CydScreen::Compose && g_ui->openConvIsDm()) { route_modal(nullptr); return; }
+  if (tok == 3 && g_typing && g_ui->screen() == SydScreen::Compose && g_ui->openConvIsDm()) { route_modal(nullptr); return; }
   lv_textarea_del_char(g_ta);
   update_count();
 }
@@ -478,7 +478,7 @@ static void make_wheel(lv_obj_t* root, bool hex) {
 // 5 route IDs, 6 channel name, 7 channel key, 8 contact name, 9 contact key
 static void submit_text() {
   if (!g_ta) return;
-  static char buf[CYD_MSG_LEN];
+  static char buf[SYD_MSG_LEN];
   strncpy(buf, lv_textarea_get_text(g_ta), sizeof(buf) - 1);
   buf[sizeof(buf) - 1] = 0;
   int mode = (int)(intptr_t)lv_obj_get_user_data(lv_scr_act());
@@ -487,8 +487,8 @@ static void submit_text() {
   if (!n && mode != 3 && mode != 5 && mode != 7 && mode != 10 && mode != 11) return;   // empty password (guest), route (direct), key (new) are fine
   g_ta = nullptr; g_count = nullptr; g_wheel = false;
   switch (mode) {
-    case 1: { g_typing = false; uint8_t r = g_route; g_route = CYD_ROUTE_AUTO; g_ui->sendCompose(buf, r); break; }
-    case 2: g_ui->setNodeName(buf); g_ui->show(CydScreen::Settings); break;
+    case 1: { g_typing = false; uint8_t r = g_route; g_route = SYD_ROUTE_AUTO; g_ui->sendCompose(buf, r); break; }
+    case 2: g_ui->setNodeName(buf); g_ui->show(SydScreen::Settings); break;
     case 3: g_ui->submitLogin(buf); break;
     case 4: g_ui->sendCli(buf); break;
     case 5: g_ui->pathEditTyped(buf); break;
@@ -496,7 +496,7 @@ static void submit_text() {
     case 7: g_ui->channelKeyEntered(buf); break;
     case 8: g_ui->contactNameEntered(buf); break;
     case 9: g_ui->contactKeyEntered(buf); break;
-    case 10: g_ui->setRegion(buf); g_ui->show(CydScreen::Settings); break;
+    case 10: g_ui->setRegion(buf); g_ui->show(SydScreen::Settings); break;
     case 11: g_ui->setContactSearch(buf); break;
   }
 }
@@ -571,7 +571,7 @@ static void radio_refresh_labels(float bw) {
 
 void UITask::buildHome() {
   int unread = totalUnread();
-  lv_obj_t* root = screen_root(true, CydScreen::Home, unread);
+  lv_obj_t* root = screen_root(true, SydScreen::Home, unread);
 
   // status line
   lv_obj_t* sb = row(root, 20, 5);
@@ -643,13 +643,13 @@ void UITask::buildHome() {
   lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
   if (unread > 0) {
     lv_obj_set_style_bg_color(card, lv_color_hex(C_AMBER_BG), 0);
-    focusable(card, nav_cb, (void*)(intptr_t)CydScreen::Chats);
+    focusable(card, nav_cb, (void*)(intptr_t)SydScreen::Chats);
     lv_group_focus_obj(card);   // unread first; otherwise focus stays on the Home rail icon
     lv_obj_t* n = box(card, 20, 20, C_AMBER, 10);
     char nb[8]; snprintf(nb, sizeof(nb), "%d", unread > 99 ? 99 : unread);
     lv_obj_center(label(n, nb, &F12B, C_AMBER_INK));
     char who[48] = "";
-    for (int i = 0; i < CYD_MAX_CONVS; i++) {
+    for (int i = 0; i < SYD_MAX_CONVS; i++) {
       if (_convs[i].used && _convs[i].unread) {
         if (who[0]) strncat(who, ", ", sizeof(who) - strlen(who) - 1);
         strncat(who, _convs[i].name, sizeof(who) - strlen(who) - 1);
@@ -725,19 +725,19 @@ static void conv_click_cb(lv_event_t* e) { g_ui->openConversation((int)(intptr_t
 
 void UITask::buildChats() {
   refreshChannels();
-  lv_obj_t* root = screen_root(true, CydScreen::Chats, totalUnread());
+  lv_obj_t* root = screen_root(true, SydScreen::Chats, totalUnread());
   lv_obj_t* hd = header(root, "Chats", false);
   char hm[12]; fmt_hm(clock_valid() ? now_epoch() : 0, hm, sizeof(hm));
   small(hd, hm, C_TXT2);
-  lv_obj_t* plus = icon_btn(hd, I_PLUS, 28, 22, nav_cb, (void*)(intptr_t)CydScreen::ChannelName);
+  lv_obj_t* plus = icon_btn(hd, I_PLUS, 28, 22, nav_cb, (void*)(intptr_t)SydScreen::ChannelName);
 
   lv_obj_t* list = col(root, lv_pct(100), 1, 2);
   lv_obj_set_flex_grow(list, 1);
   lv_obj_set_style_pad_bottom(list, DPS(4), 0);
   scroll_list(list);
 
-  int order[CYD_MAX_CONVS], n = 0;
-  for (int i = 0; i < CYD_MAX_CONVS; i++) if (_convs[i].used) order[n++] = i;
+  int order[SYD_MAX_CONVS], n = 0;
+  for (int i = 0; i < SYD_MAX_CONVS; i++) if (_convs[i].used) order[n++] = i;
   for (int i = 1; i < n; i++) {
     int v = order[i], j = i - 1;
     while (j >= 0 && _convs[order[j]].last_ts < _convs[v].last_ts) { order[j + 1] = order[j]; j--; }
@@ -749,7 +749,7 @@ void UITask::buildChats() {
   }
   lv_obj_t* first = nullptr;
   for (int i = 0; i < n; i++) {
-    const CydConv& c = _convs[order[i]];
+    const SydConv& c = _convs[order[i]];
     lv_obj_t* r = row(list, 34, 7);
     if (!first) first = r;
     lv_obj_set_style_pad_hor(r, DPS(5), 0);
@@ -778,8 +778,8 @@ void UITask::buildChats() {
 }
 
 void UITask::buildConversation() {
-  if (_open_conv < 0) { show(CydScreen::Chats); return; }
-  const CydConv& c = _convs[_open_conv];
+  if (_open_conv < 0) { show(SydScreen::Chats); return; }
+  const SydConv& c = _convs[_open_conv];
   lv_obj_t* root = screen_root();
 
   lv_obj_t* hd = header(root, c.name, true);
@@ -805,9 +805,9 @@ void UITask::buildConversation() {
   int nh = convView(_open_conv, VIEW, hs, nullptr);
   for (int i = 0; i < nh; i++) {
     int slot = hs[i];
-    const CydMsg* mp = msgAt(slot);
+    const SydMsg* mp = msgAt(slot);
     if (!mp) continue;
-    const CydMsg m = *mp;   // an archived message is a copy that the next msgAt() replaces
+    const SydMsg m = *mp;   // an archived message is a copy that the next msgAt() replaces
     shown++;
     lv_obj_t* wrap = row(list, LV_SIZE_CONTENT, 0);
     lv_obj_set_flex_align(wrap, m.out ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
@@ -825,7 +825,7 @@ void UITask::buildConversation() {
     lv_obj_set_style_pad_ver(b, DPS(2), 0);
     bool invite = !m.out && !c.is_channel && strncmp(m.text, INVITE_PREFIX, strlen(INVITE_PREFIX)) == 0;
     if (invite) focusable(b, [](lv_event_t* e) {
-                            const CydMsg* im = g_ui->msgAt((int)(intptr_t)lv_event_get_user_data(e));
+                            const SydMsg* im = g_ui->msgAt((int)(intptr_t)lv_event_get_user_data(e));
                             if (im) g_ui->joinChannelFromText(im->text); },
                           (void*)(intptr_t)slot, F_RING);
     else focusable(b, [](lv_event_t* e) { msg_menu((int)(intptr_t)lv_event_get_user_data(e)); },
@@ -836,7 +836,7 @@ void UITask::buildConversation() {
       lv_obj_set_style_border_color(b, lv_color_hex(C_AMBER), 0);
       lv_obj_set_style_border_opa(b, LV_OPA_COVER, 0);
     }
-    char fm[2 * CYD_MSG_LEN];
+    char fm[2 * SYD_MSG_LEN];
     bool rc = c.is_channel && fmtMentions(m.text, fm, sizeof(fm));
     const char* shown_txt = rc ? fm : m.text;
     lv_obj_t* t = label(b, shown_txt, &F12, C_TXT);
@@ -867,7 +867,7 @@ void UITask::buildConversation() {
     btn(acts, pub ? "Info" : "Key / share", pub ? 56 : 96, 26, C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->openChannelInfo(); });
   }
   lv_obj_t* reply = btn(acts, I_SEND "  Reply", 96, 26, C_ACCENT, C_ACC_INK,
-                        [](lv_event_t* e) { g_typing = false; g_ui->show(CydScreen::Compose); });
+                        [](lv_event_t* e) { g_typing = false; g_ui->show(SydScreen::Compose); });
   lv_group_focus_obj(reply);
 }
 
@@ -875,8 +875,8 @@ void UITask::buildConversation() {
 static const char* QUICK[] = { "OK", "Yes", "No", "On my way", "Call me", "Where are you?", "Thanks!" };
 
 void UITask::buildCompose() {
-  if (_open_conv < 0) { show(CydScreen::Chats); return; }
-  const CydConv& c = _convs[_open_conv];
+  if (_open_conv < 0) { show(SydScreen::Chats); return; }
+  const SydConv& c = _convs[_open_conv];
   char pre[36]; replyPrefix(pre, sizeof(pre));
   if (g_typing) {
     char t[48]; snprintf(t, sizeof(t), "To %s", _reply_to[0] ? _reply_to : c.name);
@@ -894,11 +894,11 @@ void UITask::buildCompose() {
   lv_obj_set_style_pad_bottom(grid, DPS(6), 0);
   lv_coord_t w = (SW() - 2 * PAD_X - 6) / 2;
   lv_obj_t* first = btn(grid, I_CHAT "  Type\xE2\x80\xA6", w, 29, C_ACCENT, C_ACC_INK,
-                        [](lv_event_t* e) { g_typing = true; g_ui->show(CydScreen::Compose); });
+                        [](lv_event_t* e) { g_typing = true; g_ui->show(SydScreen::Compose); });
   for (auto q : QUICK)
   {
     lv_obj_t* qb = btn(grid, q, w, 29, C_CARD2, C_TXT, [](lv_event_t* e) {
-                         static char msg[CYD_MSG_LEN];   // with the mention when replying
+                         static char msg[SYD_MSG_LEN];   // with the mention when replying
                          int k = g_ui->replyPrefix(msg, sizeof(msg));
                          snprintf(msg + k, sizeof(msg) - k, "%s", (const char*)lv_event_get_user_data(e));
                          g_ui->sendCompose(msg);
@@ -953,7 +953,7 @@ void UITask::buildChannelKey() {
 static void contact_click_cb(lv_event_t* e) { g_ui->openContact((int)(intptr_t)lv_event_get_user_data(e)); }
 
 void UITask::buildContacts() {
-  lv_obj_t* root = screen_root(true, CydScreen::Contacts, totalUnread());
+  lv_obj_t* root = screen_root(true, SydScreen::Contacts, totalUnread());
   lv_obj_t* hd = header(root, "Contacts", false);
   static const char* FN[] = { "All", "People", "Repeaters" };
   lv_obj_t* fb = box(hd, LV_SIZE_CONTENT, 22, C_CARD2, 11);
@@ -963,9 +963,9 @@ void UITask::buildContacts() {
     g_ui->setContactFilter((*f + 1) % 3);
   }, &_contact_filter);
   lv_obj_center(small(fb, FN[_contact_filter], C_ACCENT));
-  on_hold(fb, [](lv_event_t* e) { g_ui->setContactFilter(0); g_ui->show(CydScreen::ContactSearch); });   // hold: find
+  on_hold(fb, [](lv_event_t* e) { g_ui->setContactFilter(0); g_ui->show(SydScreen::ContactSearch); });   // hold: find
   icon_btn(hd, I_TOWER, 28, 22, [](lv_event_t* e) { share_me_modal(); }, nullptr);
-  lv_obj_t* plus = icon_btn(hd, I_PLUS, 28, 22, nav_cb, (void*)(intptr_t)CydScreen::ContactName);
+  lv_obj_t* plus = icon_btn(hd, I_PLUS, 28, 22, nav_cb, (void*)(intptr_t)SydScreen::ContactName);
 
   lv_obj_t* list = col(root, lv_pct(100), 1, 0);
   lv_obj_set_flex_grow(list, 1);
@@ -1038,7 +1038,7 @@ void UITask::buildContacts() {
 
 void UITask::buildContactDetail() {
   ContactInfo* cp = the_mesh.lookupContactByPubKey(_detail_pub, 32);
-  if (!cp) { show(CydScreen::Contacts); return; }
+  if (!cp) { show(SydScreen::Contacts); return; }
   ContactInfo ci = *cp;
   lv_obj_t* root = screen_root();
   bool person = ci.type == ADV_TYPE_CHAT;
@@ -1090,10 +1090,10 @@ void UITask::buildContactDetail() {
   if (person) add("Message", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->contactMessage(); });
   if (ci.type == ADV_TYPE_ROOM) add("Open room", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->contactMessage(); });   // joins, then its chat
   if (node) {
-    add("Status", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->adminOpen(CydScreen::Status); });
-    add("Console", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->adminOpen(CydScreen::Console); });
+    add("Status", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->adminOpen(SydScreen::Status); });
+    add("Console", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->adminOpen(SydScreen::Console); });
     if (ci.type == ADV_TYPE_REPEATER) {
-      add("Neighbors", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->adminOpen(CydScreen::Neighbors); });
+      add("Neighbors", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->adminOpen(SydScreen::Neighbors); });
       add("Advert", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->repeaterAdvert(); });
     }
   }
@@ -1265,7 +1265,7 @@ void UITask::buildConsole() {
   lv_obj_set_scrollbar_mode(chips, LV_SCROLLBAR_MODE_OFF);
   lv_obj_t* type = box(chips, LV_SIZE_CONTENT, 24, C_ACCENT, 12);
   lv_obj_set_style_pad_hor(type, DPS(10), 0);
-  focusable(type, nav_cb, (void*)(intptr_t)CydScreen::CliInput, F_RING_W);
+  focusable(type, nav_cb, (void*)(intptr_t)SydScreen::CliInput, F_RING_W);
   lv_obj_center(label(type, "Type\xE2\x80\xA6", &F12B, C_ACC_INK));
   static const char* CMDS[] = { "ver", "clock", "neighbors", "get radio", "advert", "clock sync" };
   for (auto c : CMDS) {
@@ -1293,7 +1293,7 @@ static lv_obj_t* chip(lv_obj_t* p, const char* text, uint32_t bg, uint32_t fg) {
 
 void UITask::buildPathEdit() {
   ContactInfo* cp = _pe_trace ? nullptr : the_mesh.lookupContactByPubKey(_detail_pub, 32);
-  if (!cp && !_pe_trace) { show(CydScreen::Contacts); return; }
+  if (!cp && !_pe_trace) { show(SydScreen::Contacts); return; }
   lv_obj_t* root = screen_root();
   char t[48]; snprintf(t, sizeof(t), "Route to %s", cp ? cp->name : "");
   header(root, _pe_trace ? "Trace route" : t, true);
@@ -1335,11 +1335,11 @@ void UITask::buildPathEdit() {
   lv_obj_t* save;
   if (_pe_trace) {
     save = btn(bar, "Trace", 80, 26, C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->traceSend(); }, nullptr, &F12B);
-    btn(bar, "IDs", 40, 26, C_CARD2, C_TXT, nav_cb, (void*)(intptr_t)CydScreen::PathInput, &F12);
+    btn(bar, "IDs", 40, 26, C_CARD2, C_TXT, nav_cb, (void*)(intptr_t)SydScreen::PathInput, &F12);
   } else {
     save = btn(bar, "Save", 44, 26, C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->pathEditSave(false); }, nullptr, &F12B);
     btn(bar, "Flood", 42, 26, C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->pathEditSave(true); }, nullptr, &F12);
-    btn(bar, "IDs", 34, 26, C_CARD2, C_TXT, nav_cb, (void*)(intptr_t)CydScreen::PathInput, &F12);
+    btn(bar, "IDs", 34, 26, C_CARD2, C_TXT, nav_cb, (void*)(intptr_t)SydScreen::PathInput, &F12);
   }
 
   // right: repeaters to add, most recently heard first
@@ -1376,7 +1376,7 @@ void UITask::buildPathEdit() {
 
 void UITask::buildChannelInfo() {
   ChannelDetails cd;
-  if (_info_chan < 0 || !the_mesh.getChannel(_info_chan, cd) || !cd.name[0]) { show(CydScreen::Chats); return; }
+  if (_info_chan < 0 || !the_mesh.getChannel(_info_chan, cd) || !cd.name[0]) { show(SydScreen::Chats); return; }
   lv_obj_t* root = screen_root();
   header(root, cd.name, true);
   lv_obj_t* body = row(root, 1, 10);
@@ -1406,7 +1406,7 @@ void UITask::buildChannelInfo() {
   lv_obj_set_flex_grow(right, 1);
   lv_obj_set_style_pad_top(right, DPS(14), 0);
   lv_obj_t* sh = pub ? nullptr   // private channel only: send its key to a contact
-                     : btn(right, "Share via DM", lv_pct(100), 30, C_ACCENT, C_ACC_INK, nav_cb, (void*)(intptr_t)CydScreen::SharePick);
+                     : btn(right, "Share via DM", lv_pct(100), 30, C_ACCENT, C_ACC_INK, nav_cb, (void*)(intptr_t)SydScreen::SharePick);
   bool muted = convMuted(infoChanConv());   // no unread count, LED or wake; messages still kept
   btn(right, muted ? "Unmute" : "Mute", lv_pct(100), 30, C_CARD2, muted ? C_ACCENT : C_TXT2,
       [](lv_event_t* e) { g_ui->toggleMute(g_ui->infoChanConv()); });
@@ -1442,7 +1442,7 @@ static void share_pick_cb(lv_event_t* e) { g_ui->shareChannelTo((int)(intptr_t)l
 
 void UITask::buildSharePick() {
   ChannelDetails cd;
-  if (!the_mesh.getChannel(_info_chan, cd)) { show(CydScreen::Chats); return; }
+  if (!the_mesh.getChannel(_info_chan, cd)) { show(SydScreen::Chats); return; }
   lv_obj_t* root = screen_root();
   char t[48]; snprintf(t, sizeof(t), "Share %s with\xE2\x80\xA6", cd.name);
   lv_obj_t* hd = header(root, t, true);
@@ -1505,7 +1505,7 @@ static uint32_t g_del_ts = 0;   // timestamp of the message the modal is about (
 // Press or hold a message: Details (route, attempts, repeats heard) or Delete (this device only, no question).
 static int g_menu_slot = -1;
 static void msg_menu(int slot) {
-  const CydMsg* m = g_ui->msgAt(slot);
+  const SydMsg* m = g_ui->msgAt(slot);
   if (!m) return;
   g_menu_slot = slot; g_del_ts = m->ts;
   lv_obj_t* card = modal_card("Message", 230);
@@ -1522,7 +1522,7 @@ static void msg_menu(int slot) {
                 : retry ? btn(r, "Retry", bw, 30, C_ACCENT, C_ACC_INK, [](lv_event_t* e) {
                     close_modal(); int k = g_ui->findMsg(g_menu_slot, g_del_ts);
                     if (k >= 0) g_ui->retryChannel(k);
-                    g_ui->show(CydScreen::Conversation); })
+                    g_ui->show(SydScreen::Conversation); })
                 : nullptr;
   lv_obj_t* det = btn(r, "Details", bw, 30, rep ? C_CARD2 : C_ACCENT, rep ? C_TXT : C_ACC_INK,
                       [](lv_event_t* e) { close_modal(); int k = g_ui->findMsg(g_menu_slot, g_del_ts); if (k >= 0) g_ui->showMsgInfo(k); });
@@ -1530,7 +1530,7 @@ static void msg_menu(int slot) {
   btn(r, "Delete", bw, 30, 0x5A1F1F, C_RED, [](lv_event_t* e) {
     close_modal();
     if (!g_ui->deleteMsg(g_menu_slot, g_del_ts)) g_ui->toast("Message already gone");
-    g_ui->show(CydScreen::Conversation);
+    g_ui->show(SydScreen::Conversation);
   });
   lv_group_focus_obj(det);
 }
@@ -1553,10 +1553,10 @@ static void clear_chat_modal(int k, bool from_list) {
   confirm_row(card, ch ? "Clear" : "Delete", [](lv_event_t* e) {
     close_modal();
     int k = (int)(intptr_t)lv_event_get_user_data(e);
-    bool del = g_ui->screen() != CydScreen::Conversation && !g_ui->conv(k).is_channel;
+    bool del = g_ui->screen() != SydScreen::Conversation && !g_ui->conv(k).is_channel;
     if (del) g_ui->deleteChat(k); else g_ui->clearConversation(k);
     g_ui->toast(del ? "Chat deleted" : "Chat cleared");
-    g_ui->show(g_ui->screen() == CydScreen::Conversation && g_ui->openConvIdx() < 0 ? CydScreen::Chats : g_ui->screen());
+    g_ui->show(g_ui->screen() == SydScreen::Conversation && g_ui->openConvIdx() < 0 ? SydScreen::Chats : g_ui->screen());
   }, (void*)(intptr_t)k);
 }
 
@@ -1595,7 +1595,7 @@ static void perms_modal() {
     lv_obj_t* b = btn(card, names[i], 210, 28, i == cur ? C_ACCENT : C_CARD2, i == cur ? C_ACC_INK : C_TXT, [](lv_event_t* e) {
       close_modal();
       g_ui->setContactPerms((int)(intptr_t)lv_event_get_user_data(e));
-      g_ui->show(CydScreen::ContactDetail);
+      g_ui->show(SydScreen::ContactDetail);
     }, (void*)(intptr_t)i);
     if (i == (cur < 0 ? 0 : cur)) focus = b;
   }
@@ -1685,7 +1685,7 @@ static void time_modal(bool focus_fmt = false) {
     g_ui->toast(k ? "Clock set to mesh time" : "No recent nodes");
   }, nullptr, &F12);
   lv_obj_t* done = btn(r2, "Done", 70, 26, C_ACCENT, C_ACC_INK, [](lv_event_t* e) {
-    g_time_lbl = g_tz_lbl = nullptr; close_modal(); g_ui->show(CydScreen::Settings);
+    g_time_lbl = g_tz_lbl = nullptr; close_modal(); g_ui->show(SydScreen::Settings);
   });
   lv_group_focus_obj(focus_fmt ? fmt : done);
 }
@@ -1715,7 +1715,7 @@ static const uint8_t BRIGHT[] = { 30, 70, 120, 180, 255 };
 
 void UITask::buildSettings() {
   close_modal();
-  lv_obj_t* root = screen_root(true, CydScreen::Settings, totalUnread());
+  lv_obj_t* root = screen_root(true, SydScreen::Settings, totalUnread());
   header(root, "Settings", false);
   lv_obj_t* list = col(root, lv_pct(100), 1, 0);
   lv_obj_set_flex_grow(list, 1);
@@ -1723,18 +1723,18 @@ void UITask::buildSettings() {
   scroll_list(list);
 
   lv_obj_t* first = settings_row(list, I_USER, C_ACCENT, "Node name", _node_prefs->node_name,
-                                 [](lv_event_t* e) { g_ui->show(CydScreen::EditName); });
+                                 [](lv_event_t* e) { g_ui->show(SydScreen::EditName); });
   char bt[24];
   if (!isBluetoothEnabled()) snprintf(bt, sizeof(bt), "Off");
   else if (bleConnected()) snprintf(bt, sizeof(bt), "Connected");
   else snprintf(bt, sizeof(bt), "PIN %06lu", (unsigned long)the_mesh.getBLEPin());
   settings_row(list, I_BT, C_AMBER, "Bluetooth", bt, [](lv_event_t* e) { g_ui->toggleBluetooth(); });
   char rg[34]; snprintf(rg, sizeof(rg), "%s", regionName()[0] ? regionName() : "None");
-  settings_row(list, I_GLOBE, C_ACCENT, "Region", rg, [](lv_event_t* e) { g_ui->show(CydScreen::RegionName); });
+  settings_row(list, I_GLOBE, C_ACCENT, "Region", rg, [](lv_event_t* e) { g_ui->show(SydScreen::RegionName); });
   char phs[12]; snprintf(phs, sizeof(phs), "%u byte%s", the_mesh.uiPathHashSize(), the_mesh.uiPathHashSize() == 1 ? "" : "s");
-  settings_row(list, I_HASH, C_GREEN, "Path hash", phs, [](lv_event_t* e) { g_ui->cyclePathHashSize(); g_ui->show(CydScreen::Settings); });
+  settings_row(list, I_HASH, C_GREEN, "Path hash", phs, [](lv_event_t* e) { g_ui->cyclePathHashSize(); g_ui->show(SydScreen::Settings); });
   settings_row(list, I_SYNC, C_GREEN, "Repeat", repeatOn() ? "On" : "Off",
-               [](lv_event_t* e) { g_ui->toggleRepeat(); g_ui->show(CydScreen::Settings); });
+               [](lv_event_t* e) { g_ui->toggleRepeat(); g_ui->show(SydScreen::Settings); });
   int bi = 0;
   for (int i = 0; i < 5; i++) if (_prefs.brightness >= BRIGHT[i]) bi = i;
   char br[12]; snprintf(br, sizeof(br), "%d / 5", bi + 1);
@@ -1743,12 +1743,12 @@ void UITask::buildSettings() {
     for (int i = 0; i < 5; i++) if (g_ui->prefs().brightness >= BRIGHT[i]) k = i;
     g_ui->prefs().brightness = BRIGHT[(k + 1) % 5];
     g_ui->prefsChanged();
-    g_ui->show(CydScreen::Settings);
+    g_ui->show(SydScreen::Settings);
   });
   settings_row(list, I_MOON, 0xB392F0, "Screen off", SCREEN_OFF_TXT[_prefs.screen_off_idx], [](lv_event_t* e) {
     g_ui->prefs().screen_off_idx = (g_ui->prefs().screen_off_idx + 1) % 5;
     g_ui->prefsChanged();
-    g_ui->show(CydScreen::Settings);
+    g_ui->show(SydScreen::Settings);
   });
   char clk[32]; fmt_hm(clock_valid() ? now_epoch() : 0, clk, sizeof(clk));   // "15:37 · UTC-6"
   snprintf(clk + strlen(clk), sizeof(clk) - strlen(clk), _prefs.tz_hours == 0 ? " \xC2\xB7 UTC" : " \xC2\xB7 UTC%+d", _prefs.tz_hours);
@@ -1756,7 +1756,7 @@ void UITask::buildSettings() {
   settings_row(list, I_BELL, C_RED, "Message LED", _prefs.msg_led ? "On" : "Off", [](lv_event_t* e) {
     g_ui->prefs().msg_led = !g_ui->prefs().msg_led;
     g_ui->prefsChanged();
-    g_ui->show(CydScreen::Settings);
+    g_ui->show(SydScreen::Settings);
   });
   char radio[40];
   snprintf(radio, sizeof(radio), "%.3f \xC2\xB7 SF%d", _node_prefs->freq, _node_prefs->sf);
@@ -1766,7 +1766,7 @@ void UITask::buildSettings() {
   settings_row(list, I_ROUTE, C_GREEN, "Trace route", "", [](lv_event_t* e) { g_ui->traceOpen(); });
   char about[40];
   snprintf(about, sizeof(about), "MeshSyd " MESHSYD_VERSION " \xC2\xB7 %u mV", getBattMilliVolts());
-  settings_row(list, I_INFO, C_TXT2, "About", about, [](lv_event_t* e) { g_ui->show(CydScreen::About); });
+  settings_row(list, I_INFO, C_TXT2, "About", about, [](lv_event_t* e) { g_ui->show(SydScreen::About); });
   lv_group_focus_obj(first);
 }
 
@@ -1776,7 +1776,7 @@ static int g_nb_sel = -1;
 static void neighbor_menu(int i) {
   if (i < 0 || i >= g_ui->neighborCount()) return;
   g_nb_sel = i;
-  const CydNeighbor& nb = g_ui->neighborAt(i);
+  const SydNeighbor& nb = g_ui->neighborAt(i);
   int k = g_ui->neighborContactIdx(i);
   ContactInfo ci; bool known = k >= 0 && the_mesh.getContactByIdx(k, ci);
   bool route = g_ui->neighborRouteOk();
@@ -1824,7 +1824,7 @@ void UITask::buildNeighbors() {
   focusable(hr, [](lv_event_t* e) { g_ui->requestNeighbors(); });
   small(hr, h, C_TXT2);
   for (int i = 0; i < n; i++) {
-    const CydNeighbor& nb = _nb[i];
+    const SydNeighbor& nb = _nb[i];
     lv_obj_t* r = row(list, 26, 6);
     lv_obj_set_style_pad_hor(r, DPS(5), 0);
     lv_obj_set_style_radius(r, DPS(6), 0);
@@ -1858,7 +1858,7 @@ void UITask::buildMsgInfo() {
   scroll_list(list);
   static char lines[24][96]; uint8_t kinds[24];
   int n = msgInfo(lines, kinds, 24);
-  const CydMsg* m = msgAt(_info_slot);
+  const SydMsg* m = msgAt(_info_slot);
   lv_obj_t* q = label(list, n && m ? m->text : "Message no longer here", &F12, n ? C_TXT : C_TXT2);
   lv_label_set_long_mode(q, LV_LABEL_LONG_WRAP);
   lv_obj_set_width(q, lv_pct(100));
@@ -1894,7 +1894,7 @@ void UITask::buildActivity() {
     lv_obj_set_style_pad_top(l, DPS(12), 0);
   }
   for (int i = 0; i < _ev_count; i++) {
-    const CydEvent& e = eventAt(i);
+    const SydEvent& e = eventAt(i);
     lv_obj_t* r = row(list, LV_SIZE_CONTENT, 6);
     lv_obj_set_style_pad_hor(r, DPS(5), 0);
     lv_obj_set_style_pad_ver(r, DPS(4), 0);
@@ -1915,32 +1915,32 @@ void UITask::buildActivity() {
 // =====================================================================
 // navigation + loop
 // =====================================================================
-static CydScreen back_of(CydScreen s, int open_conv) {
+static SydScreen back_of(SydScreen s, int open_conv) {
   switch (s) {
-    case CydScreen::Chats: case CydScreen::Contacts: case CydScreen::Settings: return CydScreen::Home;
-    case CydScreen::Conversation: return CydScreen::Chats;
-    case CydScreen::Compose: return CydScreen::Conversation;
-    case CydScreen::EditName: return CydScreen::Settings;
-    case CydScreen::RegionName: return CydScreen::Settings;
-    case CydScreen::ContactSearch: return CydScreen::Contacts;
-    case CydScreen::About: return CydScreen::Settings;
-    case CydScreen::ContactDetail: return CydScreen::Contacts;
-    case CydScreen::PathEdit: return g_ui->traceMode() ? CydScreen::Settings : CydScreen::ContactDetail;
-    case CydScreen::Login: case CydScreen::Status: case CydScreen::Console: case CydScreen::Telemetry:
-      return CydScreen::ContactDetail;
-    case CydScreen::CliInput: return CydScreen::Console;
-    case CydScreen::PathInput: return CydScreen::PathEdit;
-    case CydScreen::ChannelName: return CydScreen::Chats;
-    case CydScreen::ChannelKey: return CydScreen::ChannelName;
-    case CydScreen::ChannelInfo: return open_conv >= 0 ? CydScreen::Conversation : CydScreen::Chats;
-    case CydScreen::ContactName: return g_ui->namingNeighbor() ? CydScreen::Neighbors : CydScreen::Contacts;
-    case CydScreen::ContactKey: return CydScreen::ContactName;
-    case CydScreen::ContactType: return CydScreen::ContactKey;
-    case CydScreen::SharePick: return CydScreen::ChannelInfo;
-    case CydScreen::Activity: return CydScreen::Settings;
-    case CydScreen::MsgInfo: return CydScreen::Conversation;
-    case CydScreen::Neighbors: return CydScreen::ContactDetail;
-    default: return CydScreen::Home;
+    case SydScreen::Chats: case SydScreen::Contacts: case SydScreen::Settings: return SydScreen::Home;
+    case SydScreen::Conversation: return SydScreen::Chats;
+    case SydScreen::Compose: return SydScreen::Conversation;
+    case SydScreen::EditName: return SydScreen::Settings;
+    case SydScreen::RegionName: return SydScreen::Settings;
+    case SydScreen::ContactSearch: return SydScreen::Contacts;
+    case SydScreen::About: return SydScreen::Settings;
+    case SydScreen::ContactDetail: return SydScreen::Contacts;
+    case SydScreen::PathEdit: return g_ui->traceMode() ? SydScreen::Settings : SydScreen::ContactDetail;
+    case SydScreen::Login: case SydScreen::Status: case SydScreen::Console: case SydScreen::Telemetry:
+      return SydScreen::ContactDetail;
+    case SydScreen::CliInput: return SydScreen::Console;
+    case SydScreen::PathInput: return SydScreen::PathEdit;
+    case SydScreen::ChannelName: return SydScreen::Chats;
+    case SydScreen::ChannelKey: return SydScreen::ChannelName;
+    case SydScreen::ChannelInfo: return open_conv >= 0 ? SydScreen::Conversation : SydScreen::Chats;
+    case SydScreen::ContactName: return g_ui->namingNeighbor() ? SydScreen::Neighbors : SydScreen::Contacts;
+    case SydScreen::ContactKey: return SydScreen::ContactName;
+    case SydScreen::ContactType: return SydScreen::ContactKey;
+    case SydScreen::SharePick: return SydScreen::ChannelInfo;
+    case SydScreen::Activity: return SydScreen::Settings;
+    case SydScreen::MsgInfo: return SydScreen::Conversation;
+    case SydScreen::Neighbors: return SydScreen::ContactDetail;
+    default: return SydScreen::Home;
   }
 }
 
@@ -1952,55 +1952,55 @@ void UITask::goBack() {
   if (g_modal) { g_time_lbl = g_tz_lbl = nullptr; close_modal(); show(_screen); return; }
   if (lv_group_get_editing(g_grp)) { lv_group_set_editing(g_grp, false); return; }
   g_wheel = false; g_ta = nullptr;
-  if (_screen == CydScreen::Compose && g_typing) { g_typing = false; show(CydScreen::Compose); return; }
-  if (_screen == CydScreen::Home) { screenOff(); return; }
+  if (_screen == SydScreen::Compose && g_typing) { g_typing = false; show(SydScreen::Compose); return; }
+  if (_screen == SydScreen::Home) { screenOff(); return; }
   if (cancelScreenWait()) return;   // waiting for a reply: back stops waiting first, then goes back
   _delete_armed = false; _leave_armed = false;
   show(back_of(_screen, _open_conv));
 }
 
-void UITask::show(CydScreen s) {
+void UITask::show(SydScreen s) {
   bool same = s == _screen;
   int keep = same ? focus_index() : -1;
-  if (!same && s != CydScreen::Compose) g_typing = false;
-  if (s != CydScreen::Compose) _reply_to[0] = 0;
-  if (s != CydScreen::ContactName) _nbk_naming = false;
+  if (!same && s != SydScreen::Compose) g_typing = false;
+  if (s != SydScreen::Compose) _reply_to[0] = 0;
+  if (s != SydScreen::ContactName) _nbk_naming = false;
   _screen = s;
   g_ta = nullptr; g_count = nullptr; g_wheel = false;
   g_noise_lbl = nullptr; g_rx_lbl = nullptr; g_rx_shown = 1; g_spark_nf = nullptr;
   lv_obj_set_user_data(lv_scr_act(), nullptr);
   switch (s) {
-    case CydScreen::Home:         buildHome(); break;
-    case CydScreen::Chats:        buildChats(); break;
-    case CydScreen::Conversation: convRead(_open_conv); buildConversation(); break;
-    case CydScreen::Compose:      buildCompose(); break;
-    case CydScreen::Contacts:     buildContacts(); break;
-    case CydScreen::Settings:     buildSettings(); break;
-    case CydScreen::EditName:     buildEditName(); break;
-    case CydScreen::RegionName:   buildRegionName(); break;
-    case CydScreen::ContactSearch: buildContactSearch(); break;
-    case CydScreen::About:        buildAbout(); break;
-    case CydScreen::ContactDetail: buildContactDetail(); break;
-    case CydScreen::Login:        buildLogin(); break;
-    case CydScreen::Status:       buildStatus(); break;
-    case CydScreen::Telemetry:    buildTelemetry(); break;
-    case CydScreen::Console:      buildConsole(); break;
-    case CydScreen::CliInput:     buildCliInput(); break;
-    case CydScreen::PathEdit:     buildPathEdit(); break;
-    case CydScreen::PathInput:    buildPathInput(); break;
-    case CydScreen::ChannelName:  buildChannelName(); break;
-    case CydScreen::ChannelKey:   buildChannelKey(); break;
-    case CydScreen::ChannelInfo:  buildChannelInfo(); break;
-    case CydScreen::ContactName:
+    case SydScreen::Home:         buildHome(); break;
+    case SydScreen::Chats:        buildChats(); break;
+    case SydScreen::Conversation: convRead(_open_conv); buildConversation(); break;
+    case SydScreen::Compose:      buildCompose(); break;
+    case SydScreen::Contacts:     buildContacts(); break;
+    case SydScreen::Settings:     buildSettings(); break;
+    case SydScreen::EditName:     buildEditName(); break;
+    case SydScreen::RegionName:   buildRegionName(); break;
+    case SydScreen::ContactSearch: buildContactSearch(); break;
+    case SydScreen::About:        buildAbout(); break;
+    case SydScreen::ContactDetail: buildContactDetail(); break;
+    case SydScreen::Login:        buildLogin(); break;
+    case SydScreen::Status:       buildStatus(); break;
+    case SydScreen::Telemetry:    buildTelemetry(); break;
+    case SydScreen::Console:      buildConsole(); break;
+    case SydScreen::CliInput:     buildCliInput(); break;
+    case SydScreen::PathEdit:     buildPathEdit(); break;
+    case SydScreen::PathInput:    buildPathInput(); break;
+    case SydScreen::ChannelName:  buildChannelName(); break;
+    case SydScreen::ChannelKey:   buildChannelKey(); break;
+    case SydScreen::ChannelInfo:  buildChannelInfo(); break;
+    case SydScreen::ContactName:
       if (namingNeighbor()) input_screen("Neighbor: name", neighborNameDraft(), 31, 8, "Then the repeater is asked for its key.");
       else input_screen("New contact: name", "", 31, 8, "How this contact will appear on your device.");
       break;
-    case CydScreen::ContactKey:   input_screen("Public key (64 hex)", "", 80, 9, "From their app: Settings > public key."); break;
-    case CydScreen::ContactType:  buildContactType(); break;
-    case CydScreen::SharePick:    buildSharePick(); break;
-    case CydScreen::Activity:     buildActivity(); break;
-    case CydScreen::MsgInfo:      buildMsgInfo(); break;
-    case CydScreen::Neighbors:    buildNeighbors(); break;
+    case SydScreen::ContactKey:   input_screen("Public key (64 hex)", "", 80, 9, "From their app: Settings > public key."); break;
+    case SydScreen::ContactType:  buildContactType(); break;
+    case SydScreen::SharePick:    buildSharePick(); break;
+    case SydScreen::Activity:     buildActivity(); break;
+    case SydScreen::MsgInfo:      buildMsgInfo(); break;
+    case SydScreen::Neighbors:    buildNeighbors(); break;
   }
   // A rebuild of the same screen (new data) keeps the focus where the user left it.
   if (_screen == s && keep >= 0 && !g_modal) focus_nth(keep);
@@ -2082,7 +2082,7 @@ void UITask::begin(DisplayDriver* disp, SensorManager* sensors, NodePrefs* node_
   refreshChannels();
   _last_touch = millis();
   _next_tick = millis() + 1200;
-  _screen = CydScreen::Home;
+  _screen = SydScreen::Home;
   _dirty = true;
 #ifdef MESH_DEBUG
   Serial.printf("MeshSyd pocket: heap free %u, largest %u, min %u\n", ESP.getFreeHeap(), heap_caps_get_largest_free_block(MALLOC_CAP_8BIT), ESP.getMinFreeHeap());
@@ -2094,7 +2094,7 @@ void UITask::parkScreen() {}   // the C6 has the RAM to keep it
 
 bool UITask::isTypingScreen() const {
   return g_ta != nullptr || g_modal != nullptr || (g_grp && lv_group_get_editing(g_grp)) ||
-         (_screen == CydScreen::Compose && g_typing);
+         (_screen == SydScreen::Compose && g_typing);
 }
 
 void UITask::loop() {
@@ -2111,7 +2111,7 @@ void UITask::loop() {
   } else if (ev == BUTTON_EVENT_LONG_PRESS) {
     wake();
     close_modal(); g_time_lbl = g_tz_lbl = nullptr;
-    show(CydScreen::Home);
+    show(SydScreen::Home);
   }
 
   // Redraw before lighting the backlight so the stale frame is never shown.

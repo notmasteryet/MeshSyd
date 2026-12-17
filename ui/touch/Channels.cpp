@@ -31,10 +31,10 @@ lv_obj_t* chip(lv_obj_t* p, const char* text, uint32_t bg, uint32_t fg) {
 
 void UITask::buildPathEdit() {
   ContactInfo* cp = _pe_trace ? nullptr : the_mesh.lookupContactByPubKey(_detail_pub, 32);
-  if (!cp && !_pe_trace) { show(CydScreen::Contacts); return; }
+  if (!cp && !_pe_trace) { show(SydScreen::Contacts); return; }
   lv_obj_t* root = screen_root();
   char t[48]; snprintf(t, sizeof(t), "Route to %s", cp ? cp->name : "");
-  sub_header(root, _pe_trace ? "Trace route" : t, _pe_trace ? CydScreen::Settings : CydScreen::ContactDetail);
+  sub_header(root, _pe_trace ? "Trace route" : t, _pe_trace ? SydScreen::Settings : SydScreen::ContactDetail);
 
   // one scrolling page: the route, a trace's result and the hint grow with the hops; on a short screen
   // (landscape) a fixed top part left the list no room
@@ -125,7 +125,7 @@ void UITask::buildPathEdit() {
   if (_pe_trace) {
     lv_obj_t* b2 = action_btn(bar, I_HASH, "IDs", C_CARD2, C_TXT, nav_cb);
     lv_obj_remove_event_cb(b2, nav_cb);
-    lv_obj_add_event_cb(b2, nav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)CydScreen::PathInput);
+    lv_obj_add_event_cb(b2, nav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)SydScreen::PathInput);
     lv_obj_t* b3 = action_btn(bar, I_ROUTE, "Send trace", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->traceSend(); });
     lv_obj_set_width(b2, DPS(70)); lv_obj_set_width(b3, DPS(140));
     return;
@@ -133,26 +133,26 @@ void UITask::buildPathEdit() {
   lv_obj_t* b1 = action_btn(bar, I_SYNC, "Flood", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->pathEditSave(true); });
   lv_obj_t* b2 = action_btn(bar, I_HASH, "IDs", C_CARD2, C_TXT, nav_cb);
   lv_obj_remove_event_cb(b2, nav_cb);
-  lv_obj_add_event_cb(b2, nav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)CydScreen::PathInput);
+  lv_obj_add_event_cb(b2, nav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)SydScreen::PathInput);
   lv_obj_t* b3 = action_btn(bar, I_CHECK, "Save", C_ACCENT, C_ACC_INK, [](lv_event_t* e) { g_ui->pathEditSave(false); });
   lv_obj_set_width(b1, DPS(70)); lv_obj_set_width(b2, DPS(64)); lv_obj_set_width(b3, DPS(80));
 }
 
 void UITask::buildChannelName() {
-  input_screen("New channel: name", "", 31, false, 6, CydScreen::Chats, "Start with # (e.g. #test) to join a public hashtag channel. Any other name: a private channel, key next.");
+  input_screen("New channel: name", "", 31, false, 6, SydScreen::Chats, "Start with # (e.g. #test) to join a public hashtag channel. Any other name: a private channel, key next.");
 }
 
 void UITask::buildChannelKey() {
   char t[48]; snprintf(t, sizeof(t), "Key for %s", _new_ch_name);
-  input_screen(t, "", 60, false, 7, CydScreen::ChannelName,
+  input_screen(t, "", 60, false, 7, SydScreen::ChannelName,
                "Shared key: 32 hex digits (spaces OK). Leave empty to create a new private channel with a random key.");
 }
 
 void UITask::buildChannelInfo() {
   ChannelDetails cd;
-  if (_info_chan < 0 || !the_mesh.getChannel(_info_chan, cd) || !cd.name[0]) { show(CydScreen::Chats); return; }
+  if (_info_chan < 0 || !the_mesh.getChannel(_info_chan, cd) || !cd.name[0]) { show(SydScreen::Chats); return; }
   lv_obj_t* root = screen_root();
-  sub_header(root, cd.name, _open_conv >= 0 ? CydScreen::Conversation : CydScreen::Chats);
+  sub_header(root, cd.name, _open_conv >= 0 ? SydScreen::Conversation : SydScreen::Chats);
   lv_obj_t* body = col(root, lv_pct(100), 1, 8);
   lv_obj_set_flex_grow(body, 1);
   lv_obj_set_style_pad_hor(body, DPS(10), 0);
@@ -193,7 +193,7 @@ void UITask::buildChannelInfo() {
     lv_obj_set_flex_align(r0, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     action_btn(r0, I_SEND, "Share via DM", C_ACCENT, C_ACC_INK, nav_cb);
     lv_obj_remove_event_cb(lv_obj_get_child(r0, 0), nav_cb);
-    lv_obj_add_event_cb(lv_obj_get_child(r0, 0), nav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)CydScreen::SharePick);
+    lv_obj_add_event_cb(lv_obj_get_child(r0, 0), nav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)SydScreen::SharePick);
     lv_obj_set_width(lv_obj_get_child(r0, 0), DPS(160));
   }
   {   // mute: messages still arrive and are kept; no unread count, LED, wake or notification
@@ -209,13 +209,13 @@ void UITask::buildChannelInfo() {
   if (_leave_armed) action_btn(r, I_LEAVE, "Confirm leave", 0x5A1F1F, C_RED, [](lv_event_t* e) { g_ui->leaveChannel(); });
   else action_btn(r, I_LEAVE, "Leave channel", C_CARD2, C_RED, [](lv_event_t* e) { g_ui->leaveChannel(); });
   lv_obj_set_width(lv_obj_get_child(r, 0), DPS(160));
-  tab_bar(root, CydScreen::Chats, totalUnread());
+  tab_bar(root, SydScreen::Chats, totalUnread());
 }
 
 void UITask::buildContactType() {
   lv_obj_t* root = screen_root();
   char t[48]; snprintf(t, sizeof(t), "%s is a\xE2\x80\xA6", _new_ct_name);
-  sub_header(root, t, CydScreen::ContactKey);
+  sub_header(root, t, SydScreen::ContactKey);
   lv_obj_t* body = col(root, lv_pct(100), 1, 10);
   lv_obj_set_flex_grow(body, 1);
   lv_obj_set_style_pad_all(body, DPS(14), 0);
@@ -239,10 +239,10 @@ static void share_pick_cb(lv_event_t* e) { g_ui->shareChannelTo((int)(intptr_t)l
 
 void UITask::buildSharePick() {
   ChannelDetails cd;
-  if (!the_mesh.getChannel(_info_chan, cd)) { show(CydScreen::Chats); return; }
+  if (!the_mesh.getChannel(_info_chan, cd)) { show(SydScreen::Chats); return; }
   lv_obj_t* root = screen_root();
   char t[48]; snprintf(t, sizeof(t), "Share %s with\xE2\x80\xA6", cd.name);
-  sub_header(root, t, CydScreen::ChannelInfo);
+  sub_header(root, t, SydScreen::ChannelInfo);
   lv_obj_t* list = col(root, lv_pct(100), 1, 0);
   lv_obj_set_flex_grow(list, 1);
   lv_obj_set_style_pad_hor(list, DPS(6), 0);

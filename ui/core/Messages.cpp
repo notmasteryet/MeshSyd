@@ -11,7 +11,7 @@
 // =====================================================================
 int UITask::findOrAddChannelConv(int chan_idx, const char* name) {
   int free_i = -1;
-  for (int i = 0; i < CYD_MAX_CONVS; i++) {
+  for (int i = 0; i < SYD_MAX_CONVS; i++) {
     if (_convs[i].used && _convs[i].is_channel && _convs[i].chan_idx == chan_idx) {
       if (name && name[0]) strncpy(_convs[i].name, name, sizeof(_convs[i].name) - 1);
       return i;
@@ -19,7 +19,7 @@ int UITask::findOrAddChannelConv(int chan_idx, const char* name) {
     if (!_convs[i].used && free_i < 0) free_i = i;
   }
   if (free_i < 0) return -1;
-  CydConv& c = _convs[free_i];
+  SydConv& c = _convs[free_i];
   archRemoveConv(free_i);   // a slot reused: not the old chat's archive
   memset(&c, 0, sizeof(c));
   c.used = 1; c.is_channel = 1; c.chan_idx = chan_idx;
@@ -29,7 +29,7 @@ int UITask::findOrAddChannelConv(int chan_idx, const char* name) {
 
 int UITask::findOrAddContactConv(const ContactInfo& ci) {
   int free_i = -1, oldest = -1;
-  for (int i = 0; i < CYD_MAX_CONVS; i++) {
+  for (int i = 0; i < SYD_MAX_CONVS; i++) {
     if (_convs[i].used && !_convs[i].is_channel && memcmp(_convs[i].pub_prefix, ci.id.pub_key, 6) == 0) {
       strncpy(_convs[i].name, ci.name, sizeof(_convs[i].name) - 1);
       return i;
@@ -39,7 +39,7 @@ int UITask::findOrAddContactConv(const ContactInfo& ci) {
   }
   int k = free_i >= 0 ? free_i : oldest;
   if (k < 0) return -1;
-  CydConv& c = _convs[k];
+  SydConv& c = _convs[k];
   archRemoveConv(k);   // a slot reused: not the old chat's archive
   memset(&c, 0, sizeof(c));
   c.used = 1; c.is_channel = 0; c.type = ci.type;
@@ -56,29 +56,29 @@ void UITask::refreshChannels() {
 }
 
 // Conversation preview line ("You: ...", "Sender: ...") and time from one message.
-static void conv_set_last(CydConv& c, const CydMsg& m) {
+static void conv_set_last(SydConv& c, const SydMsg& m) {
   c.last_ts = m.ts;
   if (m.out) snprintf(c.last, sizeof(c.last), "You: %s", m.text);
   else if (c.is_channel && m.sender[0]) snprintf(c.last, sizeof(c.last), "%s: %s", m.sender, m.text);
   else snprintf(c.last, sizeof(c.last), "%s", m.text);
 }
 
-static bool conv_id(const CydConv& c, uint8_t& kind, uint8_t id[6]);   // (below: read on both sides)
+static bool conv_id(const SydConv& c, uint8_t& kind, uint8_t id[6]);   // (below: read on both sides)
 
 // ---- packet IDs: MeshCore's packet hash (SHA-256 of type + payload, 8 bytes), one per packet: a DM sent
 // twice has two. Kept in RAM for Details; the same ID an observer publishes and an analyzer lists.
-static uint32_t id_key(const CydMsg& m) { return UITask::msgKey(m); }
+static uint32_t id_key(const SydMsg& m) { return UITask::msgKey(m); }
 
-void UITask::noteMsgId(const CydMsg& m, const uint8_t* h) {
+void UITask::noteMsgId(const SydMsg& m, const uint8_t* h) {
   uint32_t k = id_key(m);
   for (const MsgId& x : _ids) if (x.key == k && memcmp(x.h, h, 8) == 0) return;   // (copies, repeats)
   MsgId& x = _ids[_ids_head];
   _ids_head = uint8_t((_ids_head + 1) % 48);
   x.key = k; memcpy(x.h, h, 8);
-  if (_screen == CydScreen::MsgInfo) _dirty = true;
+  if (_screen == SydScreen::MsgInfo) _dirty = true;
 }
 
-int UITask::idLines(const CydMsg* m, char (*lines)[96], uint8_t* kinds, int n, int max) const {
+int UITask::idLines(const SydMsg* m, char (*lines)[96], uint8_t* kinds, int n, int max) const {
   uint32_t k = id_key(*m);
   int c = 0;
   for (const MsgId& x : _ids) if (x.key == k) c++;
@@ -97,21 +97,21 @@ int UITask::idLines(const CydMsg* m, char (*lines)[96], uint8_t* kinds, int n, i
 
 void UITask::addMsg(int conv, bool out, const char* sender, const char* text, uint32_t ts, uint32_t ack, uint8_t status, bool quiet) {
   if (conv < 0) return;
-  if (_msg_count == CYD_MAX_MSGS) {
+  if (_msg_count == SYD_MAX_MSGS) {
     makeRoom();
-    if (_msgs[_msg_head].conv < CYD_MAX_CONVS) archAppend(_msgs[_msg_head]);   // to flash, not lost
+    if (_msgs[_msg_head].conv < SYD_MAX_CONVS) archAppend(_msgs[_msg_head]);   // to flash, not lost
   }
-  CydMsg& m = _msgs[_msg_head];
-  _msg_head = (_msg_head + 1) % CYD_MAX_MSGS;
-  if (_msg_count < CYD_MAX_MSGS) _msg_count++;
+  SydMsg& m = _msgs[_msg_head];
+  _msg_head = (_msg_head + 1) % SYD_MAX_MSGS;
+  if (_msg_count < SYD_MAX_MSGS) _msg_count++;
   memset(&m, 0, sizeof(m));
   m.ts = ts; m.ack = ack; m.conv = conv; m.out = out; m.status = status;
   strncpy(m.sender, sender ? sender : "", sizeof(m.sender) - 1);
   strncpy(m.text, text, sizeof(m.text) - 1);
 
-  CydConv& c = _convs[conv];
+  SydConv& c = _convs[conv];
   conv_set_last(c, m);
-  bool viewing = _screen_on && (_screen == CydScreen::Conversation || _screen == CydScreen::Compose) && _open_conv == conv;
+  bool viewing = _screen_on && (_screen == SydScreen::Conversation || _screen == SydScreen::Compose) && _open_conv == conv;
   if (!out && !viewing && !quiet && !c.muted) {
     c.unread++;
 #ifndef MESHSYD_HOST
@@ -127,7 +127,7 @@ void UITask::addMsg(int conv, bool out, const char* sender, const char* text, ui
 
 // ---- read on both sides: the radio's UI and the MeshSyd app connected to it ----
 // kind 0 contact (id: key prefix), 1 channel (id[0]: the node's channel index); false: neither (room/feed tabs)
-static bool conv_id(const CydConv& c, uint8_t& kind, uint8_t id[6]) {
+static bool conv_id(const SydConv& c, uint8_t& kind, uint8_t id[6]) {
   memset(id, 0, 6);
   if (!c.used) return false;
   if (c.is_channel) { if (c.chan_idx >= MAX_GROUP_CHANNELS) return false; kind = 1; id[0] = c.chan_idx; }
@@ -136,8 +136,8 @@ static bool conv_id(const CydConv& c, uint8_t& kind, uint8_t id[6]) {
 }
 
 void UITask::convRead(int k) {
-  if (k < 0 || k >= CYD_MAX_CONVS || !_convs[k].used) return;
-  CydConv& c = _convs[k];
+  if (k < 0 || k >= SYD_MAX_CONVS || !_convs[k].used) return;
+  SydConv& c = _convs[k];
   if (c.unread) { c.unread = 0; historyChanged(); }
   if (!_screen_on) return;   // (a rebuild with the screen off: nobody read it)
   if (k == _read_told_conv && c.last_ts == _read_told_ts) return;
@@ -147,8 +147,8 @@ void UITask::convRead(int k) {
 }
 
 void UITask::onConvRead(uint8_t kind, const uint8_t* id6) {
-  for (int k = 0; k < CYD_MAX_CONVS; k++) {
-    CydConv& c = _convs[k];
+  for (int k = 0; k < SYD_MAX_CONVS; k++) {
+    SydConv& c = _convs[k];
     uint8_t ck, id[6];
     if (!conv_id(c, ck, id) || ck != kind || (kind == 1 ? id[0] != id6[0] : memcmp(id, id6, 6) != 0)) continue;
     if (c.unread) { c.unread = 0; historyChanged(); _dirty = true; }
@@ -160,7 +160,7 @@ void UITask::onConvRead(uint8_t kind, const uint8_t* id6) {
 // A deleted message stays in the ring as an empty slot owned by no conversation (conv 0xFF), so ring order
 // and the saved file layout don't change; new messages overwrite it in turn.
 void UITask::dropMsg(int slot) {
-  CydMsg& m = _msgs[slot];
+  SydMsg& m = _msgs[slot];
   if (m.out && m.tag)   // stop a DM still being retried: deleting it means "don't send"
     for (auto& r : _retry) if (r.tag == m.tag) r.tag = 0;
   memset(&m, 0, sizeof(m));
@@ -173,22 +173,22 @@ void UITask::dropMsg(int slot) {
 // one slot newer, so the oldest slot is free and ring order stays chronological. Quiet chats keep their newest
 // messages in RAM (Details, ACKs); within each chat the archive stays older than the ring.
 void UITask::makeRoom() {
-  const int N = CYD_MAX_MSGS, start = _msg_head;
-  uint16_t cnt[CYD_MAX_CONVS] = {};
+  const int N = SYD_MAX_MSGS, start = _msg_head;
+  uint16_t cnt[SYD_MAX_CONVS] = {};
   int victim = -1;
   for (int i = 0; i < N; i++) {
     uint8_t c = _msgs[(start + i) % N].conv;
-    if (c >= CYD_MAX_CONVS) { victim = i; break; }
+    if (c >= SYD_MAX_CONVS) { victim = i; break; }
     cnt[c]++;
   }
   if (victim < 0) {
     int hog = 0;
-    for (int c = 1; c < CYD_MAX_CONVS; c++) if (cnt[c] > cnt[hog]) hog = c;
+    for (int c = 1; c < SYD_MAX_CONVS; c++) if (cnt[c] > cnt[hog]) hog = c;
     for (int i = 0; i < N; i++) if (_msgs[(start + i) % N].conv == hog) { victim = i; break; }
   }
   if (victim <= 0) return;   // the oldest slot goes anyway (addMsg archives it)
-  CydMsg& v = _msgs[(start + victim) % N];
-  if (v.conv < CYD_MAX_CONVS) archAppend(v);
+  SydMsg& v = _msgs[(start + victim) % N];
+  if (v.conv < SYD_MAX_CONVS) archAppend(v);
   if (v.out && v.tag)        // stop a DM still being retried
     for (auto& r : _retry) if (r.tag == v.tag) r.tag = 0;
   for (int i = victim; i > 0; i--) _msgs[(start + i) % N] = _msgs[(start + i - 1) % N];
@@ -200,11 +200,11 @@ void UITask::makeRoom() {
 }
 
 int UITask::findMsg(int slot, uint32_t ts) const {
-  if (slot >= CYD_MAX_MSGS) { const CydMsg* m = msgAt(slot); return m && m->ts == ts ? slot : -1; }
+  if (slot >= SYD_MAX_MSGS) { const SydMsg* m = msgAt(slot); return m && m->ts == ts ? slot : -1; }
   if (slot < 0) return -1;
-  if (_msgs[slot].conv < CYD_MAX_CONVS && _msgs[slot].ts == ts) return slot;
-  int next = (slot + 1) % CYD_MAX_MSGS;
-  if (_msgs[next].conv < CYD_MAX_CONVS && _msgs[next].ts == ts) return next;
+  if (_msgs[slot].conv < SYD_MAX_CONVS && _msgs[slot].ts == ts) return slot;
+  int next = (slot + 1) % SYD_MAX_MSGS;
+  if (_msgs[next].conv < SYD_MAX_CONVS && _msgs[next].ts == ts) return next;
   return -1;
 }
 
@@ -213,7 +213,7 @@ int UITask::findMsg(int slot, uint32_t ts) const {
 // appended to its conversation's archive: chunk files of ARCH_CHUNK records, "/msaCC_SSSSS" (conversation slot,
 // chunk sequence). Whole chunks are dropped: when every message in one is over ARCH_DAYS old, or when the
 // flash runs low (oldest chunk of all first). Deleting one message marks its record (conv = 0xFF) in place.
-// Archived messages are addressed by handles >= CYD_MAX_MSGS (conversation, chunk, record), see msgAt().
+// Archived messages are addressed by handles >= SYD_MAX_MSGS (conversation, chunk, record), see msgAt().
 #define ARCH_CHUNK 64
 #define ARCH_DAYS 30
 #define ARCH_MAGIC 0x4D534131   // "MSA1"
@@ -221,13 +221,13 @@ struct ArchHdr { uint32_t magic; uint16_t rec_size, conv; };
 
 static File s_arch_f;           // the chunk last read (kept open)
 static int s_arch_f_key = -1;   // conv * 65536 + seq
-static CydMsg s_arch_tmp;       // msgAt() of an archived message
+static SydMsg s_arch_tmp;       // msgAt() of an archived message
 
 static void arch_path(int conv, int seq, char* p, size_t n) { snprintf(p, n, "/msa%02d_%05d", conv, seq); }
 static void arch_close() { if (s_arch_f_key >= 0) { s_arch_f.close(); s_arch_f_key = -1; } }
-static int arch_handle(int conv, int seq, int idx) { return CYD_MAX_MSGS + ((conv * 65536 + seq) * ARCH_CHUNK + idx); }
+static int arch_handle(int conv, int seq, int idx) { return SYD_MAX_MSGS + ((conv * 65536 + seq) * ARCH_CHUNK + idx); }
 static void arch_split(int h, int& conv, int& seq, int& idx) {
-  h -= CYD_MAX_MSGS; idx = h % ARCH_CHUNK; h /= ARCH_CHUNK; seq = h % 65536; conv = h / 65536;
+  h -= SYD_MAX_MSGS; idx = h % ARCH_CHUNK; h /= ARCH_CHUNK; seq = h % 65536; conv = h / 65536;
 }
 static size_t fs_low() {   // free flash to keep (contacts and the ring file are rewritten whole)
 #ifdef MESHSYD_HOST
@@ -255,15 +255,15 @@ static bool arch_open(int conv, int seq) {
   s_arch_f = SPIFFS.open(p, "r");
   if (!s_arch_f) return false;
   ArchHdr h;
-  if (s_arch_f.read((uint8_t*)&h, sizeof(h)) != sizeof(h) || h.magic != ARCH_MAGIC || h.rec_size != sizeof(CydMsg)) {
+  if (s_arch_f.read((uint8_t*)&h, sizeof(h)) != sizeof(h) || h.magic != ARCH_MAGIC || h.rec_size != sizeof(SydMsg)) {
     s_arch_f.close(); return false;
   }
   s_arch_f_key = key;
   return true;
 }
-static int arch_recs() { size_t sz = s_arch_f.size(); return sz > sizeof(ArchHdr) ? (int)((sz - sizeof(ArchHdr)) / sizeof(CydMsg)) : 0; }
-static bool arch_rec(int idx, CydMsg& m) {
-  return s_arch_f.seek(sizeof(ArchHdr) + (size_t)idx * sizeof(CydMsg)) &&
+static int arch_recs() { size_t sz = s_arch_f.size(); return sz > sizeof(ArchHdr) ? (int)((sz - sizeof(ArchHdr)) / sizeof(SydMsg)) : 0; }
+static bool arch_rec(int idx, SydMsg& m) {
+  return s_arch_f.seek(sizeof(ArchHdr) + (size_t)idx * sizeof(SydMsg)) &&
          s_arch_f.read((uint8_t*)&m, sizeof(m)) == sizeof(m);
 }
 
@@ -274,7 +274,7 @@ void UITask::archScan() {
   auto note = [this](const char* name) {
     if (*name == '/') name++;
     int conv, seq;
-    if (sscanf(name, "msa%2d_%5d", &conv, &seq) != 2 || conv < 0 || conv >= CYD_MAX_CONVS) return;
+    if (sscanf(name, "msa%2d_%5d", &conv, &seq) != 2 || conv < 0 || conv >= SYD_MAX_CONVS) return;
     if (!_arch_any[conv]) { _arch_any[conv] = 1; _arch_first[conv] = _arch_last[conv] = seq; return; }
     if (seq < _arch_first[conv]) _arch_first[conv] = seq;
     if (seq > _arch_last[conv]) _arch_last[conv] = seq;
@@ -290,11 +290,11 @@ void UITask::archScan() {
   for (File f = root.openNextFile(); f; f = root.openNextFile()) { note(f.name()); f.close(); }
   root.close();
 #endif
-  for (int c = 0; c < CYD_MAX_CONVS; c++) if (_arch_any[c] && !_convs[c].used) archRemoveConv(c);   // stale
+  for (int c = 0; c < SYD_MAX_CONVS; c++) if (_arch_any[c] && !_convs[c].used) archRemoveConv(c);   // stale
 }
 
 void UITask::archRemoveConv(int conv) {
-  if (conv < 0 || conv >= CYD_MAX_CONVS || !_arch_any[conv]) return;
+  if (conv < 0 || conv >= SYD_MAX_CONVS || !_arch_any[conv]) return;
   arch_close();
   char p[24];
   for (int s = _arch_first[conv]; s <= _arch_last[conv]; s++) { arch_path(conv, s, p, sizeof(p)); SPIFFS.remove(p); }
@@ -304,8 +304,8 @@ void UITask::archRemoveConv(int conv) {
 // Drop the chunk whose first message is the oldest of all. False if there is none.
 bool UITask::archDropOldest() {
   int best = -1; uint32_t best_ts = 0;
-  CydMsg m;
-  for (int c = 0; c < CYD_MAX_CONVS; c++) {
+  SydMsg m;
+  for (int c = 0; c < SYD_MAX_CONVS; c++) {
     if (!_arch_any[c]) continue;
     uint32_t ts = 0;   // unreadable chunk: oldest
     if (arch_open(c, _arch_first[c]) && arch_recs() > 0 && arch_rec(0, m)) ts = m.ts;
@@ -324,18 +324,18 @@ void UITask::archDropFirst(int conv) {
   else _arch_first[conv]++;
 }
 
-void UITask::archAppend(const CydMsg& msg) {
+void UITask::archAppend(const SydMsg& msg) {
   int conv = msg.conv;
-  if (conv >= CYD_MAX_CONVS || !_convs[conv].used) return;
-  CydMsg m = msg;
+  if (conv >= SYD_MAX_CONVS || !_convs[conv].used) return;
+  SydMsg m = msg;
   if (m.status == 1) m.status = 4;   // still waiting for an ACK: it can't arrive for an archived message
   int n = ARCH_CHUNK;                // records in the last chunk (unreadable: start a new one)
   if (_arch_any[conv] && arch_open(conv, _arch_last[conv])) {
     n = arch_recs();
-    CydMsg prev;   // after a restart the saved ring can still hold the message archived just before
+    SydMsg prev;   // after a restart the saved ring can still hold the message archived just before
     if (n > 0 && arch_rec(n - 1, prev) && memcmp(&prev, &m, sizeof(m)) == 0) return;
   }
-  for (int i = 0; i < 64 && fs_free() < fs_low() + sizeof(CydMsg) + 2048; i++)   // full: oldest chunks go
+  for (int i = 0; i < 64 && fs_free() < fs_low() + sizeof(SydMsg) + 2048; i++)   // full: oldest chunks go
     if (!archDropOldest()) break;
   arch_close();
   bool have = _arch_any[conv], fresh = !have || n >= ARCH_CHUNK;
@@ -344,21 +344,21 @@ void UITask::archAppend(const CydMsg& msg) {
   char p[24]; arch_path(conv, seq, p, sizeof(p));
   File f = SPIFFS.open(p, fresh ? "w" : "a");
   if (!f) return;
-  if (fresh) { ArchHdr h = { ARCH_MAGIC, (uint16_t)sizeof(CydMsg), (uint16_t)conv }; f.write((const uint8_t*)&h, sizeof(h)); }
+  if (fresh) { ArchHdr h = { ARCH_MAGIC, (uint16_t)sizeof(SydMsg), (uint16_t)conv }; f.write((const uint8_t*)&h, sizeof(h)); }
   f.write((const uint8_t*)&m, sizeof(m));
   f.close();
   if (!have) { _arch_any[conv] = 1; _arch_first[conv] = seq; }
   _arch_last[conv] = seq;
 }
 
-bool UITask::archRead(int h, CydMsg& m) const {
+bool UITask::archRead(int h, SydMsg& m) const {
   int conv, seq, idx; arch_split(h, conv, seq, idx);
-  if (conv >= CYD_MAX_CONVS || !_arch_any[conv] || seq < _arch_first[conv] || seq > _arch_last[conv]) return false;
+  if (conv >= SYD_MAX_CONVS || !_arch_any[conv] || seq < _arch_first[conv] || seq > _arch_last[conv]) return false;
   return arch_open(conv, seq) && idx < arch_recs() && arch_rec(idx, m) && m.conv == conv;
 }
 
 bool UITask::archMark(int h, uint32_t ts) {
-  CydMsg m;
+  SydMsg m;
   if (!archRead(h, m) || m.ts != ts) return false;
   int conv, seq, idx; arch_split(h, conv, seq, idx);
   arch_close();
@@ -366,7 +366,7 @@ bool UITask::archMark(int h, uint32_t ts) {
   File f = SPIFFS.open(p, "r+");
   if (!f) return false;
   m.conv = 0xFF;
-  bool ok = f.seek(sizeof(ArchHdr) + (size_t)idx * sizeof(CydMsg)) && f.write((const uint8_t*)&m, sizeof(m)) == sizeof(m);
+  bool ok = f.seek(sizeof(ArchHdr) + (size_t)idx * sizeof(SydMsg)) && f.write((const uint8_t*)&m, sizeof(m)) == sizeof(m);
   f.close();
   return ok;
 }
@@ -377,21 +377,21 @@ void UITask::archRecycle() {
   uint32_t now = rtc_clock.getCurrentTime();
   if (now < 1772323200UL) return;   // 2026-03-01: clock not set
   uint32_t newest = 0;
-  for (int i = 0; i < CYD_MAX_MSGS; i++) if (_msgs[i].conv < CYD_MAX_CONVS && _msgs[i].ts > newest) newest = _msgs[i].ts;
-  CydMsg m;
-  for (int c = 0; c < CYD_MAX_CONVS; c++)
+  for (int i = 0; i < SYD_MAX_MSGS; i++) if (_msgs[i].conv < SYD_MAX_CONVS && _msgs[i].ts > newest) newest = _msgs[i].ts;
+  SydMsg m;
+  for (int c = 0; c < SYD_MAX_CONVS; c++)
     if (_arch_any[c] && arch_open(c, _arch_last[c]) && arch_recs() > 0 && arch_rec(arch_recs() - 1, m) && m.ts > newest) newest = m.ts;
   if (!newest) return;
   uint32_t cut = (newest < now ? newest : now) - ARCH_DAYS * 86400UL;
-  for (int c = 0; c < CYD_MAX_CONVS; c++) {
+  for (int c = 0; c < SYD_MAX_CONVS; c++) {
     while (_arch_any[c]) {   // a chunk goes when its newest record is past the cut-off
       if (arch_open(c, _arch_first[c]) && arch_recs() > 0 && arch_rec(arch_recs() - 1, m) && m.ts >= cut) break;
       archDropFirst(c);
     }
   }
   bool changed = false;
-  for (int i = 0; i < CYD_MAX_MSGS; i++)
-    if (_msgs[i].conv < CYD_MAX_CONVS && _msgs[i].ts < cut && !(_msgs[i].out && _msgs[i].status == 1)) {
+  for (int i = 0; i < SYD_MAX_MSGS; i++)
+    if (_msgs[i].conv < SYD_MAX_CONVS && _msgs[i].ts < cut && !(_msgs[i].out && _msgs[i].status == 1)) {
       int c = _msgs[i].conv; dropMsg(i); convRefreshLast(c); changed = true;
     }
   if (changed) { _dirty = true; historyChanged(); }
@@ -401,18 +401,18 @@ void UITask::archRecycle() {
 int UITask::convView(int conv, int max, int* out, bool* more) const {
   int n = 0;
   if (more) *more = false;
-  int start = (_msg_head + CYD_MAX_MSGS - _msg_count) % CYD_MAX_MSGS;
+  int start = (_msg_head + SYD_MAX_MSGS - _msg_count) % SYD_MAX_MSGS;
   for (int i = _msg_count - 1; i >= 0; i--) {
-    int slot = (start + i) % CYD_MAX_MSGS;
+    int slot = (start + i) % SYD_MAX_MSGS;
     if (_msgs[slot].conv != conv) continue;
     if (n == max) { if (more) *more = true; goto done; }
     out[n++] = slot;
   }
-  if (conv >= 0 && conv < CYD_MAX_CONVS && _arch_any[conv]) {
+  if (conv >= 0 && conv < SYD_MAX_CONVS && _arch_any[conv]) {
     for (int s = _arch_last[conv]; s >= _arch_first[conv]; s--) {
       if (!arch_open(conv, s)) continue;
       int recs = arch_recs(), live[ARCH_CHUNK], k = 0;
-      CydMsg m;
+      SydMsg m;
       for (int j = 0; j < recs && j < ARCH_CHUNK; j++) if (arch_rec(j, m) && m.conv == conv) live[k++] = j;
       while (k > 0) {
         if (n == max) { if (more) *more = true; goto done; }
@@ -425,21 +425,21 @@ done:
   return n;
 }
 
-const CydMsg* UITask::msgAt(int h) const {
-  if (h >= 0 && h < CYD_MAX_MSGS) return &_msgs[h];
-  if (h >= CYD_MAX_MSGS && archRead(h, s_arch_tmp)) return &s_arch_tmp;
+const SydMsg* UITask::msgAt(int h) const {
+  if (h >= 0 && h < SYD_MAX_MSGS) return &_msgs[h];
+  if (h >= SYD_MAX_MSGS && archRead(h, s_arch_tmp)) return &s_arch_tmp;
   return nullptr;
 }
 
 void UITask::convRefreshLast(int conv) {
-  CydConv& c = _convs[conv];
-  int start = (_msg_head + CYD_MAX_MSGS - _msg_count) % CYD_MAX_MSGS;
+  SydConv& c = _convs[conv];
+  int start = (_msg_head + SYD_MAX_MSGS - _msg_count) % SYD_MAX_MSGS;
   for (int i = _msg_count - 1; i >= 0; i--) {
-    const CydMsg& m = _msgs[(start + i) % CYD_MAX_MSGS];
+    const SydMsg& m = _msgs[(start + i) % SYD_MAX_MSGS];
     if (m.conv == conv) { conv_set_last(c, m); return; }
   }
   int h;
-  if (convView(conv, 1, &h, nullptr) == 1) { const CydMsg* m = msgAt(h); if (m) { conv_set_last(c, *m); return; } }
+  if (convView(conv, 1, &h, nullptr) == 1) { const SydMsg* m = msgAt(h); if (m) { conv_set_last(c, *m); return; } }
   c.last[0] = 0;
   c.last_ts = 0;   // empty chats sort last
   c.unread = 0;
@@ -448,14 +448,14 @@ void UITask::convRefreshLast(int conv) {
 bool UITask::deleteMsg(int slot, uint32_t ts) {
   slot = findMsg(slot, ts);
   if (slot < 0) return false;
-  if (slot >= CYD_MAX_MSGS) {
+  if (slot >= SYD_MAX_MSGS) {
     int conv = msgAt(slot)->conv;
     if (!archMark(slot, ts)) return false;
     convRefreshLast(conv);
     _dirty = true; historyChanged();
     return true;
   }
-  CydMsg& m = _msgs[slot];
+  SydMsg& m = _msgs[slot];
   int conv = m.conv;
   dropMsg(slot);
   convRefreshLast(conv);
@@ -466,8 +466,8 @@ bool UITask::deleteMsg(int slot, uint32_t ts) {
 int UITask::convMsgCount(int conv) const {
   int n = 0;
   for (int i = 0; i < _msg_count; i++) if (_msgs[i].conv == conv) n++;
-  if (conv >= 0 && conv < CYD_MAX_CONVS && _arch_any[conv]) {
-    CydMsg m;
+  if (conv >= 0 && conv < SYD_MAX_CONVS && _arch_any[conv]) {
+    SydMsg m;
     for (int s = _arch_first[conv]; s <= _arch_last[conv]; s++)
       if (arch_open(conv, s)) for (int j = 0, r = arch_recs(); j < r; j++) if (arch_rec(j, m) && m.conv == conv) n++;
   }
@@ -475,8 +475,8 @@ int UITask::convMsgCount(int conv) const {
 }
 
 void UITask::clearConversation(int conv) {
-  if (conv < 0 || conv >= CYD_MAX_CONVS) return;
-  for (int i = 0; i < CYD_MAX_MSGS; i++) if (_msgs[i].conv == conv) dropMsg(i);
+  if (conv < 0 || conv >= SYD_MAX_CONVS) return;
+  for (int i = 0; i < SYD_MAX_MSGS; i++) if (_msgs[i].conv == conv) dropMsg(i);
   archRemoveConv(conv);
   convRefreshLast(conv);
   _dirty = true; historyChanged();
@@ -484,27 +484,27 @@ void UITask::clearConversation(int conv) {
 
 int UITask::totalUnread() const {
   int n = 0;
-  for (int i = 0; i < CYD_MAX_CONVS; i++) if (_convs[i].used) n += _convs[i].unread;
+  for (int i = 0; i < SYD_MAX_CONVS; i++) if (_convs[i].used) n += _convs[i].unread;
   return n;
 }
 
 // ---- channel replies and mentions ----
 bool UITask::canReply(int slot) const {
-  const CydMsg* m = msgAt(slot);
-  return m && !m->out && m->sender[0] && m->conv < CYD_MAX_CONVS && _convs[m->conv].is_channel;
+  const SydMsg* m = msgAt(slot);
+  return m && !m->out && m->sender[0] && m->conv < SYD_MAX_CONVS && _convs[m->conv].is_channel;
 }
 // Retry a channel message: no one confirms channel messages, so a send nobody repeated is just lost.
 // The resend is the identical packet (same timestamp, name and text give the same bytes and packet ID):
 // repeaters and phones that already have it drop it, so no one sees it twice; only those that missed it
 // pass it on. Its repeats add to the same "heard" count.
 bool UITask::canRetry(int slot) const {
-  const CydMsg* m = msgAt(slot);
-  return m && m->out && m->ack && m->conv < CYD_MAX_CONVS && _convs[m->conv].is_channel;
+  const SydMsg* m = msgAt(slot);
+  return m && m->out && m->ack && m->conv < SYD_MAX_CONVS && _convs[m->conv].is_channel;
 }
 void UITask::retryChannel(int slot) {
   if (!canRetry(slot) || noLink()) return;
-  if (slot >= CYD_MAX_MSGS) return;   // (archived: older than the history kept in RAM)
-  CydMsg* m = &_msgs[slot];
+  if (slot >= SYD_MAX_MSGS) return;   // (archived: older than the history kept in RAM)
+  SydMsg* m = &_msgs[slot];
   ChannelDetails cd;
   if (!the_mesh.getChannel(_convs[m->conv].chan_idx, cd)) { toast("Channel not found"); return; }
   if (!m->tag) m->tag = ++_tag_ctr;
@@ -516,11 +516,11 @@ void UITask::retryChannel(int slot) {
 }
 void UITask::replyTo(int slot) {
   if (!canReply(slot)) return;
-  const CydMsg* m = msgAt(slot);
+  const SydMsg* m = msgAt(slot);
   _open_conv = m->conv;
   strncpy(_reply_to, m->sender, sizeof(_reply_to) - 1);
   _reply_to[sizeof(_reply_to) - 1] = 0;
-  show(CydScreen::Compose);
+  show(SydScreen::Compose);
 }
 int UITask::replyPrefix(char* buf, size_t n) const {
   if (!n) return 0;
@@ -569,14 +569,14 @@ void UITask::sendCompose(const char* text, uint8_t route) {
     std::string err;
     if (!the_mesh.console().roomPost(text, &err)) toast(err.c_str());
     rptPollPosts();
-    show(CydScreen::Conversation);
+    show(SydScreen::Conversation);
     return;
   }
 #endif
   if (noLink()) return;
   _reply_to[0] = 0;
   if (_open_conv < 0 || !text || !text[0]) return;
-  CydConv& c = _convs[_open_conv];
+  SydConv& c = _convs[_open_conv];
   uint32_t ts = rtc_clock.getCurrentTimeUnique();
   uint32_t tag = ++_tag_ctr;
   the_mesh.uiTrackNextTx(tag, c.is_channel ? PAYLOAD_TYPE_GRP_TXT : PAYLOAD_TYPE_TXT_MSG);
@@ -589,36 +589,36 @@ void UITask::sendCompose(const char* text, uint8_t route) {
 #endif
     addMsg(_open_conv, true, nullptr, text, now_epoch(), ts, ok ? 2 : 3);   // ack = the packet's timestamp (Retry)
 #ifdef MESHSYD_HOST
-    _msgs[(_msg_head + CYD_MAX_MSGS - 1) % CYD_MAX_MSGS].sts = ts;   // the timestamp in the packet (MQTT matches it)
+    _msgs[(_msg_head + SYD_MAX_MSGS - 1) % SYD_MAX_MSGS].sts = ts;   // the timestamp in the packet (MQTT matches it)
 #endif
     if (ok) { heardAdd(tag, HE_SENT, OUT_PATH_UNKNOWN); _meta_due = millis() + 31000; }
   } else {
     ContactInfo* ci = the_mesh.lookupContactByPubKey(c.pub_prefix, 6);
     if (!ci) { toast("Contact not found"); return; }
     addMsg(_open_conv, true, nullptr, text, now_epoch(), 0, 1);
-    _msgs[(_msg_head + CYD_MAX_MSGS - 1) % CYD_MAX_MSGS].tag = tag;
-    _msgs[(_msg_head + CYD_MAX_MSGS - 1) % CYD_MAX_MSGS].route = route + 1;
+    _msgs[(_msg_head + SYD_MAX_MSGS - 1) % SYD_MAX_MSGS].tag = tag;
+    _msgs[(_msg_head + SYD_MAX_MSGS - 1) % SYD_MAX_MSGS].route = route + 1;
     // take a free retry slot, or the oldest one (that message then just stops retrying)
-    CydRetry* slot = &_retry[0];
+    SydRetry* slot = &_retry[0];
     for (auto& r : _retry) { if (!r.tag) { slot = &r; break; } if ((long)(r.deadline - slot->deadline) < 0) slot = &r; }
-    if (slot->tag && !slot->done) { CydMsg* om = msgByTag(slot->tag); if (om && om->status == 1) om->status = 4; }
+    if (slot->tag && !slot->done) { SydMsg* om = msgByTag(slot->tag); if (om && om->status == 1) om->status = 4; }
     memset(slot, 0, sizeof(*slot));
     slot->tag = tag;
     memcpy(slot->pub, ci->id.pub_key, 6);
     slot->send_ts = ts;
     slot->route = route;
-    slot->total = route == CYD_ROUTE_DIRECT ? RETRY_DIRECT_TRIES
-                : route == CYD_ROUTE_FLOOD || ci->out_path_len == OUT_PATH_UNKNOWN ? RETRY_FLOOD_TRIES
+    slot->total = route == SYD_ROUTE_DIRECT ? RETRY_DIRECT_TRIES
+                : route == SYD_ROUTE_FLOOD || ci->out_path_len == OUT_PATH_UNKNOWN ? RETRY_FLOOD_TRIES
                 : RETRY_DIRECT_TRIES + 1;
-    if (route == CYD_ROUTE_DIRECT) toast("Sending direct (nearby only)");
-    else if (route == CYD_ROUTE_FLOOD) toast("Sending by flood");
+    if (route == SYD_ROUTE_DIRECT) toast("Sending direct (nearby only)");
+    else if (route == SYD_ROUTE_FLOOD) toast("Sending by flood");
     if (!retrySend(*slot)) {
       slot->tag = 0;
-      CydMsg* m = msgByTag(tag); if (m) m->status = 3;
+      SydMsg* m = msgByTag(tag); if (m) m->status = 3;
     }
-    show(CydScreen::Conversation);
+    show(SydScreen::Conversation);
     return;
   }
-  _msgs[(_msg_head + CYD_MAX_MSGS - 1) % CYD_MAX_MSGS].tag = tag;
-  show(CydScreen::Conversation);
+  _msgs[(_msg_head + SYD_MAX_MSGS - 1) % SYD_MAX_MSGS].tag = tag;
+  show(SydScreen::Conversation);
 }

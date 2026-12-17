@@ -9,7 +9,7 @@
 // The newest message (just received): how it got here, for its Details.
 void UITask::noteArrival(const mesh::Packet* pkt) {
   if (!pkt || !_msg_count) return;
-  CydMsg& m = _msgs[(_msg_head + CYD_MAX_MSGS - 1) % CYD_MAX_MSGS];
+  SydMsg& m = _msgs[(_msg_head + SYD_MAX_MSGS - 1) % SYD_MAX_MSGS];
   m.route = pkt->isRouteDirect() ? 2 : 1;
   m.hops = pkt->isRouteDirect() ? 0 : pkt->getPathHashCount() + 1;
   float s = pkt->getSNR() * 4;
@@ -24,11 +24,11 @@ void UITask::noteArrival(const mesh::Packet* pkt) {
 
 void UITask::heardAdd(uint32_t tag, uint8_t kind, uint8_t path_len, const uint8_t* hop, int8_t snr4, int8_t rssi) {
   if (!tag) return;
-  CydHeard& h = _heard[_heard_head];
-  _heard_head = (_heard_head + 1) % CYD_MAX_HEARD;
+  SydHeard& h = _heard[_heard_head];
+  _heard_head = (_heard_head + 1) % SYD_MAX_HEARD;
   memset(&h, 0, sizeof(h));
   h.tag = tag; h.ms = millis(); h.kind = kind; h.path_len = path_len; h.snr4 = snr4; h.rssi = rssi;
-  h.fei = CYD_FEI_NONE;
+  h.fei = SYD_FEI_NONE;
 #ifndef MESHSYD_HOST
   float fe = radio_driver.getLastFreqError();
   if (kind == HE_ECHO && !isnan(fe)) h.fei = (int16_t)(fe > 32000 ? 32000 : fe < -32000 ? -32000 : lroundf(fe));
@@ -48,7 +48,7 @@ void UITask::onEchoPacket(uint32_t ui_tag, const mesh::Packet* pkt) {
 #endif
   heardAdd(ui_tag, HE_ECHO, pkt->path_len, hop, (int8_t)(s > 127 ? 127 : s < -128 ? -128 : s),
            (int8_t)(r < -128 ? -128 : r > 0 ? 0 : r));
-  if (CydMsg* m = msgByTag(ui_tag)) relayAdd(*m, pkt->path_len, pkt->path, 1);   // every repeater on its path relayed it
+  if (SydMsg* m = msgByTag(ui_tag)) relayAdd(*m, pkt->path_len, pkt->path, 1);   // every repeater on its path relayed it
 }
 
 #ifndef MESHSYD_HOST
@@ -71,7 +71,7 @@ void UITask::onRxPacket(const mesh::Packet* pkt) {
     for (const MsgId& x : _ids)
       if (x.key && memcmp(x.h, h, 8) == 0) {
         for (int j = 0; j < _msg_count; j++) {
-          const CydMsg& m = _msgs[(_msg_head + CYD_MAX_MSGS - 1 - j) % CYD_MAX_MSGS];
+          const SydMsg& m = _msgs[(_msg_head + SYD_MAX_MSGS - 1 - j) % SYD_MAX_MSGS];
           if (msgKey(m) == x.key) { relayAdd(m, pkt->path_len, pkt->path, 1); break; }
         }
         break;
@@ -109,9 +109,9 @@ void UITask::onRxPacket(const mesh::Packet* pkt) {
 void UITask::feiAdd(const uint8_t who[6], float fe) {
 #ifndef MESHSYD_HOST
   if (isnan(fe)) return;
-  if (!_fei) { _fei = (CydFei*)calloc(CYD_FEI_SLOTS, sizeof(CydFei)); if (!_fei) return; }
-  CydFei* s = nullptr; CydFei* old = &_fei[0];
-  for (int i = 0; i < CYD_FEI_SLOTS; i++) {
+  if (!_fei) { _fei = (SydFei*)calloc(SYD_FEI_SLOTS, sizeof(SydFei)); if (!_fei) return; }
+  SydFei* s = nullptr; SydFei* old = &_fei[0];
+  for (int i = 0; i < SYD_FEI_SLOTS; i++) {
     if (_fei[i].n && memcmp(_fei[i].pub, who, 6) == 0) { s = &_fei[i]; break; }
     if (!_fei[i].n) { if (old->n) old = &_fei[i]; } else if (old->n && _fei[i].at < old->at) old = &_fei[i];
   }
@@ -128,8 +128,8 @@ static void fmt_fei(int32_t v, char* b, size_t m) {
 
 bool UITask::freqError(const uint8_t* pub, char* buf, size_t n, bool compact) const {
   if (!_fei) return false;
-  for (int i = 0; i < CYD_FEI_SLOTS; i++) {
-    const CydFei& s = _fei[i];
+  for (int i = 0; i < SYD_FEI_SLOTS; i++) {
+    const SydFei& s = _fei[i];
     if (!s.n || memcmp(s.pub, pub, 6) != 0) continue;
     char l[16], a[16];
     fmt_fei(s.last, l, sizeof(l));
@@ -143,10 +143,10 @@ bool UITask::freqError(const uint8_t* pub, char* buf, size_t n, bool compact) co
 }
 
 void UITask::showMsgInfo(int slot) {
-  const CydMsg* m = msgAt(slot);
+  const SydMsg* m = msgAt(slot);
   if (!m) return;
   _info_slot = slot; _info_ts = m->ts;
-  show(CydScreen::MsgInfo);
+  show(SydScreen::MsgInfo);
 }
 
 void hop_name(const uint8_t* h, uint8_t hsz, char* buf, size_t n) {
@@ -157,9 +157,9 @@ void hop_name(const uint8_t* h, uint8_t hsz, char* buf, size_t n) {
 }
 
 int UITask::msgInfo(char (*lines)[96], uint8_t* kinds, int max) const {
-  const CydMsg* m = msgAt(_info_slot);
+  const SydMsg* m = msgAt(_info_slot);
   if (!m || m->ts != _info_ts || max < 3) return 0;
-  const CydConv& c = _convs[m->conv];
+  const SydConv& c = _convs[m->conv];
   int n = 0;
   char hm[12]; fmt_hm(m->ts, hm, sizeof(hm));
   if (!m->out) {
@@ -201,8 +201,8 @@ int UITask::msgInfo(char (*lines)[96], uint8_t* kinds, int max) const {
   n = relayLines(m, lines, kinds, n, max);
   // the history, oldest first
   uint32_t t0 = 0; bool any = false;
-  for (int i = 0; i < CYD_MAX_HEARD && n < max; i++) {
-    const CydHeard& h = _heard[(_heard_head + i) % CYD_MAX_HEARD];
+  for (int i = 0; i < SYD_MAX_HEARD && n < max; i++) {
+    const SydHeard& h = _heard[(_heard_head + i) % SYD_MAX_HEARD];
     if (!m->tag || h.tag != m->tag) continue;
     if (!any) { t0 = h.ms; any = true; }
     char at[16]; unsigned long d = h.ms - t0; snprintf(at, sizeof(at), "+%lu.%lu s", d / 1000, d % 1000 / 100);
@@ -218,7 +218,7 @@ int UITask::msgInfo(char (*lines)[96], uint8_t* kinds, int max) const {
       char who[32] = "a repeater";
       if (hops) hop_name(h.hop, hsz > 2 ? 2 : hsz, who, sizeof(who));
       char f[24] = "";
-      if (h.fei != CYD_FEI_NONE) { strcpy(f, " \xC2\xB7 "); fmt_fei(h.fei, f + strlen(f), sizeof(f) - strlen(f)); }
+      if (h.fei != SYD_FEI_NONE) { strcpy(f, " \xC2\xB7 "); fmt_fei(h.fei, f + strlen(f), sizeof(f) - strlen(f)); }
       snprintf(lines[n++], 96, "%s  Repeated by %s \xC2\xB7 %u hop%s \xC2\xB7 SNR %.1f \xC2\xB7 %d dBm%s",
                at, who, hops, hops == 1 ? "" : "s", h.snr4 / 4.0f, h.rssi, f);
     } else {
@@ -326,7 +326,7 @@ void UITask::dmReceived(mesh::Packet* pkt, const ContactInfo& from, uint32_t sen
   addMsg(k, false, from.name, text, clock_valid() ? now_epoch() : sender_timestamp, 0, 0);
   noteArrival(pkt);
 #ifndef MESHSYD_HOST
-  if (pkt) { uint8_t h[MAX_HASH_SIZE]; pkt->calculatePacketHash(h); noteMsgId(_msgs[(_msg_head + CYD_MAX_MSGS - 1) % CYD_MAX_MSGS], h); }
+  if (pkt) { uint8_t h[MAX_HASH_SIZE]; pkt->calculatePacketHash(h); noteMsgId(_msgs[(_msg_head + SYD_MAX_MSGS - 1) % SYD_MAX_MSGS], h); }
 #else
   if (!author) rxIdFlush(k);   // our radio's log had its ID already
 #endif
@@ -360,7 +360,7 @@ void UITask::onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& cd, const c
   if (pkt && pkt->remote) { feedChannelMsg(k, sender, body, pkt); return; }
   if (feedPromote(k, sender, body, pkt)) {   // the feed brought it first; now our radio has it too
     if (!convMuted(k)) {   // a radio message like any other: notify (the feed copy was quiet)
-      char line[CYD_MSG_LEN + 32]; snprintf(line, sizeof(line), "%s%s%s", sender, sender[0] ? ": " : "", body);
+      char line[SYD_MSG_LEN + 32]; snprintf(line, sizeof(line), "%s%s%s", sender, sender[0] ? ": " : "", body);
       meshsyd_notify(cd.name, line);
       wake();
     }
@@ -369,22 +369,22 @@ void UITask::onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& cd, const c
 #endif
   addMsg(k, false, sender, body, now_epoch(), 0, 0);
 #ifndef MESHSYD_HOST
-  if (pkt) { uint8_t h[MAX_HASH_SIZE]; pkt->calculatePacketHash(h); noteMsgId(_msgs[(_msg_head + CYD_MAX_MSGS - 1) % CYD_MAX_MSGS], h); }
+  if (pkt) { uint8_t h[MAX_HASH_SIZE]; pkt->calculatePacketHash(h); noteMsgId(_msgs[(_msg_head + SYD_MAX_MSGS - 1) % SYD_MAX_MSGS], h); }
 #else
-  if (pkt) { _msgs[(_msg_head + CYD_MAX_MSGS - 1) % CYD_MAX_MSGS].sts = pkt->sent_ts; rxIdFlush(k); }
+  if (pkt) { _msgs[(_msg_head + SYD_MAX_MSGS - 1) % SYD_MAX_MSGS].sts = pkt->sent_ts; rxIdFlush(k); }
 #endif
   if (convMuted(k)) {   // stored, nothing else
 #ifdef MESHSYD_HOST
-    if (pkt) _msgs[(_msg_head + CYD_MAX_MSGS - 1) % CYD_MAX_MSGS].sts = pkt->sent_ts;
+    if (pkt) _msgs[(_msg_head + SYD_MAX_MSGS - 1) % SYD_MAX_MSGS].sts = pkt->sent_ts;
 #endif
     noteArrival(pkt);
     return;
   }
 #ifdef MESHSYD_HOST
-  if (pkt) _msgs[(_msg_head + CYD_MAX_MSGS - 1) % CYD_MAX_MSGS].sts = pkt->sent_ts;
+  if (pkt) _msgs[(_msg_head + SYD_MAX_MSGS - 1) % SYD_MAX_MSGS].sts = pkt->sent_ts;
   {
     char title[64]; snprintf(title, sizeof(title), "%s", cd.name);
-    char line[CYD_MSG_LEN + 32]; snprintf(line, sizeof(line), "%s%s%s", sender, sender[0] ? ": " : "", body);
+    char line[SYD_MSG_LEN + 32]; snprintf(line, sizeof(line), "%s%s%s", sender, sender[0] ? ": " : "", body);
     meshsyd_notify(title, line);
   }
 #endif
@@ -402,15 +402,15 @@ static const char* names_path() {
 }
 
 void UITask::loadNames() {
-  if (!_names) _names = (NameEntry*)calloc(CYD_MAX_NAMES, sizeof(NameEntry));
+  if (!_names) _names = (NameEntry*)calloc(SYD_MAX_NAMES, sizeof(NameEntry));
   if (!_names) return;
   _names_n = 0;
   if (const char* p = names_path()) {
 #ifdef MESHSYD_HOST
-    if (FILE* g = fopen(p, "rb")) { _names_n = fread(_names, sizeof(NameEntry), CYD_MAX_NAMES, g); fclose(g); }
+    if (FILE* g = fopen(p, "rb")) { _names_n = fread(_names, sizeof(NameEntry), SYD_MAX_NAMES, g); fclose(g); }
 #endif
   } else if (File f = SPIFFS.open("/meshsyd_names", "r")) {
-    _names_n = f.read((uint8_t*)_names, sizeof(NameEntry) * CYD_MAX_NAMES) / sizeof(NameEntry);
+    _names_n = f.read((uint8_t*)_names, sizeof(NameEntry) * SYD_MAX_NAMES) / sizeof(NameEntry);
     f.close();
   }
   for (int i = 0; i < _names_n; i++) _names[i].name[sizeof(_names[i].name) - 1] = 0;
@@ -434,7 +434,7 @@ void UITask::nameHeard(const uint8_t* pub, const char* name) {
   int i = 0;
   while (i < _names_n && memcmp(_names[i].pub, pub, 6) != 0) i++;
   if (i == 0 && _names_n && strncmp(_names[0].name, name, sizeof(_names[0].name) - 1) == 0) return;   // newest already
-  if (i == _names_n) { if (_names_n < CYD_MAX_NAMES) _names_n++; i = _names_n - 1; }   // new: the oldest goes
+  if (i == _names_n) { if (_names_n < SYD_MAX_NAMES) _names_n++; i = _names_n - 1; }   // new: the oldest goes
   bool changed = i == _names_n - 1 || strncmp(_names[i].name, name, sizeof(_names[i].name) - 1) != 0;
   memmove(&_names[1], &_names[0], sizeof(NameEntry) * i);   // to the front
   memcpy(_names[0].pub, pub, 6);
@@ -482,7 +482,7 @@ void UITask::rememberPassword(const uint8_t* pub, const char* pw) {
   SavedPw* slot = nullptr;
   for (auto& e : _pws) if ((e.pw[0] || e.pw[1]) && memcmp(e.pub, pub, 6) == 0) slot = &e;
   if (!slot) for (auto& e : _pws) if (!e.pw[0] && !e.pw[1]) { slot = &e; break; }
-  if (!slot) { memmove(&_pws[0], &_pws[1], sizeof(SavedPw) * (CYD_MAX_PWS - 1)); slot = &_pws[CYD_MAX_PWS - 1]; }   // drop the oldest
+  if (!slot) { memmove(&_pws[0], &_pws[1], sizeof(SavedPw) * (SYD_MAX_PWS - 1)); slot = &_pws[SYD_MAX_PWS - 1]; }   // drop the oldest
   memset(slot, 0, sizeof(*slot));
   memcpy(slot->pub, pub, 6);
   if (pw[0]) strncpy(slot->pw, pw, sizeof(slot->pw) - 1); else slot->pw[1] = 1;
@@ -495,14 +495,14 @@ void UITask::forgetPassword() {
   if (memcmp(_admin_pub, _detail_pub, 6) == 0) { _admin_ok = false; _status_len = 0; }
   _admin_pw[0] = 0;
   toast("Password forgotten");
-  show(CydScreen::ContactDetail);
+  show(SydScreen::ContactDetail);
 }
 
-void UITask::adminOpen(CydScreen target) {
+void UITask::adminOpen(SydScreen target) {
   if (stillWaiting(_login_pending && memcmp(_admin_pub, _detail_pub, 6) == 0, "the login")) return;
   if (isAdminFor(_detail_pub)) {
-    if (target == CydScreen::Status && !_status_len) requestStatus();
-    if (target == CydScreen::Neighbors && !_nb_pending &&
+    if (target == SydScreen::Status && !_status_len) requestStatus();
+    if (target == SydScreen::Neighbors && !_nb_pending &&
         (memcmp(_nb_pub, _detail_pub, 6) != 0 || !_nb_n || millis() - _nb_at > 60000)) requestNeighbors();
     show(target);
     return;
@@ -512,7 +512,7 @@ void UITask::adminOpen(CydScreen target) {
   const char* pw = savedPassword(_detail_pub);
   if (pw) { submitLogin(pw); return; }   // saved: log in without asking
   _admin_pw[0] = 0;
-  show(CydScreen::Login);
+  show(SydScreen::Login);
 }
 
 void UITask::submitLogin(const char* password) {
@@ -522,19 +522,19 @@ void UITask::submitLogin(const char* password) {
     // repeaters reject logins stamped earlier than the last one they accepted
     snprintf(_login_msg, sizeof(_login_msg), "Clock not set. Connect the phone app or wait for an advert.");
     strncpy(_admin_pw, password, sizeof(_admin_pw) - 1);
-    show(CydScreen::Login);
+    show(SydScreen::Login);
     return;
   }
   strncpy(_admin_pw, password, sizeof(_admin_pw) - 1);
   uint32_t timeout = 0;
   int r = the_mesh.uiSendLogin(_detail_pub, password, timeout);
-  if (r == MSG_SEND_FAILED) { toast("Login failed to send"); show(CydScreen::ContactDetail); return; }
+  if (r == MSG_SEND_FAILED) { toast("Login failed to send"); show(SydScreen::ContactDetail); return; }
   _login_pending = true;
   _login_deadline = millis() + (timeout ? timeout : 10000) + 3000;
   _admin_ok = false;
   memcpy(_admin_pub, _detail_pub, 32);   // MyMesh lookups compare the full 32-byte key
   _status_len = 0;
-  show(CydScreen::ContactDetail);   // it says "Logging in…" until the reply or the timeout
+  show(SydScreen::ContactDetail);   // it says "Logging in…" until the reply or the timeout
 }
 
 void UITask::onLoginResult(const ContactInfo& contact, bool ok, uint8_t permissions) {
@@ -547,18 +547,18 @@ void UITask::onLoginResult(const ContactInfo& contact, bool ok, uint8_t permissi
     savePasswords();
     _admin_pw[0] = 0;
     snprintf(_login_msg, sizeof(_login_msg), "Wrong password, try again.");
-    show(CydScreen::Login);
+    show(SydScreen::Login);
     return;
   }
   rememberPassword(_admin_pub, _admin_pw);
   toast((permissions & 0x03) == 0x03 || (permissions & 0x01) ? "Logged in (admin)" : "Logged in");
-  if (_after_login == CydScreen::Conversation) {   // a room: its chat
+  if (_after_login == SydScreen::Conversation) {   // a room: its chat
     ContactInfo* rc = the_mesh.lookupContactByPubKey(_admin_pub, 32);
     if (rc) _open_conv = findOrAddContactConv(*rc);
   }
-  if (_after_login == CydScreen::Status) requestStatus();
-  if (_after_login == CydScreen::Neighbors) requestNeighbors();
-  if (_after_login == CydScreen::Sensor) sensorRefresh();
+  if (_after_login == SydScreen::Status) requestStatus();
+  if (_after_login == SydScreen::Neighbors) requestNeighbors();
+  if (_after_login == SydScreen::Sensor) sensorRefresh();
   show(_after_login);
   if (_after_login_advert) { _after_login_advert = false; sendCli("advert"); }
 }
@@ -573,8 +573,8 @@ void UITask::requestNeighbors() {
     std::vector<meshsyd::ConsoleNeighbor> v;
     if (the_mesh.console().neighbors(&v)) {
       for (auto& n : v) {
-        if (_nb_n >= CYD_MAX_NEIGHBORS) break;
-        CydNeighbor& nb = _nb[_nb_n++];
+        if (_nb_n >= SYD_MAX_NEIGHBORS) break;
+        SydNeighbor& nb = _nb[_nb_n++];
         memset(nb.pub, 0, sizeof(nb.pub));
         memcpy(nb.pub, n.prefix, 4);
         nb.ago = n.secs_ago; nb.snr4 = n.snr4;
@@ -589,7 +589,7 @@ void UITask::requestNeighbors() {
 #endif
   if (noLink()) return;
   if (stillWaiting(_nb_pending && memcmp(_nb_pub, _detail_pub, 6) == 0, "its neighbors")) return;
-  uint8_t req[11] = { 0x06, 0, CYD_MAX_NEIGHBORS, 0, 0, 2 /* strongest first */, 6 /* key prefix bytes */ };
+  uint8_t req[11] = { 0x06, 0, SYD_MAX_NEIGHBORS, 0, 0, 2 /* strongest first */, 6 /* key prefix bytes */ };
   uint32_t r = (uint32_t)millis() * 2654435761u ^ ++_tag_ctr;   // packet uniqueness
   memcpy(&req[7], &r, 4);
   uint32_t tag = 0, timeout = 0;

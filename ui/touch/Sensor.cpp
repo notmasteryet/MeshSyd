@@ -21,9 +21,9 @@ void UITask::buildSensor() {
   lv_obj_t* root = screen_root();
   const bool usb = rptMode();
   ContactInfo* ci = usb ? nullptr : the_mesh.lookupContactByPubKey(_detail_pub, 32);
-  lv_obj_t* hd = usb ? title_bar(root, "Sensor") : sub_header(root, ci ? ci->name : "Sensor", CydScreen::ContactDetail);
+  lv_obj_t* hd = usb ? title_bar(root, "Sensor") : sub_header(root, ci ? ci->name : "Sensor", SydScreen::ContactDetail);
   icon_btn(hd, I_SLIDERS, 30, 26, C_CARD2, C_ACCENT, [](lv_event_t* e) {   // its console: any other command
-    if (g_ui->rptMode()) g_ui->show(CydScreen::Console); else g_ui->adminOpen(CydScreen::Console);
+    if (g_ui->rptMode()) g_ui->show(SydScreen::Console); else g_ui->adminOpen(SydScreen::Console);
   }, nullptr);
   icon_btn(hd, I_SYNC, 30, 26, C_CARD2, C_ACCENT, [](lv_event_t* e) { g_ui->sensorRefresh(); }, nullptr);
 
@@ -35,7 +35,7 @@ void UITask::buildSensor() {
   lv_obj_set_scroll_dir(body, LV_DIR_VER);
   style_scrollbar(body);
 
-  const CydSensor& s = _sen;
+  const SydSensor& s = _sen;
   // readings: its telemetry
   section(body, "Readings");
   if (sensorTelemFor(s.pub)) telemetry_card(body, _tm_data, _tm_len);
@@ -65,6 +65,6 @@ void UITask::buildSensor() {
   } else if (s.listed && !_sen_pending) hint(body, "It has no settings of its own (\"sensor list\"). Its Console takes any command.");
   else if (!_sen_pending) hint(body, "Not read yet. Tap refresh.");
 
-  if (usb) tab_bar(root, CydScreen::Sensor, 0);
-  else tab_bar(root, CydScreen::Contacts, totalUnread());
+  if (usb) tab_bar(root, SydScreen::Sensor, 0);
+  else tab_bar(root, SydScreen::Contacts, totalUnread());
 }
