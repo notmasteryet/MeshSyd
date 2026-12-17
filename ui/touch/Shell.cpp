@@ -543,7 +543,7 @@ void UITask::applyKeyboardMode() {
   if (g_ta && !g_modal) rebuildKeepText();   // add/remove the on-screen keyboard
 }
 bool UITask::textInputActive() const { return g_ta != nullptr; }
-int UITask::textInputKind() const { return _screen == SydScreen::Compose ? 1 : 0; }
+int UITask::textInputKind() const { return _screen == SydScreen::Compose || _screen == SydScreen::ContactNote ? 1 : 0; }
 const void* UITask::textInputField() const { return g_ta; }
 void UITask::textInputBefore(char* buf, size_t n) const {
   buf[0] = 0;
