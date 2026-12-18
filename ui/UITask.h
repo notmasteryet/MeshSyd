@@ -491,6 +491,7 @@ private:
 
   // data
   int  findOrAddChannelConv(int chan_idx, const char* name);
+  int  newChannelConv(int chan_idx, const char* name);   // a channel just added: a fresh chat
   int  findOrAddContactConv(const ContactInfo& c);
   void refreshChannels();
   void addMsg(int conv, bool out, const char* sender, const char* text, uint32_t ts, uint32_t ack, uint8_t status, bool quiet = false);

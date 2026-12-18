@@ -304,7 +304,7 @@ void UITask::joinChannelFromText(const char* text) {
   int idx = the_mesh.uiAddChannel(name, secret);
   if (idx == -2) { toast("Already joined"); return; }
   if (idx < 0) { toast("No free channel slots (16)"); return; }
-  findOrAddChannelConv(idx, name);
+  newChannelConv(idx, name);
   historyChanged();
   char t[48]; snprintf(t, sizeof(t), "Joined %s", name);
   toast(t);
@@ -358,7 +358,7 @@ void UITask::addChannel(const uint8_t* secret, bool generated) {
   int idx = the_mesh.uiAddChannel(_new_ch_name, secret);
   if (idx == -2) { toast("You already have a channel with this key"); show(SydScreen::Chats); return; }
   if (idx < 0) { toast("No free channel slots (16)"); show(SydScreen::Chats); return; }
-  findOrAddChannelConv(idx, _new_ch_name);
+  newChannelConv(idx, _new_ch_name);
   historyChanged();
   toast(generated ? "Channel created \xE2\x80\x94 share its key" : _new_ch_name[0] == '#' ? "Joined hashtag channel" : "Channel added");
   _info_chan = idx;

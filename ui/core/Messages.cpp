@@ -27,6 +27,18 @@ int UITask::findOrAddChannelConv(int chan_idx, const char* name) {
   return free_i;
 }
 
+// A channel just added in slot chan_idx: its own empty chat. A chat still filed under that slot (a channel
+// removed from another app or device, while this one wasn't looking) belongs to the old channel, not this one.
+int UITask::newChannelConv(int chan_idx, const char* name) {
+  for (int i = 0; i < SYD_MAX_CONVS; i++)
+    if (_convs[i].used && _convs[i].is_channel && _convs[i].chan_idx == chan_idx) {
+      clearConversation(i);
+      _convs[i].used = 0;
+      if (_open_conv == i) _open_conv = -1;
+    }
+  return findOrAddChannelConv(chan_idx, name);
+}
+
 int UITask::findOrAddContactConv(const ContactInfo& ci) {
   int free_i = -1, oldest = -1;
   for (int i = 0; i < SYD_MAX_CONVS; i++) {

@@ -470,9 +470,21 @@ bool MyMesh::start(const char* app_name, NodePrefs* prefs, std::string* err) {
       _pkt.path_len = _pkt.direct ? 0 : uint8_t(m.path_len & 63);
       if (m.channel) {
         int k = findChannelByIdx(m.chan_idx);
-        ChannelDetails cd;
-        if (k >= 0) cd = _channels[k]; else { memset(&cd, 0, sizeof(cd)); strcpy(cd.name, "Unknown"); }
-        _listener->onChannelMessageRecv(&_pkt, cd, m.text.c_str());
+        if (k >= 0) { ChannelDetails cd = _channels[k]; _listener->onChannelMessageRecv(&_pkt, cd, m.text.c_str()); }
+        else if (m.chan_idx < MAX_GROUP_CHANNELS) {   // a channel added on the node since we loaded the list (another app)
+          _c.getChannel(m.chan_idx, [this, m](const Channel* ch, int e) {
+            storeChannel(m.chan_idx, ch, e);
+            defer([this, m]() {
+              int k = findChannelByIdx(m.chan_idx);
+              if (!_listener || k < 0) return;   // still nothing there: no chat to put it in
+              _pkt.snr = m.snr; _pkt.sent_ts = m.sender_ts;
+              _pkt.direct = m.path_len == 0xFF;
+              _pkt.path_len = _pkt.direct ? 0 : uint8_t(m.path_len & 63);
+              ChannelDetails cd = _channels[k];
+              _listener->onChannelMessageRecv(&_pkt, cd, m.text.c_str());
+            });
+          });
+        }
       } else {
         ContactInfo* ci = lookupContactByPubKey(m.pub_prefix.data(), 6);
         ContactInfo anon;
@@ -550,6 +562,16 @@ bool MyMesh::start(const char* app_name, NodePrefs* prefs, std::string* err) {
   return _connected;
 }
 
+void MyMesh::storeChannel(int i, const meshsyd::Channel* ch, int e) {
+  if (i < 0 || i >= MAX_GROUP_CHANNELS) return;
+  _chan_used[i] = !e && ch && !ch->name.empty();
+  memset(&_channels[i], 0, sizeof(_channels[i]));
+  if (!_chan_used[i]) return;
+  strncpy(_channels[i].name, ch->name.c_str(), sizeof(_channels[i].name) - 1);
+  memcpy(_channels[i].channel.secret, ch->secret.data(), 16);
+  mesh::Utils::sha256(_channels[i].channel.hash, PATH_HASH_SIZE, _channels[i].channel.secret, 16);
+}
+
 void MyMesh::loadChannels() {
   int n = _c.device().max_channels ? _c.device().max_channels : MAX_GROUP_CHANNELS;
   if (n > MAX_GROUP_CHANNELS) n = MAX_GROUP_CHANNELS;
@@ -557,12 +579,7 @@ void MyMesh::loadChannels() {
   for (int i = 0; i < n; i++) {
     _c.getChannel(uint8_t(i), [this, i, left](const Channel* ch, int e) {
       (*left)--;
-      _chan_used[i] = !e && ch && !ch->name.empty();
-      memset(&_channels[i], 0, sizeof(_channels[i]));
-      if (!_chan_used[i]) return;
-      strncpy(_channels[i].name, ch->name.c_str(), sizeof(_channels[i].name) - 1);
-      memcpy(_channels[i].channel.secret, ch->secret.data(), 16);
-      mesh::Utils::sha256(_channels[i].channel.hash, PATH_HASH_SIZE, _channels[i].channel.secret, 16);
+      storeChannel(i, ch, e);
     });
   }
   uint32_t end = millis() + 15000;

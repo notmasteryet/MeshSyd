@@ -341,12 +341,17 @@ void UITask::dmReceived(mesh::Packet* pkt, const ContactInfo& from, uint32_t sen
 }
 
 void UITask::onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& cd, const char* text) {
+  // Which of our channels: by its key, among the slots in use. Not by the 1-byte hash (two channels can share
+  // it, and every empty slot has one too), and never a guess: a message filed under the wrong slot shows up in
+  // whatever channel is added there later.
   int idx = -1;
-  for (int i = 0; i < MAX_GROUP_CHANNELS; i++) {
+  for (int i = 0; cd.name[0] && i < MAX_GROUP_CHANNELS; i++) {
     ChannelDetails x;
-    if (the_mesh.getChannel(i, x) && memcmp(x.channel.hash, cd.channel.hash, sizeof(x.channel.hash)) == 0) { idx = i; break; }
+    if (the_mesh.getChannel(i, x) && x.name[0] && memcmp(x.channel.secret, cd.channel.secret, sizeof(x.channel.secret)) == 0) { idx = i; break; }
   }
-  int k = findOrAddChannelConv(idx < 0 ? 0 : idx, cd.name);
+  if (idx < 0) { Serial.printf("MeshSyd: channel message on an unknown channel '%s' dropped\n", cd.name); return; }
+  int k = findOrAddChannelConv(idx, cd.name);
+  if (k < 0) return;
   // channel text arrives as "Sender: message"
   char sender[24] = "";
   const char* body = text;

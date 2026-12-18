@@ -198,6 +198,7 @@ private:
   void forget(const uint8_t* pub_key);
   void refreshContacts();
   void loadChannels();
+  void storeChannel(int i, const meshsyd::Channel* ch, int e);   // one GET_CHANNEL answer into our copy
   int  findChannelByIdx(int idx);
   static void toInfo(const meshsyd::Contact& c, ContactInfo& ci);
 
