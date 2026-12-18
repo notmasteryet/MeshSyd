@@ -287,7 +287,9 @@ static inline uint32_t noise_color(int nf, float bw_khz) {
   float excess = nf - thermal;
   return excess <= 6.0f ? C_GREEN : excess <= 15.0f ? C_AMBER_TXT : C_RED;
 }
-// ---- sparklines: a LogSeries as a tiny line, now at the right, time on a log scale (15 s .. 2 days) ----
+// ---- sparklines: a LogSeries as a tiny line, now at the right, time on a log scale (back to 2 days) ----
+// x = log(1 + age/A0) / log(1 + 2 days/A0). A0 = 866 s puts 8 h at 2/3 of the width (the last hours are what
+// you look at; 1 h at ~31 %, 4 h ~54 %, 24 h ~87 %); the left third is 8 h .. 2 days.
 // Each segment takes the colour of its value (noise: quiet / raised / interference; battery: ok / low).
 enum SparkKind : uint8_t { SPARK_NOISE, SPARK_BATT };
 struct SparkCtx { const LogSeries* s; uint8_t kind; float bw; };
@@ -315,7 +317,7 @@ static void spark_draw_cb(lv_event_t* e) {
   // battery 3.3..4.2 V (empty .. full, as batt_percent); values outside sit on the edge
   int lo = c->kind == SPARK_NOISE ? -125 : 3300, hi = c->kind == SPARK_NOISE ? -85 : 4200, n = 0;
   c->s->each([&](const LogSeries::E& x) { (void)x; n++; });
-  const float A0 = 15.0f, SPAN = 2 * 86400.0f, LOGS = logf(1.0f + SPAN / A0);
+  const float A0 = 866.0f, SPAN = 2 * 86400.0f, LOGS = logf(1.0f + SPAN / A0);
   uint32_t now = millis() / 1000;
   lv_draw_line_dsc_t d; lv_draw_line_dsc_init(&d);
   d.width = DPS(1) > 1 ? DPS(1) + 1 : 1;   // a touch heavier when scaled up
