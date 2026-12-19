@@ -56,6 +56,8 @@ Measured on VBAT (bench supply, no USB): ~45 mA awake, ~12 mA dark, with short b
   interrupt level-triggered, and a held button fired it continuously (a reset on every press).
 - The radio's DIO1 is checked by level after every pass (`RadioLibWrapper::pollIrqPin`, fork `a7d8c13f`): an
   edge while asleep is missed by the GPIO interrupt. A packet waits in the radio until the next pass.
+- Battery: light sleep powers the ADC down and its first conversions after waking are garbage; the read warms it
+  up (8 discarded conversions), takes a trimmed mean of 24 and smooths across reads.
 - Debug builds print the power locks every minute (`S3EPD: power modes`); `pcnt`, `ui` and `usb_serial_jtag`
   held while dark mean no sleep.
 - Left as is: the radio's boosted receive gain (~0.7 mA, ~2 dB sensitivity); the radio listens all the time
@@ -94,6 +96,6 @@ cycle; 2 dBm got out once) and the noise floor read ~16 dB high: a few ground co
 
 ## Open
 
-- Battery reads 0 mV (the VBAT divider was marked DNP in the schematic).
+
 - Knob direction not checked (`ENC_REVERSE`).
 - A mono theme; dialogs' dimmed backdrop thresholds oddly.
