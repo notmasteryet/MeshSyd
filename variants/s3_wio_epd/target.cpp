@@ -41,8 +41,11 @@ static esp_pm_lock_handle_t s_ui_lock = nullptr;
 static esp_err_t s_pm_err = ESP_OK;
 static bool s_ui_held = false;
 
+void meshsyd_encoder_power(bool on);   // ui/pocket/UIPocket.cpp: the pulse counter's power lock blocks light sleep
+
 void meshsyd_power_ui_active(bool on) {   // ui/core/Core.cpp: screen on = awake, dark = may sleep
   if (!s_ui_lock || on == s_ui_held) return;
+  meshsyd_encoder_power(on);
   if (on) esp_pm_lock_acquire(s_ui_lock); else esp_pm_lock_release(s_ui_lock);
   s_ui_held = on;
 }
@@ -50,17 +53,14 @@ void meshsyd_power_ui_active(bool on) {   // ui/core/Core.cpp: screen on = awake
 void S3EpdBoard::powerBegin() {
   esp_pm_config_t pm = {};
   pm.max_freq_mhz = 80;
-  pm.min_freq_mhz = 40;   // the crystal
+  pm.min_freq_mhz = 80;   // no frequency switching (it crashed: interrupt WDT in the PM ISR hook); sleep is the saving
   pm.light_sleep_enable = true;
   esp_err_t e = s_pm_err = esp_pm_configure(&pm);
   esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "ui", &s_ui_lock);
   meshsyd_power_ui_active(true);   // the screen starts on
-  // Wake sources while dark (polled pins only: a GPIO wake sets the pin's interrupt type to a level).
-  gpio_wakeup_enable((gpio_num_t)PIN_USER_BTN, GPIO_INTR_LOW_LEVEL);
-#ifdef PIN_ENC_BTN
-  gpio_wakeup_enable((gpio_num_t)PIN_ENC_BTN, GPIO_INTR_LOW_LEVEL);
-#endif
-  esp_sleep_enable_gpio_wakeup();
+  // No GPIO wake for the buttons and the knob: gpio_wakeup_enable() makes the pin's interrupt level-triggered, and a
+  // held button then fired it continuously (interrupt watchdog reset on every press). While dark the main loop
+  // wakes every 100 ms anyway (its delay) and polls them; the knob shows as a change of its A/B levels.
   (void)e;
 }
 
@@ -68,13 +68,18 @@ void S3EpdBoard::loop() {
 #ifdef MESH_DEBUG
   static bool said = false;   // once USB is up (the boot-time print is lost)
   if (!said && millis() > 8000) { said = true; Serial.printf("S3EPD: light sleep %s\n", s_pm_err == ESP_OK ? "on" : esp_err_to_name(s_pm_err)); }
+  // Every minute: time in each power mode since boot and the locks (CONFIG_PM_PROFILING). Run on battery, plug USB
+  // back in (a USB host keeps it awake), read the totals.
+  static uint32_t next_dump = 60000;
+  if (millis() > next_dump) {
+    next_dump = millis() + 60000;
+    char* buf = nullptr; size_t len = 0;
+    FILE* f = open_memstream(&buf, &len);
+    if (f) { esp_pm_dump_locks(f); fclose(f); Serial.printf("S3EPD: power modes since boot:\n%s", buf); free(buf); }
+  }
 #endif
   // The DIO1 edge interrupt misses edges while asleep; the pin stays high until the packet is read.
   radio_driver.pollIrqPin(P_LORA_DIO_1);
-#ifdef PIN_ENC_A
-  // The knob: wake when encoder A leaves its current level (re-armed every pass).
-  gpio_wakeup_enable((gpio_num_t)PIN_ENC_A, gpio_get_level((gpio_num_t)PIN_ENC_A) ? GPIO_INTR_LOW_LEVEL : GPIO_INTR_HIGH_LEVEL);   // IDF read: the pulse counter owns the pin
-#endif
 }
 #endif
 

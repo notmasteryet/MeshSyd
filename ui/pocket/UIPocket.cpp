@@ -114,9 +114,35 @@ static void encoder_init() {
   pinMode(PIN_ENC_BTN, INPUT_PULLUP);
 }
 
+#ifdef MESHSYD_LIGHT_SLEEP
+// The pulse-counter driver holds an APB_FREQ_MAX power lock while the unit is enabled, which blocks light sleep
+// entirely: while dark the unit is off, and a turn shows as a change of the A/B levels (polled by the main loop).
+// The variant calls this as the screen goes dark / wakes.
+static bool g_enc_paused = false;
+static int g_enc_ab = 0;
+static int enc_ab() { return gpio_get_level((gpio_num_t)PIN_ENC_A) | (gpio_get_level((gpio_num_t)PIN_ENC_B) << 1); }
+void meshsyd_encoder_power(bool on) {
+  if (!g_pcnt || on == !g_enc_paused) return;
+  if (on) {
+    pcnt_unit_enable(g_pcnt);
+    pcnt_unit_start(g_pcnt);
+    pcnt_unit_get_count(g_pcnt, &g_enc_last);
+    g_enc_paused = false;
+  } else {
+    pcnt_unit_stop(g_pcnt);
+    pcnt_unit_disable(g_pcnt);
+    g_enc_ab = enc_ab();
+    g_enc_paused = true;
+  }
+}
+#endif
+
 // whole detents turned since the last call (+ = clockwise, flip with ENC_REVERSE)
 static int encoder_steps() {
   if (!g_pcnt) return 0;
+#ifdef MESHSYD_LIGHT_SLEEP
+  if (g_enc_paused) return enc_ab() != g_enc_ab ? 1 : 0;   // a turn while dark (polled every 100 ms): only wakes (the waking input is swallowed)
+#endif
   int c = 0;
   pcnt_unit_get_count(g_pcnt, &c);
   int d = c - g_enc_last;
@@ -2152,7 +2178,8 @@ void UITask::loop() {
 #if defined(MESHSYD_LIGHT_SLEEP)
   // Dark: long pauses, so the chip light-sleeps between passes (a packet waits in the radio; with a phone
   // connected, shorter, so its frames flow). Screen on: the chip is held awake anyway.
-  delay(_screen_on || _wake_pending ? 1 : bleConnected() ? 10 : 50);
+  // 100 ms: still catches a knob press or turn (polled) and costs ~1-2 mA less than 50.
+  delay(_screen_on || _wake_pending ? 1 : bleConnected() ? 10 : 100);
 #elif defined(MESHSYD_EPD)
   delay(1);   // e-paper: always (a 1 ms pause is nothing next to a refresh); the idle task halts the CPU between events
 #else

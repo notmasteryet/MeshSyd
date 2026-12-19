@@ -233,6 +233,11 @@ void setup() {
     ble_name = the_mesh.getNodePrefs()->ble_name;
   }
   bluetooth_interface.begin((const char *) prefix, ble_name, the_mesh.getBLEPin());
+#if defined(MESHSYD_BLE_ADV_MS) && defined(ESP32) && !defined(MESHSYD_NIMBLE)
+  // power: a slower advert (units of 0.625 ms); the Bluedroid advertising object keeps it across restarts
+  BLEDevice::getAdvertising()->setMinInterval(MESHSYD_BLE_ADV_MS * 8 / 10);
+  BLEDevice::getAdvertising()->setMaxInterval(MESHSYD_BLE_ADV_MS * 16 / 10);
+#endif
 #ifdef MESHSYD_BLE_STREAM
   static MeshSydBleStream ble_stream(bluetooth_interface);   // MeshSyd: stream mode for Android 4.4 (MTU 23)
   interface_manager.addInterface(InterfaceType::Bluetooth, &ble_stream);

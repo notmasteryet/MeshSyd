@@ -42,12 +42,24 @@ changes (~3 min with the downloads cached, 10-20 min from scratch), then runs pi
 
 ## Power
 
-- CPU 80 MHz; Bluetooth advertises every 0.5-1 s while no phone is connected.
+Measured on VBAT (bench supply, no USB): ~45 mA awake, ~12 mA dark, with short blips at each Bluetooth advert.
+
+- CPU fixed at 80 MHz. Frequency switching (down to 40 MHz when idle) crashed: interrupt watchdog in the
+  power manager's ISR hook.
+- Bluetooth (Bluedroid) advertises every 1-2 s while no phone is connected (`MESHSYD_BLE_ADV_MS`).
 - Automatic light sleep while "dark" (the screen-off timeout ran out: on e-paper the picture stays and keeps
-  updating; with the timeout at Never it never sleeps). Wakes on the knob, its button, BOOT and radio events;
-  BLE keeps advertising and connections. With the screen on (and while a USB host is connected) it stays awake.
-- The radio's DIO1 is checked by level after every wake (`RadioLibWrapper::pollIrqPin`, a fork patch): an edge
-  while asleep is missed by the GPIO interrupt.
+  updating; with the timeout at Never it never sleeps). With the screen on, and while a USB host is connected,
+  it stays awake.
+- While dark the knob's pulse counter is off: its driver holds a power lock that blocks light sleep. The main
+  loop runs every 100 ms (10 with a phone connected) and polls the knob (as a change of its A/B levels), its
+  button and BOOT; the first input only wakes. No GPIO wake for them: `gpio_wakeup_enable()` makes the pin's
+  interrupt level-triggered, and a held button fired it continuously (a reset on every press).
+- The radio's DIO1 is checked by level after every pass (`RadioLibWrapper::pollIrqPin`, fork `a7d8c13f`): an
+  edge while asleep is missed by the GPIO interrupt. A packet waits in the radio until the next pass.
+- Debug builds print the power locks every minute (`S3EPD: power modes`); `pcnt`, `ui` and `usb_serial_jtag`
+  held while dark mean no sleep.
+- Left as is: the radio's boosted receive gain (~0.7 mA, ~2 dB sensitivity); the radio listens all the time
+  (~5.5 mA of the 12).
 
 ## E-paper
 
