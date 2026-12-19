@@ -50,6 +50,9 @@ public:
   void requestFull() { xSemaphoreTake(_mx, portMAX_DELAY); _full_req = true; xSemaphoreGive(_mx); }
   void sleep();                                        // screen off: picture stays, a full refresh first if ghosted
   void wake() {}
+  // Before the chip's deep sleep: let the pending frame finish (the picture stays without power), stop the task,
+  // then the controller's own deep sleep (a reset wakes it, which begin() does after the board wakes).
+  void shutdown();
   bool busy() const { return _refreshing; }
 
   // RGB565 -> black? MeshSyd's palette is dark (light text on dark cards): inverted, then thresholded, so

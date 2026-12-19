@@ -167,13 +167,12 @@ static void wheel_turn(int steps);
 static void wheel_press();
 static void wheel_hold();
 static void clear_chat_modal(int conv, bool from_list = false);
-static void flood_advert_modal();
 static void route_modal(const char* text);
 static void perms_modal();
 static uint8_t g_route = SYD_ROUTE_AUTO;   // route for the next typed message (set by route_modal)
 
 // Holding the knob runs the focused item's other action, if it has one: delete a message, clear a chat,
-// message a contact, flood an advert. (Back is the BOOT button.)
+// message a contact. (Back is the BOOT button.)
 static void on_hold(lv_obj_t* o, lv_event_cb_t cb, void* ud = nullptr) {
   hold_mark(o);
   lv_obj_add_event_cb(o, cb, LV_EVENT_LONG_PRESSED, ud);   // LVGL never sends it itself: presses are reported on release
@@ -685,6 +684,7 @@ void UITask::buildHome() {
   char b[16]; snprintf(b, sizeof(b), "%d%%", pct);
   small(sb, b, C_TXT2);
   label(sb, I_BATT[pct > 87 ? 4 : pct > 62 ? 3 : pct > 37 ? 2 : pct > 12 ? 1 : 0], &icons_14, pct > 20 ? C_GREEN : C_RED);
+  bool short_scr = SH() < 150;   // e-paper, 128 px
 
   lv_obj_t* main = row(root, 1, 8);
   lv_obj_set_flex_grow(main, 1);
@@ -725,7 +725,7 @@ void UITask::buildHome() {
   // right: unread, stats, advert
   lv_obj_t* right = col(main, 1, LV_SIZE_CONTENT, 5);
   lv_obj_set_flex_grow(right, 1);
-  lv_obj_t* card = row(right, 32, 6);
+  lv_obj_t* card = row(right, short_scr ? 26 : 32, 6);
   lv_obj_set_style_radius(card, DPS(8), 0);
   lv_obj_set_style_pad_hor(card, DPS(8), 0);
   lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
@@ -788,15 +788,7 @@ void UITask::buildHome() {
     if (i == 2) { g_noise_lbl = vl; g_noise_shown = nf; }
   }
 
-  lv_obj_t* adv = row(right, 28, 6);
-  lv_obj_set_style_bg_color(adv, lv_color_hex(C_ACCENT), 0);
-  lv_obj_set_style_bg_opa(adv, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(adv, DPS(8), 0);
-  lv_obj_set_flex_align(adv, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  focusable(adv, [](lv_event_t* e) { g_ui->sendAdvert(); }, nullptr, F_RING_W);
-  on_hold(adv, [](lv_event_t* e) { flood_advert_modal(); });   // press: nearby (zero hop); hold: whole mesh
-  label(adv, I_BULLHORN, &icons_14, C_ACC_INK);
-  label(adv, "Send advert", &F12B, C_ACC_INK);
+  // (No advert button: Contacts -> the tower icon -> Share my contact sends it, nearby or to the whole mesh.)
 
   // radio parameters
   char bw[12];
@@ -1091,7 +1083,7 @@ void UITask::buildContacts() {
     idx[j + 1] = vi; mod[j + 1] = vm;
   }
   if (n == 0) {
-    lv_obj_t* e = label(list, _ct_search[0] ? "No contact matches." : "Nobody heard yet. Send an advert from Home.", &F12, C_TXT3);
+    lv_obj_t* e = label(list, _ct_search[0] ? "No contact matches." : "Nobody heard yet. Share your contact (the tower icon above).", &F12, C_TXT3);
     lv_obj_set_style_pad_top(e, DPS(16), 0);
   }
   lv_obj_t* first = nullptr;
@@ -1716,15 +1708,6 @@ static void perms_modal() {
   lv_group_focus_obj(focus);
 }
 
-// Home: hold Send advert = the whole mesh (flood), after asking.
-static void flood_advert_modal() {
-  lv_obj_t* card = modal_card("Advert to the whole mesh?", 250);
-  lv_obj_t* nl = small(card, "Flooded through every repeater. A press on Send advert reaches nearby nodes only.", C_TXT2);
-  lv_label_set_long_mode(nl, LV_LABEL_LONG_WRAP);
-  lv_obj_set_width(nl, lv_pct(100));
-  confirm_row(card, "Flood", [](lv_event_t* e) { g_ui->shareMe(true); }, nullptr, false);
-}
-
 static lv_obj_t* g_time_lbl = nullptr;
 static lv_obj_t* g_tz_lbl = nullptr;
 static void time_refresh_label() {
@@ -1881,6 +1864,9 @@ void UITask::buildSettings() {
   char about[40];
   snprintf(about, sizeof(about), "MeshSyd " MESHSYD_VERSION " \xC2\xB7 %u mV", getBattMilliVolts());
   settings_row(list, I_INFO, C_TXT2, "About", about, [](lv_event_t* e) { g_ui->show(SydScreen::About); });
+#ifdef MESHSYD_DEEP_SLEEP
+  settings_row(list, I_POWER, C_RED, "Sleep", "BOOT wakes", [](lv_event_t* e) { g_ui->sleepNow(); });
+#endif
   lv_group_focus_obj(first);
 }
 
@@ -2162,6 +2148,32 @@ void UITask::buildAbout() {
   if (first) lv_group_focus_obj(first);
 }
 
+#ifdef MESHSYD_DEEP_SLEEP
+// Sleep: Settings -> Sleep, or BOOT held 10 s. Contacts saved, the logo and how to wake drawn (e-paper keeps it
+// without power), then the board's deep sleep: radio, BLE and screen off, a few uA. BOOT wakes it: a restart.
+void meshsyd_deep_sleep();   // variant target.cpp
+static void sleep_now(const char* name) {
+  the_mesh.uiFlushContacts();
+  close_modal();
+  lv_obj_t* root = screen_root();
+  lv_obj_set_flex_align(root, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_row(root, DPS(6), 0);
+  lv_obj_t* logo = box(root, 44, 44, C_ACC_SOFT, 12);
+  lv_obj_center(label(logo, I_TOWER, &icons_18, C_ACCENT));
+  label(root, name, &F16B, C_TXT);
+  small(root, "Sleeping \xC2\xB7 press BOOT to wake", C_TXT2);
+  display.forceFullRefresh();
+  lv_refr_now(NULL);
+  while (digitalRead(PIN_USER_BTN) == LOW) delay(20);   // released first, or the held button wakes it at once
+  delay(50);
+  meshsyd_deep_sleep();
+}
+#endif
+
+#ifdef MESHSYD_DEEP_SLEEP
+void UITask::sleepNow() { sleep_now(_node_prefs->node_name); }
+#endif
+
 static void splash() {
   lv_obj_t* root = screen_root();
   lv_obj_set_flex_align(root, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -2235,6 +2247,17 @@ void UITask::loop() {
   lv_timer_handler();
   unsigned long now = millis();
   ledLoop(now);
+
+#ifdef MESHSYD_DEEP_SLEEP
+  // BOOT held 10 s: sleep (a hint from 3 s on; the usual hold has gone Home by then)
+  static uint32_t boot_down = 0;
+  static bool hinted = false;
+  if (digitalRead(PIN_USER_BTN) == LOW) {
+    if (!boot_down) boot_down = now ? now : 1;
+    else if (now - boot_down >= 10000) { boot_down = 0; hinted = false; sleepNow(); }
+    else if (!hinted && now - boot_down >= 3000) { hinted = true; wake(); toast("Keep holding to sleep"); }
+  } else { boot_down = 0; hinted = false; }
+#endif
 
   // BOOT button: click = back (on Home: screen off; when dark: wake), hold = wake and go Home
   int ev = user_btn.check();

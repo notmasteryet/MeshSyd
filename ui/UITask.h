@@ -642,6 +642,9 @@ public:
   void toggleFavourite();                           // the contact on ContactDetail (flags bit 0, shared with the app)
   static bool channelIsPublic(const ChannelDetails& cd);   // Public or a #hashtag channel: nothing to share
   void toast(const char* text);
+#ifdef MESHSYD_DEEP_SLEEP
+  void sleepNow();   // deep sleep until BOOT (e-paper board)
+#endif
   // A toast shown at once, before something that blocks the loop (repeater mode: a console change waits up to
   // seconds for the node to save it). Host only; elsewhere a plain toast.
   void busy(const char* text);

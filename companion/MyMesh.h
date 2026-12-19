@@ -186,6 +186,7 @@ protected:
 public:
   // On-device UI helpers (MeshSyd): same effect as the app's CMD_RESET_PATH / CMD_REMOVE_CONTACT / CMD_SEND_TRACE_PATH
   bool uiResetPath(const uint8_t* pub_key);
+  void uiFlushContacts() { if (dirty_contacts_expiry) { saveContacts(); dirty_contacts_expiry = 0; } }   // before sleep
   int  uiAddChannel(const char* name, const uint8_t* secret16);   // returns slot or -1 (-2 = key already used)
   bool uiRemoveChannel(int idx);
   int  uiAddContact(const char* name, const uint8_t* pub_key, uint8_t type);   // 1 ok, 0 table full, -1 exists

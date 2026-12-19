@@ -50,7 +50,24 @@ void meshsyd_power_ui_active(bool on) {   // ui/core/Core.cpp: screen on = awake
   s_ui_held = on;
 }
 
+// ---- deep sleep (Settings -> Sleep, or BOOT held 10 s): about everything off, BOOT wakes it (a restart) ----
+#include <driver/rtc_io.h>
+void meshsyd_deep_sleep() {
+  display.shutdown();                      // the sleep picture is up; the panel keeps it without power
+  digitalWrite(PIN_STATUS_LED, LOW);
+  radio_driver.powerOff();                 // SX1262 sleep
+  digitalWrite(P_LORA_NSS, HIGH);          // ... and kept deselected while the S3 is off
+  rtc_gpio_hold_en((gpio_num_t)P_LORA_NSS);
+  Serial.flush();
+  esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
+  rtc_gpio_pullup_en((gpio_num_t)PIN_USER_BTN);
+  rtc_gpio_pulldown_dis((gpio_num_t)PIN_USER_BTN);
+  esp_sleep_enable_ext0_wakeup((gpio_num_t)PIN_USER_BTN, 0);   // BOOT pressed (low)
+  esp_deep_sleep_start();
+}
+
 void S3EpdBoard::powerBegin() {
+  rtc_gpio_hold_dis((gpio_num_t)P_LORA_NSS);   // after waking from deep sleep: give the radio's select back
   esp_pm_config_t pm = {};
   pm.max_freq_mhz = 80;
   pm.min_freq_mhz = 80;   // no frequency switching (it crashed: interrupt WDT in the PM ISR hook); sleep is the saving

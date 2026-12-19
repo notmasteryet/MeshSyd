@@ -87,6 +87,17 @@ void EpdSSD1680::draw(int x1, int y1, int x2, int y2, const uint16_t* px, bool l
   if (last && _th) xTaskNotifyGive(_th);
 }
 
+void EpdSSD1680::shutdown() {
+  uint32_t t0 = millis();
+  for (int quiet = 0; quiet < 3 && millis() - t0 < 8000; ) {   // idle for 3 looks in a row (no frame between)
+    quiet = (_dirty || _refreshing) ? 0 : quiet + 1;
+    delay(50);
+  }
+  if (_th) vTaskSuspend(_th);
+  powerOff();
+  cmdData(C_DEEP_SLEEP, { 0x01 });   // mode 1
+}
+
 void EpdSSD1680::sleep() {
   _sleep_req = true;
   if (_th) xTaskNotifyGive(_th);

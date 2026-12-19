@@ -24,6 +24,7 @@ public:
   void drawArea(int x1, int y1, int x2, int y2, const uint16_t* px, bool last) { _epd.draw(x1, y1, x2, y2, px, last); }
   void forceFullRefresh() override { _epd.requestFull(); }
   bool isEink() override { return true; }
+  void shutdown() { _epd.shutdown(); }
 
   bool isOn() override { return _on; }
   void turnOn() override { _on = true; }
