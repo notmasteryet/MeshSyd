@@ -1,4 +1,5 @@
-// MeshSyd pocket view: Waveshare ESP32-C6-LCD-1.47 (ST7789 320x172 landscape) + rotary encoder.
+// MeshSyd pocket view: Waveshare ESP32-C6-LCD-1.47 (ST7789 320x172 landscape) + rotary encoder; also the
+// s3-wio-lora board's 2.9" e-paper (296x128, MESHSYD_EPD: POCKET_PANEL_W/H, 1-bit fonts, slower live labels).
 // Turn = move focus, press = select, hold the knob = the focused item's other action (on_hold()).
 // BOOT: click = back (on Home: screen off; when dark: wake), hold = Home.
 // Data and mesh logic live in ../core/ (shared with the CYD touch view).
@@ -10,8 +11,20 @@
 #include "driver/gpio.h"
 
 // The panel (display driver only; the layout uses SW()/SH() from meshsyd_ui.h).
-#define PANEL_W 320
-#define PANEL_H 172
+#ifndef POCKET_PANEL_W
+  #define POCKET_PANEL_W 320
+  #define POCKET_PANEL_H 172
+#endif
+#define PANEL_W POCKET_PANEL_W
+#define PANEL_H POCKET_PANEL_H
+// How often live values are redrawn: every redraw that changes pixels is a panel refresh on e-paper.
+#ifdef MESHSYD_EPD
+  #define LIVE_LABELS_MS 30000   // noise / RX labels
+  #define SPARK_MS       60000   // noise sparkline
+#else
+  #define LIVE_LABELS_MS 1000
+  #define SPARK_MS       5000
+#endif
 // The panel has rounded corners: text and icons stay this far from the left/right edges.
 #ifndef POCKET_CORNER
   #define POCKET_CORNER 18
@@ -35,7 +48,14 @@ static lv_obj_t* g_modal = nullptr;
 static lv_group_t* g_grp = nullptr;
 static bool g_typing = false;          // Compose: character wheel instead of quick replies
 static int  g_focus_keep = -1;         // focus index to restore after a rebuild of the same screen
-static void close_modal() { if (g_modal) { lv_obj_del(g_modal); g_modal = nullptr; } }
+// E-paper: a new screen or a dialog opening/closing gets a full refresh (clean, no ghost of the old layout);
+// changes within a screen (focus, values) stay partial.
+static inline void epd_full() {
+#ifdef MESHSYD_EPD
+  display.forceFullRefresh();
+#endif
+}
+static void close_modal() { if (g_modal) { lv_obj_del(g_modal); g_modal = nullptr; epd_full(); } }
 // Called by the core after a dialog action (e.g. share advert): close it and give the screen its focus back.
 void close_modal_ext() { if (g_modal) { close_modal(); if (g_ui) g_ui->show(g_ui->screen()); } }
 static void share_me_modal();
@@ -52,11 +72,16 @@ static lv_disp_drv_t disp_drv;
 static lv_indev_drv_t indev_drv;
 
 static void flush_cb(lv_disp_drv_t* drv, const lv_area_t* a, lv_color_t* px) {
+#ifdef MESHSYD_EPD
+  // into the e-paper's 1-bit frame; its own task refreshes the panel once the frame is complete
+  display.drawArea(a->x1, a->y1, a->x2, a->y2, &px->full, lv_disp_flush_is_last(drv));
+#else
   uint32_t w = a->x2 - a->x1 + 1, h = a->y2 - a->y1 + 1;
   auto* gfx = display.gfx();
   gfx->startWrite();
   gfx->pushImage(a->x1, a->y1, w, h, (lgfx::swap565_t*)&px->full);
   gfx->endWrite();
+#endif
   lv_disp_flush_ready(drv);
 }
 
@@ -246,7 +271,8 @@ static void scroll_list(lv_obj_t* o) {
 
 // Left icon rail for the four top-level screens. Icons sit in the middle band, clear of the corners.
 static void rail(lv_obj_t* parent, SydScreen active, int unread) {
-  lv_obj_t* r = col(parent, RAIL_W, lv_pct(100), 6);
+  bool short_scr = SH() < 150;   // e-paper 128 px: 4 x 30 + gaps would overflow and clip the top/bottom items
+  lv_obj_t* r = col(parent, RAIL_W, lv_pct(100), short_scr ? 3 : 6);
   lv_obj_set_style_bg_color(r, lv_color_hex(C_CARD), 0);
   lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0);
   lv_obj_set_style_border_side(r, LV_BORDER_SIDE_RIGHT, 0);
@@ -257,7 +283,7 @@ static void rail(lv_obj_t* parent, SydScreen active, int unread) {
     { SydScreen::Home, I_HOME }, { SydScreen::Chats, I_CHAT }, { SydScreen::Contacts, I_USERS }, { SydScreen::Settings, I_SLIDERS } };
   for (auto& t : tabs) {
     bool on = t.s == active;
-    lv_obj_t* b = box(r, 32, 30, on ? C_ACC_SOFT : 0, 8, on);
+    lv_obj_t* b = box(r, 32, short_scr ? 26 : 30, on ? C_ACC_SOFT : 0, 8, on);
     focusable(b, nav_cb, (void*)(intptr_t)t.s);
     lv_obj_center(label(b, t.icon, &icons_18, on ? C_ACCENT : C_TXT2));
     if (t.s == SydScreen::Chats && unread > 0) {
@@ -341,8 +367,11 @@ void UITask::toast(const char* text) {
   _toast_until = millis() + 1800;
 }
 
-// ---- message LED: one NeoPixel on GPIO8 ----
+// ---- message LED: one NeoPixel on GPIO8 (pocket), or a single-colour LED (PIN_STATUS_LED: any colour = on) ----
 void UITask::ledSet(uint8_t color) {
+#if !defined(PIN_NEOPIXEL) && defined(PIN_STATUS_LED)
+  digitalWrite(PIN_STATUS_LED, color ? HIGH : LOW);
+#endif
 #ifdef PIN_NEOPIXEL
   uint8_t r = (color & LED_RED) ? 48 : 0;
   uint8_t g = (color == LED_AMBER) ? 14 : (color & LED_GREEN) ? 36 : 0;
@@ -605,7 +634,8 @@ void UITask::buildHome() {
   lv_obj_set_flex_align(main, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
 
   // left: watch face
-  lv_obj_t* left = col(main, 132, LV_SIZE_CONTENT, 1);
+  bool narrow = SW() < 310;   // e-paper 296 px: the stats column needs the room (the clock is ~111 px there)
+  lv_obj_t* left = col(main, narrow ? 116 : 132, LV_SIZE_CONTENT, 1);
   char hm[12]; const char* ap;   // 12-hour: AM/PM goes in front of the date (the column is full)
   fmt_hm_parts(clock_valid() ? now_epoch() : 0, hm, sizeof(hm), &ap);
   lv_obj_t* clk = label(left, hm, &inter_46b, the_mesh.clock_trusted ? C_TXT : C_TXT3);
@@ -677,7 +707,7 @@ void UITask::buildHome() {
   lv_obj_set_style_bg_color(stats, lv_color_hex(C_CARD), 0);
   lv_obj_set_style_bg_opa(stats, LV_OPA_COVER, 0);
   lv_obj_set_style_radius(stats, DPS(8), 0);
-  lv_obj_set_style_pad_hor(stats, DPS(7), 0);
+  lv_obj_set_style_pad_hor(stats, DPS(narrow ? 5 : 7), 0);
   lv_obj_set_style_pad_ver(stats, DPS(5), 0);
   char heard[16], rx[16], nfs[16];
   if (clock_valid()) snprintf(heard, sizeof(heard), "%d", nheard); else snprintf(heard, sizeof(heard), "--");
@@ -1484,6 +1514,7 @@ static lv_obj_t* modal_card(const char* title, lv_coord_t w) {
   close_modal();
   lv_group_remove_all_objs(g_grp);
   g_modal = box(lv_layer_top(), lv_pct(100), lv_pct(100), 0x000000, 0);
+  epd_full();
   lv_obj_set_style_bg_opa(g_modal, LV_OPA_70, 0);
   lv_obj_t* card = col(g_modal, w, LV_SIZE_CONTENT, 6);
   lv_obj_center(card);
@@ -1973,6 +2004,7 @@ void UITask::goBack() {
 
 void UITask::show(SydScreen s) {
   bool same = s == _screen;
+  if (!same) epd_full();
   int keep = same ? focus_index() : -1;
   if (!same && s != SydScreen::Compose) g_typing = false;
   if (s != SydScreen::Compose) _reply_to[0] = 0;
@@ -2145,16 +2177,23 @@ void UITask::loop() {
 
   if (now < _next_tick) return;
   _next_tick = now + 5;
+  // E-paper keeps its picture while "dark", so it keeps following changes (clock, new messages, noise and RX
+  // labels); dark there only slows the CPU and lets the panel's supply switch off between refreshes.
+#ifdef MESHSYD_EPD
+  bool visible = true;
+#else
+  bool visible = _screen_on;
+#endif
 
   if (g_toast && now > _toast_until) { lv_obj_del(g_toast); g_toast = nullptr; }
   static unsigned long tl = 0;
   if (g_time_lbl && now - tl > 1000) { tl = now; time_refresh_label(); }
   static unsigned long rl = 0;
   sampleHistory();
-  if (_screen_on && now - rl > 1000) {
+  if (visible && now - rl > LIVE_LABELS_MS) {
     rl = now; radio_refresh_labels(_node_prefs->bw);
     static unsigned long sp = 0;
-    if (g_spark_nf && now - sp > 5000) { sp = now; lv_obj_invalidate(g_spark_nf); }
+    if (g_spark_nf && now - sp > SPARK_MS) { sp = now; lv_obj_invalidate(g_spark_nf); }
   }
   coreTick(now);
 
@@ -2173,7 +2212,7 @@ void UITask::loop() {
 #endif
 
   static unsigned long last_build = 0;
-  if (_dirty && _screen_on && !isTypingScreen() && now - _last_touch > 600 && now - last_build > 400) {
+  if (_dirty && visible && !isTypingScreen() && now - _last_touch > 600 && now - last_build > 400) {
     last_build = now;
     show(_screen);
   }
