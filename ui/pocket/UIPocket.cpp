@@ -2149,7 +2149,15 @@ bool UITask::isTypingScreen() const {
 }
 
 void UITask::loop() {
+#if defined(MESHSYD_LIGHT_SLEEP)
+  // Dark: long pauses, so the chip light-sleeps between passes (a packet waits in the radio; with a phone
+  // connected, shorter, so its frames flow). Screen on: the chip is held awake anyway.
+  delay(_screen_on || _wake_pending ? 1 : bleConnected() ? 10 : 50);
+#elif defined(MESHSYD_EPD)
+  delay(1);   // e-paper: always (a 1 ms pause is nothing next to a refresh); the idle task halts the CPU between events
+#else
   if (!_screen_on && !_wake_pending) delay(1);   // dark: let the idle task halt the CPU between events
+#endif
   lv_timer_handler();
   unsigned long now = millis();
   ledLoop(now);

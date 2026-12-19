@@ -26,6 +26,29 @@ knob = the other action, BOOT click = back / hold = Home), on a 296×128 panel.
 | Battery | IO4, 100k:100k divider (×2) |
 | I2C header | SDA 1, SCL 2 (an RTC there is found at boot) |
 
+## Building
+
+Always with `tools/pio-s3wio` (a plain `pio run` of these envs stops with a message):
+
+    tools/pio-s3wio run -e S3_WIO_EPD_meshsyd_usb -t upload --upload-port /dev/cu.usbmodem14101
+
+The envs rebuild the Arduino framework libraries with light sleep (`custom_sdkconfig`: power management,
+tickless idle, BLE modem sleep). PlatformIO keeps one copy of a package per directory, so in `~/.platformio`
+that would replace the C6 pocket's libraries; the wrapper uses `~/.platformio-s3wio` (override with
+`S3WIO_CORE_DIR`). The platform can't run that rebuild from inside MeshSyd (MeshCore is compiled straight from
+the submodule), so the wrapper builds the libraries from a small generated project
+(`tools/s3wio_libbuild.py`, from this variant's settings) the first time and whenever `custom_sdkconfig`
+changes (~3 min with the downloads cached, 10-20 min from scratch), then runs pio as asked.
+
+## Power
+
+- CPU 80 MHz; Bluetooth advertises every 0.5-1 s while no phone is connected.
+- Automatic light sleep while "dark" (the screen-off timeout ran out: on e-paper the picture stays and keeps
+  updating; with the timeout at Never it never sleeps). Wakes on the knob, its button, BOOT and radio events;
+  BLE keeps advertising and connections. With the screen on (and while a USB host is connected) it stays awake.
+- The radio's DIO1 is checked by level after every wake (`RadioLibWrapper::pollIrqPin`, a fork patch): an edge
+  while asleep is missed by the GPIO interrupt.
+
 ## E-paper
 
 - Driver: `EpdSSD1680.*`, MIT (GxEPD2, used by the bring-up sketches, is GPL-3.0). LVGL draws into a 1-bit

@@ -61,7 +61,7 @@ bool EpdSSD1680::begin() {
   reset();
   init();
   // the refresh task: core 0 (the Arduino loop and the mesh run on core 1), low priority; it mostly waits on BUSY
-  return xTaskCreatePinnedToCore(taskFn, "epd", 3072, this, 1, nullptr, 0) == pdPASS;
+  return xTaskCreatePinnedToCore(taskFn, "epd", 3072, this, 1, &_th, 0) == pdPASS;
 }
 
 void EpdSSD1680::draw(int x1, int y1, int x2, int y2, const uint16_t* px, bool last) {
@@ -84,16 +84,25 @@ void EpdSSD1680::draw(int x1, int y1, int x2, int y2, const uint16_t* px, bool l
     if (_full_req) { _full_req = false; _frame_full = true; }   // the frame drawn after the request (the new screen)
   }
   xSemaphoreGive(_mx);
+  if (last && _th) xTaskNotifyGive(_th);
 }
 
 void EpdSSD1680::sleep() {
   _sleep_req = true;
+  if (_th) xTaskNotifyGive(_th);
 }
 
 void EpdSSD1680::task() {
   for (;;) {
-    vTaskDelay(pdMS_TO_TICKS(20));
+    // Sleep until there is something to do (a frame, the debounce running out, the idle power-off), so the
+    // CPU can stay in light sleep instead of waking every few ms to look.
     uint32_t now = millis();
+    TickType_t wait = portMAX_DELAY;
+    if (_dirty) wait = pdMS_TO_TICKS(now - _changed_at >= EPD_DEBOUNCE_MS ? 0 : EPD_DEBOUNCE_MS - (now - _changed_at));
+    else if (_sleep_req) wait = 0;
+    else if (_powered) wait = pdMS_TO_TICKS(now - _last_refresh > EPD_IDLE_OFF_MS ? 0 : EPD_IDLE_OFF_MS + 1 - (now - _last_refresh));
+    if (wait) ulTaskNotifyTake(pdTRUE, wait);
+    now = millis();
     if (_dirty && now - _changed_at >= EPD_DEBOUNCE_MS) {
       xSemaphoreTake(_mx, portMAX_DELAY);
       memcpy(_tx, _fb, sizeof(_tx));

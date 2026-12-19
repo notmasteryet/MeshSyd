@@ -70,6 +70,7 @@ private:
   uint8_t _tx[FB_BYTES];       // copy being sent (refresh task)
   uint8_t _shown[FB_BYTES];    // what the panel shows
   SemaphoreHandle_t _mx = nullptr;
+  TaskHandle_t _th = nullptr;   // the refresh task: woken by draw()/sleep()
   bool _full_req = false, _frame_full = false;   // under _mx: requested / due with the frame in _fb
   bool _lut_partial = false;   // our partial waveform is loaded (a full refresh re-inits the controller)
   volatile bool _dirty = false, _want_full = true, _refreshing = false, _powered = false, _sleep_req = false;

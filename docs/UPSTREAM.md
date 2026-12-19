@@ -117,6 +117,14 @@ Now MeshSyd's diff of `companion/` from `67ed7a2`; the events are `ui/MeshSydEve
   member over the radio; upstream already has `room.post <text>` for the other direction.
 - Small and self-contained; offer after #1-#3.
 
+### 6. Radio IRQ level check for ESP32 light sleep (`RadioLibWrapper::pollIrqPin`)
+- Fork `a7d8c13f` (2026-12-19): `RadioLibWrapper::pollIrqPin(int pin)` sets `STATE_INT_READY` when DIO1 is
+  high. With automatic light sleep (ESP-IDF PM, tickless idle) the GPIO edge interrupt misses a DIO1 edge that
+  comes while the CPU sleeps, and DIO1 then stays high until the IRQ is read: the packet (or TX done) would never
+  be seen. The main loop calls it every pass (s3-wio-lora, `variants/s3_wio_epd/target.cpp`).
+- Why upstream: any ESP32 board that wants light sleep with the radio listening needs it; upstream's
+  `ESP32Board::sleep()` uses timer/ext wake around explicit sleeps instead.
+
 ## Keep local (MeshSyd-specific)
 - Protocol additions (companion codes, stats types, console commands): `docs/PROTOCOL_EXTENSIONS.md`, checked by
   `tools/watch_upstream.py` (lines "EXT").

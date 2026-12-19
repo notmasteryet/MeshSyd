@@ -45,6 +45,10 @@ void NimBLESerialInterface::begin(const char* prefix, char* name, uint32_t pin_c
   NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
   adv->addServiceUUID(SERVICE_UUID);
   adv->setScanResponse(true);   // the name goes in the scan response (the 128-bit UUID fills the advert)
+#ifdef MESHSYD_BLE_ADV_MS   // power: a slower advert (units of 0.625 ms); the phone finds the node within a second or so
+  adv->setMinInterval(MESHSYD_BLE_ADV_MS * 8 / 10);
+  adv->setMaxInterval(MESHSYD_BLE_ADV_MS * 16 / 10);
+#endif
 }
 
 // -------- server callbacks (NimBLE host task)

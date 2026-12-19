@@ -1,0 +1,23 @@
+#!/bin/sh
+# PlatformIO for s3-wio-lora (variants/s3_wio_epd), in its own PlatformIO directory (~/.platformio-s3wio).
+#   tools/pio-s3wio run -e S3_WIO_EPD_meshsyd_usb -t upload --upload-port /dev/cu.usbmodem14101
+# Its env rebuilds the Arduino framework libraries with light sleep (custom_sdkconfig). PlatformIO keeps one copy of
+# a package per directory, so in ~/.platformio that would replace the C6 pocket's libraries. Here the libraries are
+# built from a small generated project (MeshSyd's own build can't run the platform's rebuild), once and whenever
+# the variant's custom_sdkconfig changes; then this runs pio with the given arguments.
+set -e
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+export PLATFORMIO_CORE_DIR="${S3WIO_CORE_DIR:-$HOME/.platformio-s3wio}"
+LB="$PLATFORMIO_CORE_DIR/meshsyd-libbuild"
+LIBS="$PLATFORMIO_CORE_DIR/packages/framework-arduinoespressif32-libs"
+mkdir -p "$PLATFORMIO_CORE_DIR"
+PIO=$(command -v pio || command -v platformio || echo "$HOME/.platformio/penv/bin/pio")   # an alias isn't seen here
+python3 "$ROOT/tools/s3wio_libbuild.py" "$ROOT" "$LB"
+if [ ! -f "$LIBS/sdkconfig" ] || [ ! -f "$LB/sdkconfig.defaults" ] || ! cmp -s "$LB/platformio.ini" "$LB/.built"; then
+  echo "*** pio-s3wio: building the framework libraries (first time: downloads, ~10-20 min) ***"
+  (cd "$LB" && "$PIO" run) || [ -f "$LIBS/sdkconfig" ]   # the platform's lib copy step can report an error after success
+  cp "$LB/platformio.ini" "$LB/.built"
+fi
+cp "$LB/sdkconfig.defaults" "$ROOT/sdkconfig.defaults"   # the platform's check that the libraries match
+cd "$ROOT"
+exec "$PIO" "$@"

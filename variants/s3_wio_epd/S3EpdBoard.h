@@ -22,7 +22,15 @@ public:
 #ifdef MESH_DEBUG
     Serial.printf("S3EPD: battery %u mV\n", getBattMilliVolts());
 #endif
+#ifdef MESHSYD_LIGHT_SLEEP
+    powerBegin();
+#endif
   }
+
+#ifdef MESHSYD_LIGHT_SLEEP
+  void powerBegin();      // target.cpp: automatic light sleep and its wake sources
+  void loop() override;   // target.cpp: per pass: radio IRQ level check, encoder wake re-armed
+#endif
 
   uint16_t getBattMilliVolts() override {
     analogReadResolution(12);

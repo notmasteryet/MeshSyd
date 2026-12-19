@@ -200,7 +200,13 @@ unsigned long UITask::screenOffMillis() const {
   #define MESHSYD_DARK_MHZ 80
 #endif
 static uint32_t g_full_mhz = 0;
+#ifdef MESHSYD_LIGHT_SLEEP
+void meshsyd_power_ui_active(bool on);   // the variant: screen on holds the chip awake, dark lets it light-sleep
+#endif
 static void cpu_clock(bool dark) {
+#ifdef MESHSYD_LIGHT_SLEEP
+  meshsyd_power_ui_active(!dark);
+#endif
 #if MESHSYD_DARK_MHZ > 0
   if (!g_full_mhz) g_full_mhz = getCpuFrequencyMhz();
   uint32_t want = dark ? MESHSYD_DARK_MHZ : g_full_mhz;
