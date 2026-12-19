@@ -662,7 +662,7 @@ void UITask::buildHome() {
   if (isBluetoothEnabled() && !conn) {
     char pin[32]; snprintf(pin, sizeof(pin), I_BT " PIN %06lu", (unsigned long)the_mesh.getBLEPin());
     lv_obj_t* pl = label(left, pin, &F12, C_ACCENT);
-    lv_obj_set_style_pad_top(pl, DPS(3), 0);
+    lv_obj_set_style_pad_top(pl, DPS(SH() < 150 ? -3 : 3), 0);   // e-paper: tucked under the date, clear of the bottom line
   }
 
   // right: unread, stats, advert

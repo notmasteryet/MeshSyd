@@ -509,6 +509,16 @@ void Client::sendStatusReq(const PubKey& pub, Cb<SentInfo> cb) {
   enqueue(std::move(p));
 }
 
+void Client::sendTelemetryReq(const PubKey& pub, Cb<SentInfo> cb) {
+  if (!cb) cb = noop_sent();
+  Pending p;
+  p.payload = { CMD_SEND_TELEMETRY_REQ, 0, 0, 0 };
+  p.payload.insert(p.payload.end(), pub.begin(), pub.end());
+  p.onResp = [cb](const uint8_t* f, size_t n) { SentInfo s; if (parseSent(f, n, s)) cb(&s, 0); else cb(nullptr, ERR_ILLEGAL_ARG); return true; };
+  p.onFail = [cb](int e) { cb(nullptr, e); };
+  enqueue(std::move(p));
+}
+
 void Client::sendBinaryReq(const PubKey& pub, const uint8_t* data, size_t len, Cb<SentInfo> cb) {
   if (!cb) cb = noop_sent();
   Pending p;

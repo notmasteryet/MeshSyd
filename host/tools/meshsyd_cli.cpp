@@ -8,6 +8,7 @@
 //   meshsyd-cli <port> chan <index> <text...>
 //   meshsyd-cli <port> advert [flood]
 //   meshsyd-cli <port> settime                 set the node clock from this computer
+#include <chrono>
 #include <csignal>
 #include <memory>
 #include <cstdio>
@@ -50,7 +51,7 @@ static bool runUntil(Client& c, DmSender* dm, bool& done, int timeout_ms) {
 
 int main(int argc, char** argv) {
   if (argc < 3) {
-    fprintf(stderr, "usage: %s <port> info|contacts|channels|listen|dm|chan|advert|settime ...\n", argv[0]);
+    fprintf(stderr, "usage: %s <port> info|contacts|channels|listen|dm|chan|telemetry|advert|settime ...\n", argv[0]);
     return 2;
   }
   std::string cmd = argv[2];
@@ -129,6 +130,9 @@ int main(int argc, char** argv) {
     };
     c.events.onNewContact = [](const Contact& k) { printf("new node heard: %s (%s)\n", k.name.c_str(), typeName(k.type)); fflush(stdout); };
     c.events.onAdvert = [&](const PubKey& k) { printf("advert: %s\n", nameOf(k.data()).c_str()); fflush(stdout); };
+    if (argc > 3 && std::string(argv[3]) == "raw")   // listen raw: every packet the node hears
+      c.events.onRawRx = [](int8_t snr4, int8_t rssi, const uint8_t* raw, size_t len) {
+        printf("raw rssi %d snr %.1f len %zu: %s\n", rssi, snr4 / 4.0, len, hex(raw, len < 12 ? len : 12).c_str()); fflush(stdout); };
     c.syncMessages();   // anything that arrived before we connected
     printf("listening on %s as %s (Ctrl-C to stop)\n", argv[1], self.name.c_str());
     bool never = false;
@@ -158,12 +162,48 @@ int main(int argc, char** argv) {
     });
     runUntil(c, &dm, done, 120000);
     return rc;
+  } else if (cmd == "telemetry" && argc >= 4) {   // telemetry <name|hex prefix>: ask a contact, wait 60 s
+    if (!loadContacts()) return 1;
+    std::string who = argv[3];
+    const Contact* to = nullptr;
+    for (auto& k : contacts) if (k.name == who) { to = &k; break; }
+    if (!to) for (auto& k : contacts) if (hex(k.pub.data(), 32).rfind(who, 0) == 0) { to = &k; break; }
+    if (!to) { fprintf(stderr, "no contact '%s'\n", who.c_str()); return 1; }
+    bool done = false; int rc = 1;
+    auto t0 = std::chrono::steady_clock::now();
+    c.events.onUnhandled = [&](const uint8_t* f, size_t n) {
+      if (n < 8 || f[0] != meshsyd::proto::PUSH_TELEMETRY_RESPONSE) return;
+      long ms = (long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+      printf("telemetry from %s after %ld ms: %s\n", hex(f + 2, 6).c_str(), ms, hex(f + 8, n - 8).c_str());
+      for (size_t i = 8; i + 2 <= n;) {   // Cayenne LPP: channel, type, value
+        uint8_t ty = f[i + 1]; const uint8_t* v = f + i + 2;
+        auto be = [&](int k) { long x = 0; for (int j = 0; j < k; j++) x = (x << 8) | v[j]; return x; };
+        if (ty == 116 && i + 4 <= n) { printf("  ch%u voltage %.2f V\n", f[i], be(2) / 100.0); i += 4; }
+        else if (ty == 103 && i + 4 <= n) { printf("  ch%u temperature %.1f C\n", f[i], (int16_t)be(2) / 10.0); i += 4; }
+        else if (ty == 136 && i + 11 <= n) { printf("  ch%u gps\n", f[i]); i += 11; }
+        else { printf("  ch%u type %u (not decoded)\n", f[i], ty); break; }
+      }
+      rc = 0; done = true;
+    };
+    c.sendTelemetryReq(to->pub, [&](const SentInfo* s, int e) {
+      if (e || !s) { printf("node refused the request (%d)\n", e); done = true; return; }
+      printf("request sent to %s (%s), timeout %u ms\n", to->name.c_str(), s->flood ? "flood" : "direct", s->timeout_ms);
+      fflush(stdout);
+    });
+    runUntil(c, nullptr, done, 60000);
+    if (!done || rc) printf("no telemetry reply\n");
+    return rc;
   } else if (cmd == "chan" && argc >= 5) {
     std::string text;
     for (int i = 4; i < argc; i++) { if (i > 4) text += ' '; text += argv[i]; }
     bool done = false; int rc = 1;
     c.sendChannelText(uint8_t(atoi(argv[3])), uint32_t(time(nullptr)), text, [&](int e) {
       printf(e ? "send failed (%d)\n" : "sent\n", e); rc = e ? 1 : 0; done = true; });
+    runUntil(c, nullptr, done, 10000);
+    return rc;
+  } else if (cmd == "power" && argc >= 4) {   // power <dBm>: TX power
+    bool done = false; int rc = 1;
+    c.setTxPower(int8_t(atoi(argv[3])), [&](int e) { printf(e ? "failed (%d)\n" : "tx power set\n", e); rc = e ? 1 : 0; done = true; });
     runUntil(c, nullptr, done, 10000);
     return rc;
   } else if (cmd == "advert") {

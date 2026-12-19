@@ -51,6 +51,12 @@ knob = the other action, BOOT click = back / hold = Home), on a 296×128 panel.
 - Layout: the pocket view sizes itself from the screen: on a short screen (< 150 px) the rail's boxes are
   smaller, on a narrow one (< 310 px) the Home clock column gives the stats more room.
 
+## Radio
+
+The same settings as the C6 pocket's Wio-SX1262 (and MeshCore's Xiao S3 Wio): RF_SW as RXEN (LOW in TX),
+DIO2 switches TX/RX. On the first board, sends at 17-22 dBm never left (the radio latched until a power
+cycle; 2 dBm got out once) and the noise floor read ~16 dB high: a few ground connections were missing.
+
 ## Open
 
 - Battery reads 0 mV (the VBAT divider was marked DNP in the schematic).

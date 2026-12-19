@@ -367,6 +367,12 @@ void UITask::coreTick(unsigned long now) {
     if (_obs_tag && _obs_ping) { _obs_failed = true; obsRefresh(); }
     if (_screen == SydScreen::ContactDetail) _dirty = true;
   }
+  // The app adds and removes contacts over the companion protocol without telling the UI: watch the count.
+  int nc = the_mesh.getNumContacts();
+  if (nc != _last_ncontacts) {
+    if (_last_ncontacts >= 0 && (_screen == SydScreen::Contacts || _screen == SydScreen::Home)) _dirty = true;
+    _last_ncontacts = nc;
+  }
   // minute tick refreshes clocks / "ago" labels
   uint32_t minute = now_epoch() / 60;
   if (minute != _last_minute) {

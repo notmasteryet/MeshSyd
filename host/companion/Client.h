@@ -132,6 +132,8 @@ public:
   // Requests to repeaters / room servers. RESP_SENT comes back first; the answer arrives as a push.
   void sendLogin(const PubKey& pub, const std::string& password, Cb<SentInfo> cb);
   void sendStatusReq(const PubKey& pub, Cb<SentInfo> cb);
+  // A contact's telemetry (Cayenne LPP); the answer is PUSH_TELEMETRY_RESPONSE, via events.onUnhandled.
+  void sendTelemetryReq(const PubKey& pub, Cb<SentInfo> cb);
   void sendBinaryReq(const PubKey& pub, const uint8_t* data, size_t len, Cb<SentInfo> cb);   // SentInfo.ack = tag
   // Radio settings + client repeat (the node refuses repeat outside its client-repeat frequencies).
   // Default flood scope (region), v?+: name without '#' and its 16-byte key; empty name = none.

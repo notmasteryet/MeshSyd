@@ -338,6 +338,7 @@ private:
   bool      _swallow_touch = false;
   unsigned long _last_touch = 0, _next_tick = 0, _toast_until = 0;
   uint32_t  _last_minute = 0;
+  int       _last_ncontacts = -1;   // contacts added/removed by the app (no event for those): redraw the lists
   bool      _wake_pending = false;
   bool      isTypingScreen() const;
 
