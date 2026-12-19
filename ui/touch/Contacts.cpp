@@ -323,7 +323,7 @@ void UITask::buildContactDetail() {
     else
       action_btn(a4, I_STAR, "Favourite", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->toggleFavourite(); });
   }
-  if (node && (hasSavedPassword(ci.id.pub_key) || isAdminFor(ci.id.pub_key))) {
+  if ((node || ci.type == ADV_TYPE_SENSOR) && (hasSavedPassword(ci.id.pub_key) || isAdminFor(ci.id.pub_key))) {   // (sensors log in too)
     lv_obj_t* fr = row(body, 34, 6);
     lv_obj_set_flex_align(fr, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_radius(fr, DPS(10), 0);

@@ -220,7 +220,8 @@ void UITask::buildContactType() {
   lv_obj_set_flex_grow(body, 1);
   lv_obj_set_style_pad_all(body, DPS(14), 0);
   struct T { const char* icon; const char* name; uint8_t type; } ts[] = {
-    { I_USER, "Person", ADV_TYPE_CHAT }, { I_TOWER, "Repeater", ADV_TYPE_REPEATER }, { I_CHAT, "Room server", ADV_TYPE_ROOM } };
+    { I_USER, "Person", ADV_TYPE_CHAT }, { I_TOWER, "Repeater", ADV_TYPE_REPEATER }, { I_CHAT, "Room server", ADV_TYPE_ROOM },
+    { I_THERMO, "Sensor", ADV_TYPE_SENSOR } };
   for (auto& x : ts) {
     lv_obj_t* b = row(body, 46, 10);
     lv_obj_set_style_bg_color(b, lv_color_hex(C_CARD), 0);

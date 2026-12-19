@@ -1214,7 +1214,7 @@ void UITask::buildContactDetail() {
   else add("Favourite", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->toggleFavourite(); });
   if (isIgnored(ci.id.pub_key)) add("Unignore", 0x3A2E12, C_AMBER_TXT, [](lv_event_t* e) { g_ui->toggleIgnore(); });
   else add("Ignore", C_CARD2, C_TXT2, [](lv_event_t* e) { g_ui->toggleIgnore(); });
-  if (node && (hasSavedPassword(ci.id.pub_key) || isAdminFor(ci.id.pub_key)))
+  if ((node || ci.type == ADV_TYPE_SENSOR) && (hasSavedPassword(ci.id.pub_key) || isAdminFor(ci.id.pub_key)))   // (sensors log in too)
     add(hasSavedPassword(ci.id.pub_key) ? "Forget pw" : "Log out", C_CARD2, C_TXT2, [](lv_event_t* e) { g_ui->forgetPassword(); });
   if (first) lv_group_focus_obj(first);
 }
@@ -1529,9 +1529,10 @@ void UITask::buildContactType() {
   lv_obj_set_flex_grow(r, 1);
   lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   struct T { const char* icon; const char* name; uint8_t type; } ts[] = {
-    { I_USER, "Person", ADV_TYPE_CHAT }, { I_TOWER, "Repeater", ADV_TYPE_REPEATER }, { I_CHAT, "Room", ADV_TYPE_ROOM } };
+    { I_USER, "Person", ADV_TYPE_CHAT }, { I_TOWER, "Repeater", ADV_TYPE_REPEATER }, { I_CHAT, "Room", ADV_TYPE_ROOM },
+    { I_THERMO, "Sensor", ADV_TYPE_SENSOR } };
   for (auto& x : ts) {
-    lv_obj_t* b = col(r, 84, 70, 4);
+    lv_obj_t* b = col(r, 66, 70, 4);   // four across even on the 296 px e-paper
     lv_obj_set_style_bg_color(b, lv_color_hex(C_CARD), 0);
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(b, DPS(10), 0);
