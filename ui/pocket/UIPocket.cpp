@@ -259,6 +259,37 @@ static void styles_init() {
   lv_style_set_border_opa(&st_ring_w, LV_OPA_COVER);
 }
 
+// LVGL scrolls only as far as the focused item, so text above the first focusable or below the last one (a ping
+// result, contact details) could never be seen. Focus on the last item scrolls its lists to the end, on the first
+// to the start, as far as the item itself stays in view: turning past the last item shows what follows it.
+static void focus_edges_cb(lv_group_t* g) {
+  lv_obj_t* f = lv_group_get_focused(g);
+  if (!f) return;
+  uint32_t n = lv_group_get_obj_count(g);
+  if (n < 2) return;
+  lv_obj_t** head = (lv_obj_t**)_lv_ll_get_head(&g->obj_ll);   // the group's list holds object pointers
+  lv_obj_t** tail = (lv_obj_t**)_lv_ll_get_tail(&g->obj_ll);
+  bool first = head && *head == f;
+  bool last = tail && *tail == f;
+  if (!first && !last) return;
+  lv_obj_update_layout(f);
+  for (lv_obj_t* p = lv_obj_get_parent(f); p; p = lv_obj_get_parent(p)) {
+    if (!lv_obj_has_flag(p, LV_OBJ_FLAG_SCROLLABLE)) continue;
+    lv_area_t fa, pa;
+    lv_obj_get_coords(f, &fa);
+    lv_obj_get_coords(p, &pa);
+    if (last) {
+      lv_coord_t room = fa.y1 - (pa.y1 + lv_obj_get_style_pad_top(p, 0));   // keep the item's top in view
+      lv_coord_t dy = LV_MIN(lv_obj_get_scroll_bottom(p), room);
+      if (dy > 0) lv_obj_scroll_by(p, 0, -dy, LV_ANIM_OFF);
+    } else {
+      lv_coord_t room = (pa.y2 - lv_obj_get_style_pad_bottom(p, 0)) - fa.y2;   // keep its bottom in view
+      lv_coord_t dy = LV_MIN(lv_obj_get_scroll_top(p), room);
+      if (dy > 0) lv_obj_scroll_by(p, 0, dy, LV_ANIM_OFF);
+    }
+  }
+}
+
 static lv_obj_t* focusable(lv_obj_t* o, lv_event_cb_t cb = nullptr, void* ud = nullptr, FocusLook look = F_TINT) {
   lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_flag(o, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
@@ -1106,13 +1137,17 @@ void UITask::buildContactDetail() {
   else
   small(hd, ci.type == ADV_TYPE_REPEATER ? "Repeater" : ci.type == ADV_TYPE_ROOM ? "Room server" : ci.type == ADV_TYPE_SENSOR ? "Sensor" : "Person", C_TXT2);
 
-  lv_obj_t* body = row(root, 1, 8);
+  // A short screen (e-paper, 128 px) can't fit the facts beside the buttons: one scrolling column instead, the
+  // facts compact (key and value on a line) above the buttons, so focus scrolls everything into view.
+  bool stack = SH() < 150;
+  lv_obj_t* body = stack ? col(root, lv_pct(100), 1, 5) : row(root, 1, 8);
   lv_obj_set_flex_grow(body, 1);
-  lv_obj_set_flex_align(body, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  if (stack) scroll_list(body);
+  else lv_obj_set_flex_align(body, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   lv_obj_set_style_pad_bottom(body, DPS(6), 0);
 
   // facts
-  lv_obj_t* card = col(body, 120, lv_pct(100), 1);
+  lv_obj_t* card = stack ? col(body, lv_pct(100), LV_SIZE_CONTENT, 0) : col(body, 120, lv_pct(100), 1);
   lv_obj_set_style_bg_color(card, lv_color_hex(C_CARD), 0);
   lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
   lv_obj_set_style_radius(card, DPS(8), 0);
@@ -1126,6 +1161,17 @@ void UITask::buildContactDetail() {
   const char* ks[] = { "Key", "Route", "Last heard", "Ping" };
   const char* vs[] = { key, route, heard, _ping_result[0] ? _ping_result : "\xE2\x80\x94" };
   for (int i = 0; i < (node ? 4 : 3); i++) {   // Ping: repeaters / rooms (others have Telemetry)
+    if (stack) {   // "Key  1A2B3C4D" on one line; the ping result wraps under its caption's width
+      lv_obj_t* r = row(card, LV_SIZE_CONTENT, 4);
+      lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+      lv_obj_t* k = small(r, ks[i], C_TXT3);
+      lv_obj_set_width(k, DPS(64));
+      lv_obj_t* v = label(r, vs[i], &F12, i == 3 && _ping_result[0] ? C_ACCENT : C_TXT);
+      lv_label_set_long_mode(v, i == 3 ? LV_LABEL_LONG_WRAP : LV_LABEL_LONG_DOT);
+      lv_obj_set_width(v, 1);
+      lv_obj_set_flex_grow(v, 1);
+      continue;
+    }
     small(card, ks[i], C_TXT3);
     lv_obj_t* v = label(card, vs[i], &F12, i == 3 && _ping_result[0] ? C_ACCENT : C_TXT);
     lv_label_set_long_mode(v, i == 3 ? LV_LABEL_LONG_WRAP : LV_LABEL_LONG_DOT);   // ping: RTT, SNRs, freq error
@@ -1134,7 +1180,7 @@ void UITask::buildContactDetail() {
   static char note[SYD_NOTE_LEN];   // (off the stack)
   bool has_note = contactNote(ci.id.pub_key, note, sizeof(note));
   if (has_note) {
-    scroll_list(card);   // a long note scrolls inside the facts
+    if (!stack) scroll_list(card);   // a long note scrolls inside the facts (stacked: with the whole column)
     small(card, "Notes", C_TXT3);
     lv_obj_t* v = label(card, note, &F12, C_TXT);
     lv_label_set_long_mode(v, LV_LABEL_LONG_WRAP);
@@ -1142,8 +1188,8 @@ void UITask::buildContactDetail() {
   }
 
   // actions: 2-column grid
-  lv_obj_t* grid = box(body, 1, LV_SIZE_CONTENT, 0, 0, false);
-  lv_obj_set_flex_grow(grid, 1);
+  lv_obj_t* grid = box(body, stack ? lv_pct(100) : 1, LV_SIZE_CONTENT, 0, 0, false);
+  if (!stack) lv_obj_set_flex_grow(grid, 1);
   lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
   lv_obj_set_style_pad_column(grid, DPS(5), 0);
   lv_obj_set_style_pad_row(grid, DPS(5), 0);
@@ -2151,6 +2197,7 @@ void UITask::begin(DisplayDriver* disp, SensorManager* sensors, NodePrefs* node_
   lv_indev_t* indev = lv_indev_drv_register(&indev_drv);
   g_grp = lv_group_create();
   lv_group_set_wrap(g_grp, true);
+  lv_group_set_focus_cb(g_grp, focus_edges_cb);
   lv_indev_set_group(indev, g_grp);
 
   user_btn.begin();
