@@ -358,6 +358,7 @@ uint8_t MyMesh::getExtraAckTransmitCount() const {
 }
 
 void MyMesh::logRxRaw(float snr, float rssi, const uint8_t raw[], int len) {
+  _ns_last_rssi = rssi;   // for the packet logRx() gets next
   if (_serial->isConnected() && len + 3 <= MAX_FRAME_SIZE) {
     int i = 0;
     out_frame[i++] = PUSH_CODE_LOG_RX_DATA;
@@ -1066,8 +1067,7 @@ void MyMesh::begin() {
   _store->loadChannels(this);
 
   radio_driver.setParams(_prefs.freq, _prefs.bw, _prefs.sf, _prefs.cr);
-  radio_driver.setTxPower(_prefs.tx_power_dbm);
-  radio_driver.setRxBoostedGainMode(_prefs.rx_boosted_gain);
+  applyRadioPower();   // TX power + RX boosted gain (power save near a repeater: the UI sets the mode later)
 
   board.attachDynamicPrefs(_prefs.getCustom());
 
@@ -1536,7 +1536,7 @@ void MyMesh::handleCmdFrame(size_t len) {
     } else {
       _prefs.tx_power_dbm = power;
       savePrefs();
-      radio_driver.setTxPower(_prefs.tx_power_dbm);
+      applyRadioPower();   // may be cut while saving power near a repeater
       writeOKFrame();
     }
   } else if (cmd_frame[0] == CMD_SET_TUNING_PARAMS) {
@@ -2168,6 +2168,7 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char*
 
   if (_prefs.getRadioPrefs()->handleCommand(command, sender_timestamp, reply)) {  // is radio CLI command?
     if (_prefs.getRadioPrefs()->isDirty()) { savePrefs(); }
+    if (_ns_active) applyRadioPower();   // "set radio.tx / rxgain" set the radio directly: keep the cut
     return true;
   }
 
@@ -2682,6 +2683,7 @@ void MyMesh::checkSerialInterface() {
 
 void MyMesh::loop() {
   BaseChatMesh::loop();
+  if (_ns_mode) nearSaveCheck();
 
   if (_cli_rescue) {
     checkCLIRescueCmd();
@@ -2789,6 +2791,7 @@ int MyMesh::uiSendCli(const uint8_t* pub_key, const char* text, uint32_t& est_ti
 }
 
 void MyMesh::logTx(mesh::Packet* pkt, int len) {
+  nearSaveTx(pkt);
   if (ui_track_tag && pkt->getPayloadType() == ui_track_type) {
     UiEcho& e = ui_echo[ui_echo_next];
     ui_echo_next = (ui_echo_next + 1) % 6;
@@ -2799,6 +2802,7 @@ void MyMesh::logTx(mesh::Packet* pkt, int len) {
 }
 
 void MyMesh::logRx(mesh::Packet* pkt, int len, float score) {
+  nearSaveRx(pkt);
   if (_ui_events) _ui_events->onRxPacket(pkt);
   uint8_t h[MAX_HASH_SIZE];
   bool hashed = false;
@@ -2939,8 +2943,122 @@ bool MyMesh::uiSetTxPower(int8_t dbm) {
   if (dbm < -9 || dbm > MAX_LORA_TX_POWER) return false;
   _prefs.tx_power_dbm = dbm;
   savePrefs();
-  radio_driver.setTxPower(_prefs.tx_power_dbm);
+  applyRadioPower();
   return true;
+}
+
+// ---- Power save near a repeater ----------------------------------------------------------------
+// Auto: a known repeater (a contact of type repeater) heard with a big link margin over the last minutes
+// means we don't need RX boosted gain or full TX power to reach it. Margin = how far the link is above the
+// SF's demodulation floor; SNR saturates on strong signals, so RSSI over the noise floor counts too.
+#define NEAR_SAVE_TX_CUT      10        // dB less TX power while saving
+#define NEAR_SAVE_ENTER_DB    30        // start saving at this margin (after the cut and boost off: ~15 dB left)
+#define NEAR_SAVE_EXIT_DB     24        // stop below this one
+#define NEAR_SAVE_WINDOW_MS   (15UL * 60 * 1000)   // repeaters heard within this long count
+#define NEAR_SAVE_ECHO_MS     12000     // a flood of ours, sent while saving, should come back repeated by then
+#define NEAR_SAVE_SUSPEND_MS  (30UL * 60 * 1000)   // two floods not repeated: full power this long
+
+void MyMesh::uiSetNearSave(uint8_t mode) {
+  _ns_mode = mode <= 2 ? mode : 0;
+  _ns_suspend_until = 0; _ns_misses = 0; _ns_echo_deadline = 0;
+  _ns_next_check = 0;
+  nearSaveCheck();
+  applyRadioPower();
+}
+
+int8_t MyMesh::uiTxPowerNow() const {
+  if (!_ns_active) return _prefs.tx_power_dbm;
+  int p = _prefs.tx_power_dbm - NEAR_SAVE_TX_CUT;
+  return p < -9 ? -9 : p;
+}
+
+void MyMesh::applyRadioPower() {
+  radio_driver.setTxPower(uiTxPowerNow());
+  radio_driver.setRxBoostedGainMode(_prefs.rx_boosted_gain && !_ns_active);
+}
+
+bool MyMesh::uiNearRepeater(char* name, size_t n, int* margin_db) const {
+  const NearRpt* best = nullptr;
+  for (const NearRpt& r : _ns_rpt)
+    if (r.n && millis() - r.at < NEAR_SAVE_WINDOW_MS && (!best || r.margin > best->margin)) best = &r;
+  if (!best) return false;
+  if (margin_db) *margin_db = (int)lroundf(best->margin);
+  if (name && n) {
+    ContactInfo* c = const_cast<MyMesh*>(this)->lookupContactByPubKey(best->pub, 6);
+    if (c) StrHelper::strncpy(name, c->name, n);
+    else snprintf(name, n, "%02X%02X%02X", best->pub[0], best->pub[1], best->pub[2]);
+  }
+  return true;
+}
+
+void MyMesh::nearSaveRx(mesh::Packet* pkt) {
+  if (_ns_mode == 0) return;
+  if (_ns_echo_deadline) {   // our flood, repeated: the repeater still hears us at the cut power
+    uint8_t h[MAX_HASH_SIZE];
+    pkt->calculatePacketHash(h);
+    if (memcmp(h, _ns_echo_hash, MAX_HASH_SIZE) == 0) { _ns_echo_deadline = 0; _ns_misses = 0; }
+  }
+  // who transmitted it: the last hop of a flood, or the originator of a zero-hop advert
+  ContactInfo* c = nullptr;
+  uint8_t hops = pkt->getPathHashCount(), hsz = pkt->getPathHashSize();
+  if (pkt->isRouteFlood() && hops) c = lookupContactByPubKey(&pkt->path[(hops - 1) * hsz], hsz);
+  else if (hops == 0 && pkt->getPayloadType() == PAYLOAD_TYPE_ADVERT && pkt->payload_len >= PUB_KEY_SIZE)
+    c = lookupContactByPubKey(pkt->payload, PUB_KEY_SIZE);
+  if (!c || c->type != ADV_TYPE_REPEATER) return;
+
+  float link = pkt->getSNR();
+  int nf = radio_driver.getNoiseFloor();
+  if (nf < 0 && _ns_last_rssi < 0 && _ns_last_rssi - nf > link) link = _ns_last_rssi - nf;
+  float margin = link - (-5.0f - 2.5f * (_prefs.sf - 6));   // SF7 -7.5 dB ... SF12 -20 dB
+
+  NearRpt* e = nullptr; NearRpt* old = &_ns_rpt[0];
+  for (NearRpt& r : _ns_rpt) {
+    if (r.n && memcmp(r.pub, c->id.pub_key, 6) == 0) { e = &r; break; }
+    if (!r.n || (old->n && r.at < old->at)) old = &r;
+  }
+  unsigned long now = millis();
+  if (e && now - e->at > NEAR_SAVE_WINDOW_MS) e->n = 0;   // stale: start over
+  if (!e) { e = old; e->n = 0; memcpy(e->pub, c->id.pub_key, 6); }
+  e->margin = e->n ? e->margin * 0.7f + margin * 0.3f : margin;   // smoothed: one strong packet isn't enough
+  if (e->n < 255) e->n++;
+  e->at = now;
+  MESH_DEBUG_PRINTLN("NearSave: %s snr %.1f rssi %.0f nf %d margin %.1f (avg %.1f, n %u)", c->name, pkt->getSNR(),
+                     _ns_last_rssi, nf, margin, e->margin, e->n);
+}
+
+void MyMesh::nearSaveTx(mesh::Packet* pkt) {
+  // a flood we start while saving (auto): listen for a repeater passing it on
+  if (_ns_mode != 1 || !_ns_active || _ns_echo_deadline || !pkt->isRouteFlood() || pkt->getPathHashCount()) return;
+  pkt->calculatePacketHash(_ns_echo_hash);
+  _ns_echo_deadline = futureMillis(NEAR_SAVE_ECHO_MS);
+}
+
+void MyMesh::nearSaveCheck() {
+  unsigned long now = millis();
+  if (_ns_next_check && (long)(now - _ns_next_check) < 0) return;
+  _ns_next_check = now + 1000;
+  if (_ns_echo_deadline && millisHasNowPassed(_ns_echo_deadline)) {
+    _ns_echo_deadline = 0;
+    if (++_ns_misses >= 2) {
+      _ns_misses = 0;
+      _ns_suspend_until = futureMillis(NEAR_SAVE_SUSPEND_MS);
+      MESH_DEBUG_PRINTLN("NearSave: floods not repeated, full power for a while");
+    }
+  }
+  if (_ns_suspend_until && millisHasNowPassed(_ns_suspend_until)) _ns_suspend_until = 0;
+  bool want = _ns_mode == 2;
+  if (_ns_mode == 1 && !_ns_suspend_until) {
+    for (const NearRpt& r : _ns_rpt) {
+      if (!r.n || now - r.at >= NEAR_SAVE_WINDOW_MS) continue;
+      if (_ns_active ? r.margin >= NEAR_SAVE_EXIT_DB : (r.margin >= NEAR_SAVE_ENTER_DB && r.n >= 2)) { want = true; break; }
+    }
+  }
+  if (want == _ns_active) return;
+  _ns_active = want;
+  if (!want) { _ns_echo_deadline = 0; _ns_misses = 0; }
+  applyRadioPower();
+  MESH_DEBUG_PRINTLN("NearSave: %s (TX %d dBm, RX boost %s)", want ? "saving" : "full power", uiTxPowerNow(),
+                     radio_driver.getRxBoostedGainMode() ? "on" : "off");
 }
 
 // Same build flags as the app commands: firmware built without them doesn't give the key out (or take one)

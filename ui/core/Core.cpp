@@ -121,6 +121,7 @@ void UITask::loadPrefs() {
   if (_prefs.kb_mode > 2) _prefs.kb_mode = 0;
   if (_prefs.text_size >= MESHSYD_TEXT_SIZE_N) _prefs.text_size = 5;
   if (_prefs.clock_12h > 1) _prefs.clock_12h = 0;
+  if (_prefs.near_save > 2) _prefs.near_save = 0;
 }
 
 void UITask::savePrefs() {
@@ -312,6 +313,9 @@ void UITask::coreBegin(DisplayDriver* disp, SensorManager* sensors, NodePrefs* n
   _sensors = sensors;
   _node_prefs = node_prefs;
   loadPrefs();
+#ifndef MESHSYD_HOST
+  the_mesh.uiSetNearSave(_prefs.near_save);
+#endif
   if (rtc_hw_trusted) the_mesh.clock_trusted = true;   // a running DS3231 beats drifting repeater clocks
   loadPasswords();
   loadIgnored();
@@ -379,6 +383,14 @@ void UITask::coreTick(unsigned long now) {
     if (_last_ncontacts >= 0 && (_screen == SydScreen::Contacts || _screen == SydScreen::Home)) _dirty = true;
     _last_ncontacts = nc;
   }
+#ifndef MESHSYD_HOST
+  // power save near a repeater turned on / off: Home shows the TX power, Settings the state
+  static bool ns_was = false;
+  if (the_mesh.uiNearSaveActive() != ns_was) {
+    ns_was = !ns_was;
+    if (_screen == SydScreen::Home || _screen == SydScreen::Settings) _dirty = true;
+  }
+#endif
   // minute tick refreshes clocks / "ago" labels
   uint32_t minute = now_epoch() / 60;
   if (minute != _last_minute) {

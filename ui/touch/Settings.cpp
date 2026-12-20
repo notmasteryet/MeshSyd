@@ -310,6 +310,26 @@ void UITask::buildSettings() {
   if (!rptRoom() || repeatOn())
     settings_row(g1, I_SYNC, C_GREEN, "Repeat packets", repeatOn() ? "On" : "Off", !rpt,
                  [](lv_event_t* e) { g_ui->toggleRepeat(); g_ui->show(SydScreen::Settings); }, false);
+#ifndef MESHSYD_HOST
+  {   // power save near a repeater: RX boost off, TX power cut (tap: Off -> Auto -> Always)
+    static const char* NS_TXT[] = { "Off", "Auto", "Always" };
+    char nv[48], rn[20];
+    int m = 0;
+    bool near = the_mesh.uiNearRepeater(rn, sizeof(rn), &m);
+    if (_prefs.near_save == 1 && near)
+      snprintf(nv, sizeof(nv), "Auto \xC2\xB7 %s \xC2\xB7 %s %d dB", the_mesh.uiNearSaveActive() ? "saving" : "full", rn, m);
+    else if (_prefs.near_save == 1)
+      snprintf(nv, sizeof(nv), "Auto \xC2\xB7 no repeater heard");
+    else
+      snprintf(nv, sizeof(nv), "%s", NS_TXT[_prefs.near_save]);
+    settings_row(g1, I_SIGNAL, C_GREEN, "Near repeater", nv, false, [](lv_event_t* e) {
+      g_ui->prefs().near_save = (g_ui->prefs().near_save + 1) % 3;
+      the_mesh.uiSetNearSave(g_ui->prefs().near_save);
+      g_ui->prefsChanged();
+      g_ui->show(SydScreen::Settings);
+    }, false);
+  }
+#endif
   if (rpt)
     settings_row(g1, I_POWER, C_RED, "Restart", "", true, [](lv_event_t* e) {
       confirm_modal(g_ui->rptRoom() ? "Restart the room server?" : "Restart the repeater?",

@@ -283,6 +283,7 @@ struct SydPrefs {
   uint8_t  kb_mode = 0;          // desktop/Android: 0 auto (Android: device; desktop: device once one is seen), 1 on-screen, 2 device
   uint8_t  text_size = 5;        // desktop/Android/web: index into MESHSYD_TEXT_SIZES (5 = 100%); main_sdl.cpp applies it
   uint8_t  clock_12h = 0;        // times as "3:05 PM" instead of "15:05"
+  uint8_t  near_save = 0;        // power save near a repeater: 0 off, 1 auto, 2 always (companion MyMesh does it)
 };
 #define MESHSYD_TEXT_SIZES { 50, 60, 70, 80, 90, 100, 115, 130, 150 }   // percent: the whole UI scales, fonts stay sharp
 #define MESHSYD_TEXT_SIZE_N 9

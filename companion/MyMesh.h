@@ -235,6 +235,15 @@ public:
   bool uiSetRadio(float freq, float bw, uint8_t sf, uint8_t cr);
   bool uiSetTxPower(int8_t dbm);
   int8_t uiMaxTxPower() const { return MAX_LORA_TX_POWER; }
+  // Power save near a repeater: RX boosted gain off and TX power cut by NEAR_SAVE_TX_CUT dB. Mode 0 off,
+  // 1 auto (while a known repeater is heard strongly), 2 always. The UI keeps the mode and sets it at boot;
+  // _prefs (tx_power_dbm, rx_boosted_gain) keep the configured values.
+  void uiSetNearSave(uint8_t mode);
+  uint8_t uiNearSaveMode() const { return _ns_mode; }
+  bool uiNearSaveActive() const { return _ns_active; }
+  int8_t uiTxPowerNow() const;   // what the radio transmits at now
+  // The strongest known repeater heard lately: its name and link margin (dB above the SF's demodulation floor)
+  bool uiNearRepeater(char* name, size_t n, int* margin_db) const;
   const uint8_t* selfPubKey() const { return self_id.pub_key; }
   // Identity key (64 bytes: private + public), from the device's own UI. Export: 1 ok. Import: 1 ok,
   // 0 invalid key, -2 can't save. Contacts are reloaded (their shared secrets depend on our key).
@@ -272,6 +281,20 @@ private:
   }
 
   void checkCLIRescueCmd();
+
+  // power save near a repeater (uiSetNearSave)
+  struct NearRpt { uint8_t pub[6]; float margin; uint8_t n; unsigned long at; };
+  NearRpt _ns_rpt[4] = {};
+  uint8_t _ns_mode = 0;
+  bool _ns_active = false;
+  float _ns_last_rssi = 0;
+  unsigned long _ns_suspend_until = 0, _ns_echo_deadline = 0, _ns_next_check = 0;
+  uint8_t _ns_echo_hash[MAX_HASH_SIZE];
+  uint8_t _ns_misses = 0;
+  void nearSaveRx(mesh::Packet* pkt);
+  void nearSaveTx(mesh::Packet* pkt);
+  void nearSaveCheck();
+  void applyRadioPower();
   bool handleCommand(const char* text, uint32_t sender_timestamp, char* reply);
   void checkSerialInterface();
   bool isValidClientRepeatFreq(uint32_t f) const;

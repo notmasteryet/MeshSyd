@@ -89,7 +89,12 @@ void UITask::buildHome() {
   lv_obj_set_style_pad_hor(sb, DPS(8), 0);
   lv_obj_t* nml = label(sb, _node_prefs->node_name, &F12B, C_TXT);
   one_line(nml);
-  lv_obj_set_style_max_width(nml, DPS(SW() - (repeatOn() ? 150 : 90) - (regionName()[0] ? 60 : 0) - (offline() ? 60 : 0)), 0);
+#ifndef MESHSYD_HOST
+  const bool eco = the_mesh.uiNearSaveActive();   // saving power near a repeater
+#else
+  const bool eco = false;
+#endif
+  lv_obj_set_style_max_width(nml, DPS(SW() - (repeatOn() ? 150 : 90) - (regionName()[0] ? 60 : 0) - (offline() ? 60 : 0) - (eco ? 26 : 0)), 0);
   if (offline()) {   // a node's saved data, no link: read-only
     lv_obj_t* oc = row(sb, 16, 3);
     lv_obj_set_width(oc, LV_SIZE_CONTENT);
@@ -137,6 +142,10 @@ void UITask::buildHome() {
     g_feed_chip = fc;
   }
 #endif
+  if (eco) {   // power save near a repeater engaged (RX boost off, TX cut): a tiny green tag
+    lv_obj_t* el = label(sb, "eco", &F10, C_GREEN);
+    lv_obj_set_style_text_font(el, &inter_10, 0);
+  }
   bool conn = bleConnected();
   if (isBluetoothEnabled()) label(sb, I_BT, &icons_14, conn ? C_ACCENT : C_TXT3);
   uint16_t mv = getBattMilliVolts();
@@ -225,8 +234,13 @@ void UITask::buildHome() {
     float b = _node_prefs->bw;
     if (b == (int)b) snprintf(bw, sizeof(bw), "%d", (int)b); else snprintf(bw, sizeof(bw), "%.1f", b);
     char rp[64];
+#ifndef MESHSYD_HOST   // saving power near a repeater: the cut TX power
+    int txp = the_mesh.uiTxPowerNow();
+#else
+    int txp = _node_prefs->tx_power_dbm;
+#endif
     snprintf(rp, sizeof(rp), I_SIGNAL " %.3f MHz \xC2\xB7 BW%s \xC2\xB7 SF%u \xC2\xB7 CR%u \xC2\xB7 %ddBm",
-             _node_prefs->freq, bw, _node_prefs->sf, _node_prefs->cr, _node_prefs->tx_power_dbm);
+             _node_prefs->freq, bw, _node_prefs->sf, _node_prefs->cr, txp);
     lv_obj_t* rl = label(clk, rp, &F10, C_TXT2);
     if (two_col) {   // the clock column is narrower than the line: wrap it
       lv_label_set_long_mode(rl, LV_LABEL_LONG_WRAP);

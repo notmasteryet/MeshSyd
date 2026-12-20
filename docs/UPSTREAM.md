@@ -132,6 +132,9 @@ Now MeshSyd's diff of `companion/` from `67ed7a2`; the events are `ui/MeshSydEve
   client-repeat list on purpose).
 - `companion/`: room posts go to the UI as `MeshSydEvents::onRoomPost` with their author's key prefix (MeshCore's
   `MeshEventListener::onMessageRecv` has no place for it; the app protocol already sends it).
+- `companion/`: power save near a repeater (`uiSetNearSave`, `NEAR_SAVE_*`): RX boosted gain off and TX power cut while a
+  known repeater is heard with a big link margin (or always). `_prefs` keep the configured values; `applyRadioPower()`
+  sets the radio. Experimental; could be offered upstream once tuned.
 
 ## Not in the fork, but worth reporting upstream
 - Public observer brokers (mqtt.oklahomamesh.org, analyzer-us) accept observer JWT logins but silently ignore
