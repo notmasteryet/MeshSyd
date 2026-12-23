@@ -508,10 +508,25 @@ bool UITask::canReply(int slot) const {
 // Retry a channel message: no one confirms channel messages, so a send nobody repeated is just lost.
 // The resend is the identical packet (same timestamp, name and text give the same bytes and packet ID):
 // repeaters and phones that already have it drop it, so no one sees it twice; only those that missed it
-// pass it on. Its repeats add to the same "heard" count.
+// pass it on. Its repeats add to the same "heard" count. Once a repeat is heard, the repeaters that passed it on
+// drop the identical packet: Retry is then off, and "Resend" sends a new packet instead.
 bool UITask::canRetry(int slot) const {
   const SydMsg* m = msgAt(slot);
-  return m && m->out && m->ack && m->conv < SYD_MAX_CONVS && _convs[m->conv].is_channel;
+  return m && m->out && m->ack && m->echoes == 0 && m->conv < SYD_MAX_CONVS && _convs[m->conv].is_channel;
+}
+bool UITask::canResendNew(int slot) const {
+  const SydMsg* m = msgAt(slot);
+  return m && m->out && m->text[0] && m->conv < SYD_MAX_CONVS && _convs[m->conv].is_channel;
+}
+// The same text as a new message: a new timestamp makes a new packet (repeaters that had the first one pass this
+// one on too), and a new entry in the chat. Who got the first one sees it twice.
+void UITask::resendNew(int slot) {
+  if (!canResendNew(slot)) return;
+  const SydMsg* m = msgAt(slot);
+  char text[sizeof(m->text)];
+  memcpy(text, m->text, sizeof(text)); text[sizeof(text) - 1] = 0;   // sending adds a message: the slot may be reused
+  _open_conv = m->conv;
+  sendCompose(text, 0);
 }
 void UITask::retryChannel(int slot) {
   if (!canRetry(slot) || noLink()) return;

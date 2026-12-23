@@ -1624,12 +1624,17 @@ static void msg_menu(int slot) {
   lv_obj_t* r = row(card, 32, 6);
   bool reply = g_ui->canReply(slot);
   bool retry = !reply && g_ui->canRetry(slot);   // (only one of them can apply: theirs / ours)
-  lv_coord_t bw = reply || retry ? 66 : 100;
+  bool resend = !reply && g_ui->canResendNew(slot);   // ours: a new packet (Retry: only while no repeat is heard)
+  bool resend_first = resend && !retry;
+  lv_coord_t bw = reply || retry || resend ? 66 : 100;
   lv_obj_t* rep = reply ? btn(r, "Reply", bw, 30, C_ACCENT, C_ACC_INK, [](lv_event_t* e) { close_modal(); int k = g_ui->findMsg(g_menu_slot, g_del_ts); if (k >= 0) g_ui->replyTo(k); })
                 : retry ? btn(r, "Retry", bw, 30, C_ACCENT, C_ACC_INK, [](lv_event_t* e) {
                     close_modal(); int k = g_ui->findMsg(g_menu_slot, g_del_ts);
                     if (k >= 0) g_ui->retryChannel(k);
                     g_ui->show(SydScreen::Conversation); })
+                : resend_first ? btn(r, "Resend", bw, 30, C_ACCENT, C_ACC_INK, [](lv_event_t* e) {
+                    close_modal(); int k = g_ui->findMsg(g_menu_slot, g_del_ts);
+                    if (k >= 0) g_ui->resendNew(k); })
                 : nullptr;
   lv_obj_t* det = btn(r, "Details", bw, 30, rep ? C_CARD2 : C_ACCENT, rep ? C_TXT : C_ACC_INK,
                       [](lv_event_t* e) { close_modal(); int k = g_ui->findMsg(g_menu_slot, g_del_ts); if (k >= 0) g_ui->showMsgInfo(k); });
@@ -1639,6 +1644,12 @@ static void msg_menu(int slot) {
     if (!g_ui->deleteMsg(g_menu_slot, g_del_ts)) g_ui->toast("Message already gone");
     g_ui->show(SydScreen::Conversation);
   });
+  if (resend && !resend_first) {   // Retry has the first place: Resend gets a row of its own
+    lv_obj_t* r2 = row(card, 32, 6);
+    btn(r2, "Resend", 210, 30, C_CARD2, C_TXT, [](lv_event_t* e) {
+      close_modal(); int k = g_ui->findMsg(g_menu_slot, g_del_ts);
+      if (k >= 0) g_ui->resendNew(k); });
+  }
   lv_group_focus_obj(det);
 }
 

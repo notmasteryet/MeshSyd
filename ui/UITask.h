@@ -623,8 +623,10 @@ public:
   void msgMeta(const SydMsg& m, char* buf, size_t n, uint8_t& tone) const;
   const SydRelays* relaysOf(const SydMsg& m) const;
   void relayCounts(const SydMsg& m, int& total, int& radio, int& far) const;
-  bool canRetry(int slot) const;                   // our own channel message (its packet timestamp is known)
+  bool canRetry(int slot) const;                   // our own channel message (its packet timestamp is known), no repeat heard yet
   void retryChannel(int slot);                     // sends the identical packet again (same timestamp: who has it drops it)
+  bool canResendNew(int slot) const;               // our own channel message
+  void resendNew(int slot);                        // its text as a new message (new timestamp: a new packet and entry)
   int  replyPrefix(char* buf, size_t n) const;     // "@[Name] " while replying, else ""
   bool mentionsMe(const char* text) const;         // "@[<our name>]" in it
   // For a recolor label: "@[Name]" -> coloured "@Name" (ours amber), other '#' escaped. False: unchanged.
