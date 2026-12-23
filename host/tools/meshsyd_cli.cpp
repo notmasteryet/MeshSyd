@@ -88,6 +88,8 @@ int main(int argc, char** argv) {
     printf("node      %s  (%s)\n", self.name.c_str(), hex(self.pub.data(), 4).c_str());
     printf("firmware  %s %s, protocol %u, %s\n", d.version.c_str(), d.build_date.c_str(), d.fw_ver, d.manufacturer.c_str());
     printf("radio     %.3f MHz  BW%g  SF%u  CR%u  %u dBm (max %u)\n", self.freq_mhz, self.bw_khz, self.sf, self.cr, self.tx_power, self.max_tx_power);
+    printf("path hash %u byte(s) per hop\n", d.path_hash_mode + 1);
+    c.getDefaultScope([&](const std::string* n, int e) { if (!e) printf("region    %s\n", n && !n->empty() ? n->c_str() : "none"); });
     bool done = false;
     c.getBattery([&](const uint16_t* mv, int e) { if (!e) printf("battery   %u mV\n", *mv); });
     c.getRadioStats([&](const RadioStats* s, int e) {
