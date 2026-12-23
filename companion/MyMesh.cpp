@@ -358,7 +358,9 @@ uint8_t MyMesh::getExtraAckTransmitCount() const {
 }
 
 void MyMesh::logRxRaw(float snr, float rssi, const uint8_t raw[], int len) {
+#ifdef MESHSYD_NEAR_SAVE
   _ns_last_rssi = rssi;   // for the packet logRx() gets next
+#endif
   if (_serial->isConnected() && len + 3 <= MAX_FRAME_SIZE) {
     int i = 0;
     out_frame[i++] = PUSH_CODE_LOG_RX_DATA;
@@ -1536,7 +1538,11 @@ void MyMesh::handleCmdFrame(size_t len) {
     } else {
       _prefs.tx_power_dbm = power;
       savePrefs();
+#ifdef MESHSYD_NEAR_SAVE
       applyRadioPower();   // may be cut while saving power near a repeater
+#else
+      radio_driver.setTxPower(_prefs.tx_power_dbm);
+#endif
       writeOKFrame();
     }
   } else if (cmd_frame[0] == CMD_SET_TUNING_PARAMS) {
@@ -2168,7 +2174,9 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char*
 
   if (_prefs.getRadioPrefs()->handleCommand(command, sender_timestamp, reply)) {  // is radio CLI command?
     if (_prefs.getRadioPrefs()->isDirty()) { savePrefs(); }
-    if (_ns_active) applyRadioPower();   // "set radio.tx / rxgain" set the radio directly: keep the cut
+#ifdef MESHSYD_NEAR_SAVE
+    if (_ns_active) applyRadioPower();
+#endif   // "set radio.tx / rxgain" set the radio directly: keep the cut
     return true;
   }
 
@@ -2683,7 +2691,9 @@ void MyMesh::checkSerialInterface() {
 
 void MyMesh::loop() {
   BaseChatMesh::loop();
+#ifdef MESHSYD_NEAR_SAVE
   if (_ns_mode) nearSaveCheck();
+#endif
 
   if (_cli_rescue) {
     checkCLIRescueCmd();
@@ -2791,7 +2801,9 @@ int MyMesh::uiSendCli(const uint8_t* pub_key, const char* text, uint32_t& est_ti
 }
 
 void MyMesh::logTx(mesh::Packet* pkt, int len) {
+#ifdef MESHSYD_NEAR_SAVE
   nearSaveTx(pkt);
+#endif
   if (ui_track_tag && pkt->getPayloadType() == ui_track_type) {
     UiEcho& e = ui_echo[ui_echo_next];
     ui_echo_next = (ui_echo_next + 1) % 6;
@@ -2802,7 +2814,9 @@ void MyMesh::logTx(mesh::Packet* pkt, int len) {
 }
 
 void MyMesh::logRx(mesh::Packet* pkt, int len, float score) {
+#ifdef MESHSYD_NEAR_SAVE
   nearSaveRx(pkt);
+#endif
   if (_ui_events) _ui_events->onRxPacket(pkt);
   uint8_t h[MAX_HASH_SIZE];
   bool hashed = false;
@@ -2943,10 +2957,15 @@ bool MyMesh::uiSetTxPower(int8_t dbm) {
   if (dbm < -9 || dbm > MAX_LORA_TX_POWER) return false;
   _prefs.tx_power_dbm = dbm;
   savePrefs();
+#ifdef MESHSYD_NEAR_SAVE
   applyRadioPower();
+#else
+  radio_driver.setTxPower(_prefs.tx_power_dbm);
+#endif
   return true;
 }
 
+#ifdef MESHSYD_NEAR_SAVE   // board envs that enable it (CYD); elsewhere uiSetNearSave() does nothing
 // ---- Power save near a repeater ----------------------------------------------------------------
 // Auto: a known repeater (a contact of type repeater) heard with a big link margin over the last minutes
 // means we don't need RX boosted gain or full TX power to reach it. Margin = how far the link is above the
@@ -3060,6 +3079,15 @@ void MyMesh::nearSaveCheck() {
   MESH_DEBUG_PRINTLN("NearSave: %s (TX %d dBm, RX boost %s)", want ? "saving" : "full power", uiTxPowerNow(),
                      radio_driver.getRxBoostedGainMode() ? "on" : "off");
 }
+#else
+void MyMesh::uiSetNearSave(uint8_t mode) { (void)mode; }
+int8_t MyMesh::uiTxPowerNow() const { return _prefs.tx_power_dbm; }
+bool MyMesh::uiNearRepeater(char* name, size_t n, int* margin_db) const { return false; }
+void MyMesh::applyRadioPower() {
+  radio_driver.setTxPower(_prefs.tx_power_dbm);
+  radio_driver.setRxBoostedGainMode(_prefs.rx_boosted_gain);
+}
+#endif
 
 // Same build flags as the app commands: firmware built without them doesn't give the key out (or take one)
 // on its own screen either. -1 = disabled.

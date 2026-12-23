@@ -313,7 +313,7 @@ void UITask::coreBegin(DisplayDriver* disp, SensorManager* sensors, NodePrefs* n
   _sensors = sensors;
   _node_prefs = node_prefs;
   loadPrefs();
-#ifndef MESHSYD_HOST
+#ifdef MESHSYD_NEAR_SAVE
   the_mesh.uiSetNearSave(_prefs.near_save);
 #endif
   if (rtc_hw_trusted) the_mesh.clock_trusted = true;   // a running DS3231 beats drifting repeater clocks
@@ -383,7 +383,7 @@ void UITask::coreTick(unsigned long now) {
     if (_last_ncontacts >= 0 && (_screen == SydScreen::Contacts || _screen == SydScreen::Home)) _dirty = true;
     _last_ncontacts = nc;
   }
-#ifndef MESHSYD_HOST
+#ifdef MESHSYD_NEAR_SAVE
   // power save near a repeater turned on / off: Home shows the TX power, Settings the state
   static bool ns_was = false;
   if (the_mesh.uiNearSaveActive() != ns_was) {

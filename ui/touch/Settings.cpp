@@ -310,7 +310,7 @@ void UITask::buildSettings() {
   if (!rptRoom() || repeatOn())
     settings_row(g1, I_SYNC, C_GREEN, "Repeat packets", repeatOn() ? "On" : "Off", !rpt,
                  [](lv_event_t* e) { g_ui->toggleRepeat(); g_ui->show(SydScreen::Settings); }, false);
-#ifndef MESHSYD_HOST
+#ifdef MESHSYD_NEAR_SAVE
   {   // power save near a repeater: RX boost off, TX power cut (tap: Off -> Auto -> Always)
     static const char* NS_TXT[] = { "Off", "Auto", "Always" };
     char nv[48], rn[20];

@@ -89,7 +89,7 @@ void UITask::buildHome() {
   lv_obj_set_style_pad_hor(sb, DPS(8), 0);
   lv_obj_t* nml = label(sb, _node_prefs->node_name, &F12B, C_TXT);
   one_line(nml);
-#ifndef MESHSYD_HOST
+#ifdef MESHSYD_NEAR_SAVE
   const bool eco = the_mesh.uiNearSaveActive();   // saving power near a repeater
 #else
   const bool eco = false;
@@ -234,7 +234,7 @@ void UITask::buildHome() {
     float b = _node_prefs->bw;
     if (b == (int)b) snprintf(bw, sizeof(bw), "%d", (int)b); else snprintf(bw, sizeof(bw), "%.1f", b);
     char rp[64];
-#ifndef MESHSYD_HOST   // saving power near a repeater: the cut TX power
+#ifdef MESHSYD_NEAR_SAVE   // saving power near a repeater: the cut TX power
     int txp = the_mesh.uiTxPowerNow();
 #else
     int txp = _node_prefs->tx_power_dbm;
