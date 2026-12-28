@@ -609,6 +609,9 @@ void UITask::replyTo(int slot) {
   _reply_to[sizeof(_reply_to) - 1] = 0;
   show(SydScreen::Compose);
 }
+const char* const QUICK_REPLIES[] = { "OK", "Yes", "No", "Ack", "Ping", "Pong", "Test", "Thanks!", "On my way", "Call me", "Where are you?" };
+const int QUICK_REPLIES_N = sizeof(QUICK_REPLIES) / sizeof(*QUICK_REPLIES);
+
 int UITask::replyPrefix(char* buf, size_t n) const {
   if (!n) return 0;
   buf[0] = 0;

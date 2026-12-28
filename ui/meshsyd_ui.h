@@ -348,8 +348,11 @@ static inline lv_obj_t* sparkline(lv_obj_t* parent, SparkCtx* ctx, lv_coord_t h)
   return o;
 }
 
-// "−112" (true minus sign), or "--" when unknown; unit appended when asked.
 void hex_id(const uint8_t* h, uint8_t hsz, char* out, size_t n);   // a hop ID in full: "A35F" (core/Contacts.cpp)
+extern const char* const QUICK_REPLIES[];   // short ones first (core/Messages.cpp)
+extern const int QUICK_REPLIES_N;
+
+// "−112" (true minus sign), or "--" when unknown; unit appended when asked.
 static inline void fmt_dbm(char* b, size_t n, int v, bool unit) {
   if (v >= 0) { snprintf(b, n, "--"); return; }
   snprintf(b, n, unit ? "\xE2\x88\x92%d dBm" : "\xE2\x88\x92%d", -v);

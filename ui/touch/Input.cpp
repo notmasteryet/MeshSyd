@@ -212,6 +212,81 @@ static lv_obj_t* make_textarea(lv_obj_t* p, lv_coord_t h, const char* initial, i
   return ta;
 }
 
+// ---- quick replies: under the message field when there's no on-screen keyboard ----
+// Tap: sends it (after the mention, when replying). With a message already begun, adds it to that instead.
+static bool quick_add(int i) {   // true: the field holds only the quick reply
+  char pre[36]; g_ui->replyPrefix(pre, sizeof(pre));
+  const char* t = lv_textarea_get_text(g_ta);
+  size_t n = strlen(t), pn = strlen(pre);
+  while (n && t[n - 1] == ' ') n--;
+  while (pn && pre[pn - 1] == ' ') pn--;
+  bool blank = !n || (n == pn && !strncmp(t, pre, n));
+  lv_textarea_set_cursor_pos(g_ta, LV_TEXTAREA_CURSOR_LAST);
+  if (n && t[strlen(t) - 1] != ' ') lv_textarea_add_char(g_ta, ' ');
+  lv_textarea_add_text(g_ta, QUICK_REPLIES[i]);
+  update_count();
+  return blank;
+}
+static void quick_tap(int i) { if (g_ta && quick_add(i)) submit_text(); }
+
+static int g_quick_shown = 0;   // the rest are under "More..."
+static void quick_more(lv_event_t* e) {
+  if (!g_ta) return;
+  choice_modal("Quick replies", "Tap to send. With a message begun, it's added to it.", QUICK_REPLIES + g_quick_shown, QUICK_REPLIES_N - g_quick_shown,
+               [](lv_event_t* e) {
+    int i = g_quick_shown + (int)(intptr_t)lv_event_get_user_data(e);
+    close_modal();
+    quick_tap(i);
+  }, -1);
+}
+
+static const char QUICK_MORE[] = "More\xE2\x80\xA6";
+static lv_coord_t quick_w(const char* t) {
+  return LV_MAX(DPS(44), lv_txt_get_width(t, strlen(t), &F12, 0, LV_TEXT_FLAG_NONE) + DPS(22));
+}
+// Do the first n replies (and "More...", unless that's all of them) fit?
+static bool quick_fits(int n, lv_coord_t w, int rows, lv_coord_t gap) {
+  lv_coord_t x = 0; int r = 1;
+  bool more = n < QUICK_REPLIES_N;
+  for (int i = 0; i < n + more; i++) {
+    lv_coord_t b = quick_w(i < n ? QUICK_REPLIES[i] : QUICK_MORE);
+    if (x && x + b > w) { r++; x = 0; }
+    x += b + gap;
+  }
+  return r <= rows;
+}
+
+static void quick_replies(lv_obj_t* root, lv_coord_t h) {   // h: the free height, design px
+  const lv_coord_t BH = 28, GAP = 6;
+  int rows = (h + GAP - 6) / (BH + GAP);
+  if (rows < 1) return;
+  lv_coord_t w = DPS(SW() - 12);
+  int n = QUICK_REPLIES_N;
+  while (n && !quick_fits(n, w, rows, DPS(GAP))) n--;
+  g_quick_shown = n;
+  lv_obj_t* area = box(root, SW(), LV_SIZE_CONTENT, 0, 0, false);
+  lv_obj_set_flex_flow(area, LV_FLEX_FLOW_ROW_WRAP);
+  lv_obj_set_style_pad_hor(area, DPS(6), 0);
+  lv_obj_set_style_pad_row(area, DPS(GAP), 0);
+  lv_obj_set_style_pad_column(area, DPS(GAP), 0);
+  bool dm = g_ui->openConvIsDm();
+  for (int i = 0; i < n + (n < QUICK_REPLIES_N); i++) {
+    const char* t = i < n ? QUICK_REPLIES[i] : QUICK_MORE;
+    lv_obj_t* b = box(area, 10, BH, C_CARD2, BH / 2);
+    lv_obj_set_width(b, quick_w(t));
+    pressable(b, C_KEY);
+    lv_obj_center(label(b, t, &F12, i < n ? C_TXT : C_ACCENT));
+    if (i == n) { lv_obj_add_event_cb(b, quick_more, LV_EVENT_CLICKED, nullptr); continue; }
+    lv_obj_add_event_cb(b, [](lv_event_t* e) { quick_tap((int)(intptr_t)lv_event_get_user_data(e)); },
+                        LV_EVENT_SHORT_CLICKED, (void*)(intptr_t)i);
+    if (!dm) continue;
+    hold_mark(b);   // as on Send: choose the route
+    lv_obj_add_event_cb(b, [](lv_event_t* e) {
+      if (g_ta && quick_add((int)(intptr_t)lv_event_get_user_data(e))) route_modal();
+    }, LV_EVENT_LONG_PRESSED, (void*)(intptr_t)i);
+  }
+}
+
 void UITask::buildCompose() {
   if (_open_conv < 0) { show(SydScreen::Chats); return; }
   const SydConv& c = _convs[_open_conv];
@@ -233,7 +308,8 @@ void UITask::buildCompose() {
 
   // with the on-screen keyboard the input fills what's left above it; with the device keyboard it's a
   // fixed box (the system keyboard, if any, takes the bottom of the window)
-  lv_obj_t* in = row(root, g_dev_kb ? LV_MIN(132, SH() / 2) : 1, 6);
+  lv_coord_t in_h = LV_MIN(132, SH() / 2);
+  lv_obj_t* in = row(root, g_dev_kb ? in_h : 1, 6);
   if (!g_dev_kb) lv_obj_set_flex_grow(in, 1);
   lv_obj_set_style_pad_hor(in, DPS(6), 0);
   lv_obj_set_style_pad_bottom(in, DPS(6), 0);
@@ -246,6 +322,7 @@ void UITask::buildCompose() {
   lv_obj_add_event_cb(send, [](lv_event_t* e) { submit_text(); }, LV_EVENT_SHORT_CLICKED, nullptr);
   lv_obj_add_event_cb(send, [](lv_event_t* e) { if (g_ui->openConvIsDm()) route_modal(); }, LV_EVENT_LONG_PRESSED, nullptr);
   if (g_ui->openConvIsDm()) hold_mark(send);
+  if (g_dev_kb) quick_replies(root, SH() - 26 - in_h);
   make_keyboard(root);
 }
 

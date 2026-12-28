@@ -952,8 +952,6 @@ void UITask::buildConversation() {
 }
 
 // Compose: quick replies first; "Type..." opens the character wheel.
-static const char* QUICK[] = { "OK", "Yes", "No", "On my way", "Call me", "Where are you?", "Thanks!" };
-
 void UITask::buildCompose() {
   if (_open_conv < 0) { show(SydScreen::Chats); return; }
   const SydConv& c = _convs[_open_conv];
@@ -972,11 +970,12 @@ void UITask::buildCompose() {
   lv_obj_set_style_pad_column(grid, DPS(6), 0);
   lv_obj_set_style_pad_row(grid, DPS(5), 0);
   lv_obj_set_style_pad_bottom(grid, DPS(6), 0);
+  scroll_list(grid);   // follows the focus
   lv_coord_t w = (SW() - 2 * PAD_X - 6) / 2;
   lv_obj_t* first = btn(grid, I_CHAT "  Type\xE2\x80\xA6", w, 29, C_ACCENT, C_ACC_INK,
                         [](lv_event_t* e) { g_typing = true; g_ui->show(SydScreen::Compose); });
-  for (auto q : QUICK)
-  {
+  for (int i = 0; i < QUICK_REPLIES_N; i++) {
+    const char* q = QUICK_REPLIES[i];
     lv_obj_t* qb = btn(grid, q, w, 29, C_CARD2, C_TXT, [](lv_event_t* e) {
                          static char msg[SYD_MSG_LEN];   // with the mention when replying
                          int k = g_ui->replyPrefix(msg, sizeof(msg));
