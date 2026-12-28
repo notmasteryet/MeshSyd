@@ -35,6 +35,7 @@ extern lv_obj_t* g_feed_lbl;
 extern lv_obj_t* g_feed_sec[2];
 extern lv_obj_t* g_feed_chip;
 extern lv_obj_t* g_gps_lbl;
+extern lv_obj_t* g_gps_icon;
 extern lv_obj_t* g_spark[2];
 void radio_refresh_labels(float bw);
 void conv_click_cb(lv_event_t* e);

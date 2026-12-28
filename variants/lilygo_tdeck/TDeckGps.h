@@ -26,5 +26,6 @@ public:
   LocationProvider* getLocationProvider() override { return &_gps; }
   bool isGPSDetected() const override { return _found; }
   bool clockSet() { return !_gps.waitingTimeSync(); }   // from the GPS, since the start
+  int  state() { return !_gps.isGpsOn() || _tries >= 4 ? 0 : _gps.isValid() ? 2 : 1; }   // meshsyd_gps_state()
   void status(char* buf, size_t n);                     // "Off", "No GPS found", "Searching · 3 satellites", "Fix · 8 satellites"
 };

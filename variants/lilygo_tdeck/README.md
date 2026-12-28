@@ -32,7 +32,7 @@ Settings > MQTT: the same as in the apps ([host/README.md](../../host/README.md)
 
 ## GPS
 
-Settings > GPS: on/off. It sets the clock, and answers telemetry requests with the position, only to contacts allowed
+Settings > GPS: on/off. The pin on Home: grey = searching, green = has a fix, none = off. It sets the clock, and answers telemetry requests with the position, only to contacts allowed
 the location in the app's telemetry settings. Adverts never carry it. "Off" stops using it; the module itself has no
 power switch.
 

@@ -89,6 +89,7 @@ void meshsyd_feed_set_awake(bool on);
 #ifdef MESHSYD_BOARD_GPS   // the variant: the board's own GPS (Settings > GPS)
 void meshsyd_gps_status(char* buf, size_t n);
 void meshsyd_gps_toggle();
+int  meshsyd_gps_state();   // 0 off (or no GPS found), 1 searching, 2 has a fix
 #endif
 #ifdef MESHSYD_WIFI   // companion/MeshSydWifi.cpp: this device's Wi-Fi (for MQTT and the clock)
 struct WifiNet { char ssid[33]; int8_t rssi; bool open; };

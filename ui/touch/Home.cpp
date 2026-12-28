@@ -36,6 +36,14 @@ static bool gps_text(char* buf, size_t n) {
 #endif
   return false;
 }
+lv_obj_t* g_gps_icon = nullptr;  // Home's status bar: this board's GPS (MESHSYD_BOARD_GPS)
+#ifdef MESHSYD_BOARD_GPS
+static void gps_icon_style() {   // hidden: off; grey: searching; green: has a fix
+  int st = meshsyd_gps_state();
+  if (st) lv_obj_clear_flag(g_gps_icon, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(g_gps_icon, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_style_text_color(g_gps_icon, lv_color_hex(st == 2 ? C_GREEN : C_TXT3), 0);
+}
+#endif
 lv_obj_t* g_spark[2] = { nullptr, nullptr };   // Home: noise, battery
 static SparkCtx g_spark_ctx[2];
 void radio_refresh_labels(float bw) {
@@ -50,6 +58,9 @@ void radio_refresh_labels(float bw) {
       lv_label_set_text(g_feed_sec[k], st);
       lv_obj_set_style_text_color(g_feed_sec[k], lv_color_hex(strncmp(st, "Error", 5) == 0 ? C_RED : C_TXT2), 0);
     }
+#endif
+#ifdef MESHSYD_BOARD_GPS
+    if (g_gps_icon) gps_icon_style();
 #endif
     if (g_gps_lbl) {
       char gt[64];
@@ -147,6 +158,10 @@ void UITask::buildHome() {
     lv_obj_set_style_text_font(el, &inter_10, 0);
   }
   bool conn = bleConnected();
+#ifdef MESHSYD_BOARD_GPS
+  g_gps_icon = label(sb, I_PIN, &icons_14, C_TXT3);
+  gps_icon_style();
+#endif
   if (isBluetoothEnabled()) label(sb, I_BT, &icons_14, conn ? C_ACCENT : C_TXT3);
   uint16_t mv = getBattMilliVolts();
   int pct = batt_percent(mv);

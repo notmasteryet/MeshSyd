@@ -63,6 +63,7 @@ void TDeckSensors::status(char* buf, size_t n) {
 
 // Settings > GPS
 void meshsyd_gps_status(char* buf, size_t n) { sensors.status(buf, n); }
+int meshsyd_gps_state() { return sensors.state(); }
 void meshsyd_gps_toggle() {
   bool on = !sensors.getLocationProvider()->isGpsOn();
   sensors.setSettingValue("gps", on ? "1" : "0");

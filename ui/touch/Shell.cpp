@@ -369,7 +369,7 @@ static void scroll_walk(lv_obj_t* o, uint16_t& idx, ScrollMark* marks, int& n, i
 static void reset_widget_ptrs() {   // every global that points into the screen's widget tree
   g_ta = nullptr; g_count = nullptr;
   g_noise_lbl = nullptr; g_rx_lbl = nullptr; g_rx_shown = 1;
-  g_spark[0] = g_spark[1] = nullptr; g_feed_lbl = nullptr; g_feed_chip = nullptr; g_feed_sec[0] = g_feed_sec[1] = nullptr; g_gps_lbl = nullptr;
+  g_spark[0] = g_spark[1] = nullptr; g_feed_lbl = nullptr; g_feed_chip = nullptr; g_feed_sec[0] = g_feed_sec[1] = nullptr; g_gps_lbl = nullptr; g_gps_icon = nullptr;
 }
 
 // Screen off: delete the whole widget tree, so the heap it held (hundreds of small blocks, scattered among
