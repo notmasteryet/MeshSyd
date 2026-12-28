@@ -130,8 +130,7 @@ void UITask::addMsg(int conv, bool out, const char* sender, const char* text, ui
     uint8_t kind, id[6];   // unread here again: a read the app hasn't been told yet no longer holds
     if (conv_id(c, kind, id)) the_mesh.uiUnread(kind, id);
 #endif
-    ledFlash(c.is_channel ? LED_GREEN : LED_AMBER, 3);
-    _led_remind = millis();
+    ledNotify(c.is_channel ? LED_GREEN : LED_AMBER);
   }
   _dirty = true;
   historyChanged();

@@ -496,8 +496,11 @@ private:
   uint8_t   _led_color = 0;          // bit0 red, bit1 green
   uint8_t   _led_steps = 0;          // remaining on/off half-steps
   unsigned long _led_next = 0, _led_remind = 0;
+  unsigned long _led_msg = 0;        // when the last new message flashed it (0: since the start)
+  bool      _led_quiet = false;      // reminded long enough: no more until a new message
   void ledSet(uint8_t color);
   void ledFlash(uint8_t color, uint8_t count);
+  void ledNotify(uint8_t color);     // a new message: flash, then remind
   void ledLoop(unsigned long now);
   void loadHistory();
   void saveHistory();

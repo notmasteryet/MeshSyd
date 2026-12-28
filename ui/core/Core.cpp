@@ -267,6 +267,12 @@ void UITask::ledFlash(uint8_t color, uint8_t count) {
   _led_next = millis();
 }
 
+void UITask::ledNotify(uint8_t color) {
+  ledFlash(color, 3);
+  _led_remind = _led_msg = millis();
+  _led_quiet = false;
+}
+
 void UITask::ledLoop(unsigned long now) {
   if (_led_steps) {
     if (now >= _led_next) {
@@ -277,8 +283,10 @@ void UITask::ledLoop(unsigned long now) {
     }
     return;
   }
-  // reminder while anything is unread: one short blink every 5 s (amber if a direct message is waiting)
-  if (_prefs.msg_led && now - _led_remind > 5000) {
+  // reminder while anything is unread: one short blink every 5 s (amber if a direct message is waiting), for
+  // 10 minutes after the last new message
+  if (!_led_quiet && now - _led_msg > 10 * 60000UL) _led_quiet = true;
+  if (_prefs.msg_led && !_led_quiet && now - _led_remind > 5000) {
     _led_remind = now;
     bool dm = false, any = false;
     for (int i = 0; i < SYD_MAX_CONVS; i++)

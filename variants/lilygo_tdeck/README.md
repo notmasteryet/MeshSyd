@@ -21,7 +21,7 @@ If flashing fails: hold the trackball, press reset (left side), then flash.
 - **Trackball:** roll up / down = scroll, left / right = move the cursor in a text field. Press = back (on Home:
   screen off), hold = Home.
 - Any key, roll or touch wakes the screen (and only wakes it).
-- New messages blink the keyboard's backlight (Settings > Message light).
+- New messages blink the keyboard's backlight, for 10 minutes after the last one (Settings > Message light).
 
 ## Wi-Fi and MQTT
 

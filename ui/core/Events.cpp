@@ -393,7 +393,7 @@ void UITask::onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& cd, const c
       char line[SYD_MSG_LEN + 32]; snprintf(line, sizeof(line), "%s%s%s", sender, sender[0] ? ": " : "", body);
       meshsyd_notify(cd.name, line);
 #else
-      ledFlash(LED_GREEN, 3);
+      ledNotify(LED_GREEN);
 #endif
       wake();
     }
