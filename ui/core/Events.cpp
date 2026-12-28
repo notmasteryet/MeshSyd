@@ -177,7 +177,7 @@ int UITask::msgInfo(char (*lines)[96], uint8_t* kinds, int max) const {
       kinds[n] = 0;
       snprintf(lines[n++], 96, "Freq error %s \xC2\xB7 %s", f, m->route == 1 && m->hops > 1 ? "of the last repeater" : m->route == 1 ? "of the sender" : "of the last hop");
     }
-#ifdef MESHSYD_HOST
+#ifdef MESHSYD_FEED
     n = seenLines(m, lines, kinds, n, max);
 #endif
     return n;
@@ -191,7 +191,7 @@ int UITask::msgInfo(char (*lines)[96], uint8_t* kinds, int max) const {
   else if (c.is_channel) snprintf(lines[n++], 96, "Heard %u repeat%s", m->echoes, m->echoes == 1 ? "" : "s");
   else if (m->status == 2 && m->hops == 1) snprintf(lines[n++], 96, "Delivered \xE2\x9C\x93 \xC2\xB7 direct");
   else if (m->status == 2 && m->hops) snprintf(lines[n++], 96, "Delivered \xE2\x9C\x93 \xC2\xB7 %u hop%s", m->hops - 1, m->hops == 2 ? "" : "s");
-#ifdef MESHSYD_HOST
+#ifdef MESHSYD_FEED
   else if (m->status == 2 && seenCount(*m, 1)) snprintf(lines[n++], 96, "Delivered \xE2\x9C\x93 \xC2\xB7 an observer heard its ACK (our radio didn't)");
 #endif
   else if (m->status == 2) snprintf(lines[n++], 96, "Delivered \xE2\x9C\x93");
@@ -227,7 +227,7 @@ int UITask::msgInfo(char (*lines)[96], uint8_t* kinds, int max) const {
       else snprintf(lines[n++], 96, "%s  ACK \xC2\xB7 %u hop%s", at, h.path_len, h.path_len == 1 ? "" : "s");
     }
   }
-#ifdef MESHSYD_HOST
+#ifdef MESHSYD_FEED
   n = seenLines(m, lines, kinds, n, max);   // observers that reported it / its ACK (MQTT)
 #endif
   if (!any && n < max) { kinds[n] = 0; snprintf(lines[n++], 96, "Repeats and attempts are kept until the device restarts."); }
@@ -330,7 +330,7 @@ void UITask::dmReceived(mesh::Packet* pkt, const ContactInfo& from, uint32_t sen
 #else
   if (!author) rxIdFlush(k);   // our radio's log had its ID already
 #endif
-#ifdef MESHSYD_HOST
+#ifdef MESHSYD_FEED
   if (!author) feedDmFlush(k);   // observers' copies that came before ours
 #endif
   if (convMuted(k)) return;
@@ -340,7 +340,7 @@ void UITask::dmReceived(mesh::Packet* pkt, const ContactInfo& from, uint32_t sen
   wake();
 }
 
-void UITask::onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& cd, const char* text) {
+int UITask::channelConv(const ChannelDetails& cd) {
   // Which of our channels: by its key, among the slots in use. Not by the 1-byte hash (two channels can share
   // it, and every empty slot has one too), and never a guess: a message filed under the wrong slot shows up in
   // whatever channel is added there later.
@@ -349,30 +349,61 @@ void UITask::onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& cd, const c
     ChannelDetails x;
     if (the_mesh.getChannel(i, x) && x.name[0] && memcmp(x.channel.secret, cd.channel.secret, sizeof(x.channel.secret)) == 0) { idx = i; break; }
   }
-  if (idx < 0) { Serial.printf("MeshSyd: channel message on an unknown channel '%s' dropped\n", cd.name); return; }
-  int k = findOrAddChannelConv(idx, cd.name);
-  if (k < 0) return;
-  // channel text arrives as "Sender: message"
-  char sender[24] = "";
-  const char* body = text;
+  if (idx < 0) { Serial.printf("MeshSyd: channel message on an unknown channel '%s' dropped\n", cd.name); return -1; }
+  return findOrAddChannelConv(idx, cd.name);
+}
+
+// channel text arrives as "Sender: message"
+static const char* split_sender(const char* text, char sender[24]) {
   const char* sep = strstr(text, ": ");
-  if (sep && sep - text < (int)sizeof(sender)) {
-    memcpy(sender, text, sep - text); sender[sep - text] = 0;
-    body = sep + 2;
-  }
+  sender[0] = 0;
+  if (!sep || sep - text >= 24) return text;
+  memcpy(sender, text, sep - text); sender[sep - text] = 0;
+  return sep + 2;
+}
+
+#if defined(MESHSYD_FEED) && !defined(MESHSYD_HOST)
+void UITask::onFeedChannel(ChannelDetails& cd, const char* text, const FeedPkt* pkt) {
+  int k = channelConv(cd);
+  if (k < 0) return;
+  char sender[24];
+  const char* body = split_sender(text, sender);
+  if (!ignoredSender(sender)) feedChannelMsg(k, sender, body, pkt);
+}
+#endif
+
+void UITask::onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& cd, const char* text) {
+  int k = channelConv(cd);
+  if (k < 0) return;
+  char sender[24];
+  const char* body = split_sender(text, sender);
   if (ignoredSender(sender)) return;
 #ifdef MESHSYD_HOST
   if (pkt && pkt->remote) { feedChannelMsg(k, sender, body, pkt); return; }
-  if (feedPromote(k, sender, body, pkt)) {   // the feed brought it first; now our radio has it too
+#endif
+#ifdef MESHSYD_FEED
+#ifdef MESHSYD_HOST
+  const uint32_t sent_ts = pkt ? pkt->sent_ts : 0;
+#else
+  const uint32_t sent_ts = the_mesh.uiRxTimestamp();
+#endif
+  if (feedPromote(k, sender, body, pkt, sent_ts)) {   // the feed brought it first; now our radio has it too
     if (!convMuted(k)) {   // a radio message like any other: notify (the feed copy was quiet)
+#ifdef MESHSYD_HOST
       char line[SYD_MSG_LEN + 32]; snprintf(line, sizeof(line), "%s%s%s", sender, sender[0] ? ": " : "", body);
       meshsyd_notify(cd.name, line);
+#else
+      ledFlash(LED_GREEN, 3);
+#endif
       wake();
     }
     return;
   }
 #endif
   addMsg(k, false, sender, body, now_epoch(), 0, 0);
+#if defined(MESHSYD_FEED) && !defined(MESHSYD_HOST)
+  _msgs[(_msg_head + SYD_MAX_MSGS - 1) % SYD_MAX_MSGS].sts = sent_ts;
+#endif
 #ifndef MESHSYD_HOST
   if (pkt) { uint8_t h[MAX_HASH_SIZE]; pkt->calculatePacketHash(h); noteMsgId(_msgs[(_msg_head + SYD_MAX_MSGS - 1) % SYD_MAX_MSGS], h); }
 #else

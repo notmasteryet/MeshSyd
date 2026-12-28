@@ -92,6 +92,10 @@ public:
   void begin();
   void startInterface(BaseSerialInterface &serial);
   void setListener(MeshEventListener* listener) { _listener = listener; }
+#ifdef MESHSYD_FEED   // MyMeshFeed.cpp: MQTT feed and observer (host/mqtt/MqttFeed.h)
+  void feedLoop();
+  uint32_t uiRxTimestamp() const { return _rx_ts; }   // of the channel message onChannelMessageRecv() is about
+#endif
   void setUiEvents(MeshSydEvents* ui) { _ui_events = ui; }   // MeshSyd: events beyond MeshEventListener
 
   const char *getNodeName();
@@ -133,6 +137,14 @@ protected:
   void logRx(mesh::Packet* pkt, int len, float score) override;
   uint32_t ui_track_tag = 0;
   uint8_t  ui_track_type = 0;
+#ifdef MESHSYD_FEED
+  uint32_t _rx_ts = 0;
+  uint32_t _feed_ident_ms = 0;
+  uint32_t _feed_seen[32] = {}, _feed_seen_o[64] = {};   // feed packets seen (hashes): the packet; packet + observer
+  uint8_t  _feed_next = 0, _feed_next_o = 0;
+  void feedObserve(const uint8_t* raw, int len, float snr, float rssi);
+  void onFeedPacket(const uint8_t* raw, size_t len, const char* origin, const char* origin_id, bool sig, float snr, int rssi);
+#endif
   struct UiEcho { uint32_t tag; uint8_t count; uint8_t hash[MAX_HASH_SIZE]; } ui_echo[6] = {};
   uint8_t  ui_echo_next = 0;
   bool isAutoAddEnabled() const override;

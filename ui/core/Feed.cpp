@@ -1,10 +1,10 @@
-// MeshSyd core: the MQTT feed (host) — packets heard elsewhere, merged with the radio's; how far a ping / trace got.
+// MeshSyd core: the MQTT feed — packets heard elsewhere, merged with the radio's; how far a ping / trace got.
 #include "meshsyd_ui.h"
 #include <helpers/AdvertDataHelpers.h>
 #include "core.h"
 
-#ifdef MESHSYD_HOST
-// ---- MQTT feed (host) ----
+#ifdef MESHSYD_FEED
+// ---- MQTT feed ----
 // Same message: same sender and text, and the same sender timestamp (radio and MQTT copies of one packet
 // carry the same one, however wrong the sender's clock is); the same words said again get a new one. Without
 // it (older history): arrival within 2 min (both copies are stamped on arrival; the feed is live).
@@ -18,7 +18,7 @@ static bool same_msg(const SydMsg& m, int conv, const char* sender, const char* 
 // MQTT sightings are keyed by the message itself (received messages have no tag), kept in RAM for Details.
 static uint32_t seen_key(const SydMsg& m) { return UITask::msgKey(m); }
 
-void UITask::noteSeen(SydMsg& m, const mesh::Packet* pkt, uint8_t kind) {
+void UITask::noteSeen(SydMsg& m, const FeedPkt* pkt, uint8_t kind) {
   if (kind == 0 && pkt->has_hash) noteMsgId(m, pkt->hash);   // (kind 1: the ACK's own packet, not the message's)
   // channel messages keep their count in the history; DMs only in RAM (attempts is the DM's send count)
   if (kind == 0 && _convs[m.conv].is_channel && m.attempts < 255) m.attempts++;
@@ -76,13 +76,13 @@ int UITask::seenLines(const SydMsg* m, char (*lines)[96], uint8_t* kinds, int n,
 }
 
 // Our DM, heard by an observer (matched by its hashes, then its bytes: we can't decrypt it).
-void UITask::onFeedEcho(uint32_t tag, const mesh::Packet* pkt) {
+void UITask::onFeedEcho(uint32_t tag, const FeedPkt* pkt) {
   SydMsg* m = msgByTag(tag);
   if (m && !_convs[m->conv].is_channel) noteSeen(*m, pkt, 0);
 }
 
 // The ACK of one of our DMs, heard by an observer: the recipient has it, even if the ACK never reaches us.
-void UITask::onFeedAck(uint32_t crc, const mesh::Packet* pkt) {
+void UITask::onFeedAck(uint32_t crc, const FeedPkt* pkt) {
   SydMsg* m = nullptr;
   for (auto& r : _retry) {
     if (!r.tag) continue;
@@ -98,6 +98,7 @@ void UITask::onFeedAck(uint32_t crc, const mesh::Packet* pkt) {
   if (m->status != 2) { m->status = 2; m->hops = 0; historyChanged(); }   // route unknown (our radio didn't hear it)
 }
 
+#ifdef MESHSYD_HOST
 // Our message's packet ID, once known: a channel message's at once (the app builds the same packet), a DM
 // attempt's when its packet is first heard (our radio or an observer: it can't be built here).
 void UITask::onSentId(uint32_t tag, const uint8_t* h) {
@@ -143,8 +144,9 @@ void UITask::rxIdFlush(int conv) {
       if (rxIdMatch(r)) r.ms = 0;
   }
 }
+#endif
 
-bool UITask::feedDmMatch(uint8_t src, const mesh::Packet* pkt) {
+bool UITask::feedDmMatch(uint8_t src, const FeedPkt* pkt) {
   uint32_t now = now_epoch();
   for (int j = 0; j < _msg_count; j++) {   // newest first
     SydMsg& m = _msgs[(_msg_head + SYD_MAX_MSGS - 1 - j) % SYD_MAX_MSGS];
@@ -159,7 +161,7 @@ bool UITask::feedDmMatch(uint8_t src, const mesh::Packet* pkt) {
 }
 
 // A DM to us, heard by an observer. The radio's copy usually comes first; if not, it waits here up to 30 s.
-void UITask::onFeedDm(uint8_t src, const mesh::Packet* pkt) {
+void UITask::onFeedDm(uint8_t src, const FeedPkt* pkt) {
   if (feedDmMatch(src, pkt)) return;
   FeedDmWait& w = _dm_wait[_dm_wait_next];
   _dm_wait_next = uint8_t((_dm_wait_next + 1) % 8);
@@ -172,7 +174,7 @@ void UITask::feedDmFlush(int conv) {
     if (w.ms && millis() - w.ms < 30000 && w.src == _convs[conv].pub_prefix[0] && feedDmMatch(w.src, &w.pkt)) w.ms = 0;
 }
 
-void UITask::feedOwnSeen(int conv, const char* body, const mesh::Packet* pkt) {
+void UITask::feedOwnSeen(int conv, const char* body, const FeedPkt* pkt) {
   for (int i = _msg_count - 1; i >= 0; i--) {   // newest first
     SydMsg& m = _msgs[(_msg_head + SYD_MAX_MSGS - _msg_count + i) % SYD_MAX_MSGS];
     if (m.conv != conv || !m.out || strcmp(m.text, body) != 0) continue;
@@ -186,7 +188,7 @@ void UITask::feedOwnSeen(int conv, const char* body, const mesh::Packet* pkt) {
 
 // Someone else's channel message from the feed: each observer's copy is noted on the message; the first copy
 // also decides whether our radio missed it (then it's added dimmed).
-void UITask::feedChannelMsg(int conv, const char* sender, const char* body, const mesh::Packet* pkt) {
+void UITask::feedChannelMsg(int conv, const char* sender, const char* body, const FeedPkt* pkt) {
   if (strcmp(sender, the_mesh.getNodeName()) == 0) { feedOwnSeen(conv, body, pkt); return; }   // ours
   uint32_t ts = now_epoch();   // arrival, like a radio copy (not the sender's clock: it may be wrong)
   for (int j = 0; j < _msg_count; j++) {   // newest first: the same words may have been said before
@@ -205,10 +207,10 @@ void UITask::feedChannelMsg(int conv, const char* sender, const char* body, cons
   noteSeen(m, pkt);
 }
 
-bool UITask::feedPromote(int conv, const char* sender, const char* body, const mesh::Packet* pkt) {
+bool UITask::feedPromote(int conv, const char* sender, const char* body, const mesh::Packet* pkt, uint32_t sent_ts) {
   for (int i = 0; i < _msg_count; i++) {
     SydMsg& m = _msgs[i];
-    if (m.route != 3 || !same_msg(m, conv, sender, body, now_epoch(), pkt ? pkt->sent_ts : 0)) continue;
+    if (m.route != 3 || !same_msg(m, conv, sender, body, now_epoch(), sent_ts)) continue;
     _feed_caught++;   // late, but our radio got it
     m.route = pkt && pkt->isRouteDirect() ? 2 : 1;
     m.hops = pkt && !pkt->isRouteDirect() ? pkt->getPathHashCount() + 1 : 0;
@@ -237,7 +239,7 @@ void UITask::feedEdit(int field) { g_feed_field = field; show(SydScreen::FeedInp
 // Both MQTT sections in one line: "OKC · 9 packets · observer: 12 sent", "Observer: OKC · 12 sent", "Off".
 void meshsyd_feed_line(char* buf, size_t n) {
   buf[0] = 0;
-#ifdef MESHSYD_HOST
+#ifdef MESHSYD_FEED
   char f[96] = "", o[96] = "";
   if (meshsyd_feed_on()) meshsyd_feed_status(f, sizeof(f), false);
   if (meshsyd_feed_observing()) meshsyd_feed_status(o, sizeof(o), true);
@@ -255,7 +257,7 @@ void meshsyd_feed_line(char* buf, size_t n) {
 
 void UITask::feedSummary(char* buf, size_t n) const {
   buf[0] = 0;
-#ifdef MESHSYD_HOST
+#ifdef MESHSYD_FEED
   if (!meshsyd_feed_any()) return;
   char st[128]; meshsyd_feed_line(st, sizeof(st));
   if (_feed_n) snprintf(buf, n, "MQTT %s \xC2\xB7 radio caught %u of %u (%u%%)", st, _feed_caught, _feed_n,

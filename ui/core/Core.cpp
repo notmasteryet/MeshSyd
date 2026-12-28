@@ -176,7 +176,7 @@ void UITask::saveHistory() {
   f.write((const uint8_t*)_convs, sizeof(_convs));
   f.write((const uint8_t*)_msgs, sizeof(SydMsg) * SYD_MAX_MSGS);
   f.close();
-#ifdef MESHSYD_HOST
+#ifdef MESHSYD_FEED
   if (_relays_dirty) { relaysSave(); _relays_dirty = false; }
 #endif
 }
@@ -325,7 +325,7 @@ void UITask::coreBegin(DisplayDriver* disp, SensorManager* sensors, NodePrefs* n
 
   _msgs = (SydMsg*)calloc(SYD_MAX_MSGS, sizeof(SydMsg));
   if (_msgs) loadHistory();
-#ifdef MESHSYD_HOST
+#ifdef MESHSYD_FEED
   relaysLoad();
 #endif
   archScan();

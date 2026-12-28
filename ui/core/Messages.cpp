@@ -615,7 +615,7 @@ void UITask::sendCompose(const char* text, uint8_t route) {
     Serial.printf("MeshSyd: channel send '%s' idx %d ts %lu -> %s\n", cd.name, c.chan_idx, (unsigned long)ts, ok ? "queued" : "FAILED");
 #endif
     addMsg(_open_conv, true, nullptr, text, now_epoch(), ts, ok ? 2 : 3);   // ack = the packet's timestamp (Retry)
-#ifdef MESHSYD_HOST
+#ifdef MESHSYD_FEED
     _msgs[(_msg_head + SYD_MAX_MSGS - 1) % SYD_MAX_MSGS].sts = ts;   // the timestamp in the packet (MQTT matches it)
 #endif
     if (ok) { heardAdd(tag, HE_SENT, OUT_PATH_UNKNOWN); _meta_due = millis() + 31000; }

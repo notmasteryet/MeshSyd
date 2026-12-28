@@ -238,7 +238,7 @@ void UITask::buildContactDetail() {
       lv_obj_set_style_pad_hor(l, DPS(10), 0); lv_obj_set_style_pad_ver(l, DPS(7), 0);
     }
   }
-#ifdef MESHSYD_HOST
+#ifdef MESHSYD_FEED
   if (meshsyd_feed_on()) {   // MQTT observers: which hear this node directly
     lv_obj_t* go = group_box(body);
     char hl[6][96]; int hn = hearLines(ci.id.pub_key, hl, 6);

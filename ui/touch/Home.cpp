@@ -14,7 +14,7 @@ int g_rx_shown = 1;
 lv_obj_t* g_feed_lbl = nullptr;   // Home: MQTT feed summary (host)
 lv_obj_t* g_feed_sec[2] = { nullptr, nullptr };   // MQTT settings: the feed's / observer's status (host)
 lv_obj_t* g_feed_chip = nullptr;  // Home status bar: MQTT feed state (host)
-#ifdef MESHSYD_HOST
+#ifdef MESHSYD_FEED
 static void feed_chip_style(lv_obj_t* chip) {
   int st = meshsyd_feed_state();
   static const uint32_t FG[] = { C_TXT3, C_AMBER_TXT, C_GREEN, C_RED }, BG[] = { C_CARD2, 0x3A2E10, 0x123A24, 0x3A1414 };
@@ -44,7 +44,7 @@ void radio_refresh_labels(float bw) {
     next_spark = millis() + 5000;
     for (auto o : g_spark) if (o) lv_obj_invalidate(o);
     if (g_feed_lbl) { char fs[160]; g_ui->feedSummary(fs, sizeof(fs)); lv_label_set_text(g_feed_lbl, fs); }
-#ifdef MESHSYD_HOST
+#ifdef MESHSYD_FEED
     for (int k = 0; k < 2; k++) if (g_feed_sec[k]) {
       char st[96]; meshsyd_feed_status(st, sizeof(st), k == 1);
       lv_label_set_text(g_feed_sec[k], st);
@@ -56,7 +56,7 @@ void radio_refresh_labels(float bw) {
       if (gps_text(gt, sizeof(gt))) { lv_label_set_text(g_gps_lbl, gt); lv_obj_clear_flag(g_gps_lbl, LV_OBJ_FLAG_HIDDEN); }
       else lv_obj_add_flag(g_gps_lbl, LV_OBJ_FLAG_HIDDEN);
     }
-#ifdef MESHSYD_HOST
+#ifdef MESHSYD_FEED
     if (g_feed_chip) feed_chip_style(g_feed_chip);
 #endif
   }
@@ -126,7 +126,7 @@ void UITask::buildHome() {
     lv_obj_t* rl = label(rc, rt, &F10, C_GREEN);
     lv_obj_set_style_text_font(rl, &inter_10, 0);
   }
-#ifdef MESHSYD_HOST
+#ifdef MESHSYD_FEED
   if (meshsyd_feed_any()) {   // MQTT chip: green = feed or observer up, amber = connecting, red = error; tap: settings
     lv_obj_t* fc = row(sb, 16, 3);
     lv_obj_set_width(fc, LV_SIZE_CONTENT);
@@ -227,6 +227,11 @@ void UITask::buildHome() {
   if (clock_valid() && !the_mesh.clock_trusted) {
     lv_obj_t* uc = label(clk, "Time from last boot \xE2\x80\x94 not confirmed yet", &F10, C_AMBER_TXT);
     lv_obj_set_style_text_font(uc, &inter_10, 0);
+    if (two_col) {   // wider than the clock column
+      lv_label_set_long_mode(uc, LV_LABEL_LONG_WRAP);
+      lv_obj_set_width(uc, lv_pct(100));
+      lv_obj_set_style_text_align(uc, LV_TEXT_ALIGN_CENTER, 0);
+    }
   }
   // radio parameters: freq · bandwidth · SF · CR · TX power
   {
@@ -360,7 +365,7 @@ void UITask::buildHome() {
     lv_obj_set_style_bg_color(c, lv_color_hex(C_CARD), 0);
     lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(c, DPS(10), 0);
-    lv_obj_set_style_pad_hor(c, DPS(8), 0);
+    lv_obj_set_style_pad_hor(c, DPS(two_col && SW() < 360 ? 4 : 8), 0);   // (three in half of 320: "-108" just fits)
     if (!grid) lv_obj_set_style_pad_ver(c, DPS(7), 0);
     lv_obj_t* kl = label(c, st[i].k, &F10, C_TXT2);
     lv_obj_set_style_text_font(kl, &inter_10, 0);

@@ -3,6 +3,8 @@
 #pragma once
 #include <MeshCore.h>
 #include <helpers/ContactInfo.h>
+#include <helpers/ChannelDetails.h>
+#include "FeedPkt.h"
 
 class MeshSydEvents {
 public:
@@ -19,5 +21,15 @@ public:
   // The app (MeshSyd on a computer/phone, CMD_MESHSYD_READ) read a conversation: kind 0 contact (id6 = key
   // prefix), 1 channel (id6[0] = index)
   virtual void onConvRead(uint8_t kind, const uint8_t* id6) { }
+#ifdef MESHSYD_FEED   // the MQTT feed (companion/MyMeshFeed.cpp), as MyMesh::Listener's on the host
+  virtual void onFeedChannel(ChannelDetails& cd, const char* text, const FeedPkt* pkt) { }   // a channel message an observer heard
+  virtual void onFeedEcho(uint32_t ui_tag, const FeedPkt* pkt) { }      // our DM (tag of uiTrackNextTx)
+  virtual void onFeedAck(uint32_t ack_crc, const FeedPkt* pkt) { }      // an ACK
+  virtual void onFeedDm(uint8_t src_hash, const FeedPkt* pkt) { }       // a DM to us
+  virtual void onFeedHeard(const char* origin, const uint8_t* okey, uint8_t path_len, const uint8_t* path,
+                           const uint8_t* advert_key, int8_t snr4, int8_t rssi, bool sig) { }   // every packet
+  virtual void onTraceObserved(uint32_t tag, uint8_t flags, const uint8_t* hashes, uint8_t hashes_len,
+                               const int8_t* snrs, uint8_t reached, const char* origin) { }
+#endif
   virtual ~MeshSydEvents() { }
 };

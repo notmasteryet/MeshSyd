@@ -1,0 +1,10 @@
+# Two app slots; spiffs is where wadamesh has it (0xC90000, 0x360000), so a node moving from wadamesh keeps its
+# key, contacts, channels and radio settings (flash without erasing). "store" is wadamesh's map tile area, unused.
+# Name,   Type, SubType, Offset,   Size, Flags
+nvs,      data, nvs,      0x9000,   0x5000,
+otadata,  data, ota,      0xe000,   0x2000,
+app0,     app,  ota_0,    0x10000,  0x3E0000,
+app1,     app,  ota_1,    0x3F0000, 0x3E0000,
+store,    data, 0x83,     0x7D0000, 0x4C0000,
+spiffs,   data, spiffs,   0xC90000, 0x360000,
+coredump, data, coredump, 0xFF0000, 0x10000,

@@ -1,0 +1,67 @@
+// Debug build only: drive the device over its serial port, one command a line. Never in a release build: "wifi" and
+// "feed" change settings without anyone at the screen.
+//   shot              "SHOT <w> <h>\n" and the screen, RGB565 big-endian
+//   tap <x> <y>       type <text>       enter       scroll <dy>       home       back
+//   wifi <base64 name> <base64 password>       feed <field 0..7> <base64 value>       feedon <0|1> <0|1> (feed, observer)
+//   stat              memory, Wi-Fi, MQTT
+#ifdef MESHSYD_DEVTOOLS
+#include <Arduino.h>
+#include <mbedtls/base64.h>
+#include <esp_heap_caps.h>
+#include <lvgl.h>
+#include "target.h"
+
+extern uint16_t* g_dev_shot;
+extern int16_t g_dev_tap[2];
+
+static String b64(const char* s) {
+  unsigned char b[160]; size_t n = 0;
+  if (mbedtls_base64_decode(b, sizeof(b) - 1, &n, (const unsigned char*)s, strlen(s)) != 0) return "";
+  b[n] = 0;
+  return String((const char*)b);
+}
+
+static void command(char* l) {
+  char* arg = strchr(l, ' ');
+  if (arg) *arg++ = 0; else arg = l + strlen(l);
+  char* arg2 = strchr(arg, ' ');
+  if (!strcmp(l, "shot")) {
+    ui_task.inputWake();
+    g_dev_shot = (uint16_t*)heap_caps_calloc(320 * 240, 2, MALLOC_CAP_SPIRAM);
+    if (!g_dev_shot) return;
+    lv_obj_invalidate(lv_scr_act()); lv_obj_invalidate(lv_layer_top());
+    lv_refr_now(NULL);
+    Serial.printf("SHOT 320 240\n");
+    const uint8_t* p = (const uint8_t*)g_dev_shot;
+    for (size_t o = 0; o < 320 * 240 * 2; ) { size_t w = Serial.write(p + o, min((size_t)1024, 320 * 240 * 2 - o)); if (!w) delay(1); o += w; }
+    free(g_dev_shot); g_dev_shot = nullptr;
+  } else if (!strcmp(l, "tap") && arg2) { ui_task.inputWake(); g_dev_tap[0] = atoi(arg); g_dev_tap[1] = atoi(arg2); }
+  else if (!strcmp(l, "type")) ui_task.typeText(arg);
+  else if (!strcmp(l, "enter")) ui_task.textKey(UITask::TK_ENTER);
+  else if (!strcmp(l, "scroll")) ui_task.scrollBy(atoi(arg));
+  else if (!strcmp(l, "home")) { ui_task.inputWake(); ui_task.show(SydScreen::Home); }
+  else if (!strcmp(l, "back")) ui_task.goBack();
+#ifdef MESHSYD_WIFI
+  else if (!strcmp(l, "wifi") && arg2) { *arg2++ = 0; meshsyd_wifi_set(b64(arg).c_str(), b64(arg2).c_str()); meshsyd_wifi_enable(true); }
+  else if (!strcmp(l, "feed") && arg2) { *arg2++ = 0; meshsyd_feed_set(atoi(arg), b64(arg2).c_str()); }
+  else if (!strcmp(l, "feedon") && arg2) { meshsyd_feed_enable(atoi(arg)); meshsyd_feed_set_observe(atoi(arg2)); }
+  else if (!strcmp(l, "stat")) {
+    char w[80], f[160]; meshsyd_wifi_status(w, sizeof(w), false); meshsyd_feed_line(f, sizeof(f));
+    Serial.printf("STAT up %lu s, internal free %u min %u largest %u, psram free %u | wifi %s | mqtt %s\n", millis() / 1000,
+                  heap_caps_get_free_size(MALLOC_CAP_INTERNAL), heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
+                  heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL), heap_caps_get_free_size(MALLOC_CAP_SPIRAM), w, f);
+  }
+#endif
+}
+
+void devtools_loop() {
+  static char line[400]; static size_t n = 0;
+  static uint32_t tap_ms = 0;
+  if (g_dev_tap[0] >= 0) { if (!tap_ms) tap_ms = millis(); else if (millis() - tap_ms > 90) { g_dev_tap[0] = -1; tap_ms = 0; } }
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == '\n') { line[n] = 0; n = 0; command(line); memset(line, 0, sizeof(line)); return; }
+    if (c != '\r' && n < sizeof(line) - 1) line[n++] = c;
+  }
+}
+#endif

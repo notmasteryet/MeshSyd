@@ -1,13 +1,20 @@
 #include "TcpSocket.h"
 #include <cstdlib>
+#ifndef ESP_PLATFORM   // (the firmware's MQTT feed uses only the socket)
 #include "SerialPort.h"
+#endif
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#ifdef ESP_PLATFORM   // lwIP
+#include <sys/poll.h>
+#define gai_strerror(rc) "server not found"
+#else
 #include <poll.h>
+#endif
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -84,6 +91,7 @@ int TcpSocket::read(uint8_t* buf, size_t cap, int timeout_ms) {
   return int(n);
 }
 
+#ifndef ESP_PLATFORM
 bool parseTcpTarget(const std::string& s, std::string& host, int& port) {
   std::string t = s.rfind("tcp:", 0) == 0 ? s.substr(4) : s;
   if (t.empty() || t[0] == '/' || t.find(':') == std::string::npos) return false;
@@ -106,5 +114,6 @@ Transport* openTransport(const std::string& target, std::string* err) {
   delete s;
   return nullptr;
 }
+#endif
 
 }  // namespace meshsyd

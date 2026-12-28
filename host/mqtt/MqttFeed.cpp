@@ -16,6 +16,13 @@
 #include "meshsyd_ui.h"   // MESHSYD_VERSION
 #include <unistd.h>
 #include "Coop.h"
+#ifdef ESP_PLATFORM   // on the device itself (companion/MyMeshFeed.cpp)
+#include <Arduino.h>
+#include <esp_heap_caps.h>
+#include <esp_pthread.h>
+#include <mbedtls/platform.h>
+bool meshsyd_wifi_clock();   // companion/MeshSydWifi.cpp: the clock is set (NTP, or the app)
+#endif
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #endif
@@ -32,6 +39,9 @@ static void napMs(int ms) {
 }
 
 static std::string confPath() {   // app-wide (not per node): set by main_sdl
+#ifdef ESP_PLATFORM
+  return "/spiffs/mqtt.conf";
+#endif
   const char* f = getenv("MESHSYD_FEED_CONF");
   if (f && *f) return f;
   const char* h = getenv("MESHSYD_HOME");
@@ -87,7 +97,9 @@ void MqttFeed::save() {
   // holds the broker password: created 0600 (not chmod'ed after writing), and tightened if it already existed
   int fd = ::open(confPath().c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
   if (fd < 0) return;
+#ifndef ESP_PLATFORM
   fchmod(fd, 0600);
+#endif
   for (size_t o = 0; o < body.size(); ) { ssize_t w = ::write(fd, body.data() + o, body.size() - o); if (w <= 0) break; o += size_t(w); }
   ::close(fd);
 }
@@ -116,7 +128,13 @@ void MqttFeed::setStatus(const std::string& s, uint32_t gen, bool obs) {
   std::lock_guard<std::mutex> lk(_m);
   if (_gen != gen) return;
   std::string& st = obs ? _obs_status : _status;
+#ifndef ESP_PLATFORM
   if (s != st) fprintf(stderr, "MeshSyd: MQTT %s%s\n", obs ? "observer " : "", s.c_str());   // state changes
+#elif defined(MESH_DEBUG)
+  if (s != st) Serial.printf("MeshSyd: MQTT %s%s (internal heap %u, min %u, stack left %u)\n", obs ? "observer " : "", s.c_str(),
+                             heap_caps_get_free_size(MALLOC_CAP_INTERNAL), heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
+                             uxTaskGetStackHighWaterMark(nullptr));
+#endif
   st = s;
 }
 
@@ -271,6 +289,16 @@ void MqttFeed::restart() {
   if (feed) coopSpawn([this, c, g]() { run(c, g, false); });
   if (obs) coopSpawn([this, c, g]() { run(c, g, true); });
 #else
+#ifdef ESP_PLATFORM
+  static bool once = false;
+  if (!once) {   // TLS buffers (2 x 16 KB a connection) in PSRAM
+    once = true;
+    mbedtls_platform_set_calloc_free([](size_t n, size_t s) -> void* { return heap_caps_calloc(n, s, MALLOC_CAP_SPIRAM); }, heap_caps_free);
+  }
+  esp_pthread_cfg_t pc = esp_pthread_get_default_config();
+  pc.stack_size = 12288; pc.prio = 1; pc.pin_to_core = 0; pc.thread_name = "mqtt";   // the mesh loop runs on core 1
+  esp_pthread_set_cfg(&pc);
+#endif
   if (feed) _t = std::thread([this, c, g]() { run(c, g, false); });
   if (obs) _t2 = std::thread([this, c, g]() { run(c, g, true); });
 #endif
@@ -280,6 +308,13 @@ void MqttFeed::run(FeedConfig c, uint32_t gen, bool obs) {
   ++_running;
   int backoff = 5;
   while (_gen == gen) {
+#ifdef ESP_PLATFORM   // the network, and the time (the login token carries it)
+    if (!meshsyd_wifi_up() || !meshsyd_wifi_clock()) {
+      setStatus(!meshsyd_wifi_on() ? "Wi-Fi is off" : !meshsyd_wifi_up() ? "waiting for Wi-Fi" : "waiting for the time", gen, obs);
+      napMs(500);
+      continue;
+    }
+#endif
     setStatus("Connecting", gen, obs);
     int r = session(c, gen, obs);
     if (r == 2) continue;          // node key changed / token renewal: reconnect now
@@ -603,6 +638,7 @@ static int one_state(bool obs) {
   if (obs ? !c.observe || c.obs_server.empty() : !c.on || c.server.empty()) return 0;
   std::string s = MqttFeed::get().status(obs);
   if (s.rfind("Error", 0) == 0) return 3;
+  if (s == "Wi-Fi is off") return 0;
   if (s == "Off" || s.rfind("Connecting", 0) == 0 || s.find("subscribing") != std::string::npos ||
       s.find("waiting") != std::string::npos || s.find("signing") != std::string::npos) return 1;
   return 2;

@@ -117,10 +117,15 @@ Transport* openFeedTransport(const std::string& url, std::string* err, int timeo
 #include <mbedtls/net_sockets.h>
 #include <mbedtls/sha1.h>
 #include <mbedtls/base64.h>
+#ifdef ESP_PLATFORM
+#include <esp_crt_bundle.h>
+#else
 #include <psa/crypto.h>
+#endif
 
 namespace meshsyd {
 
+#ifndef ESP_PLATFORM   // (the firmware has ESP-IDF's bundle of all public roots)
 // Let's Encrypt roots (ISRG Root X1, X2), in case the system has no CA bundle we can read.
 // SHA-256: X1 96:BC:EC:06:...:BD:DF:08:C6, X2 69:72:9B:8E:...:3C:CB:14:70 (letsencrypt.org/certs).
 static const char kBuiltinRoots[] =
@@ -169,6 +174,7 @@ static const char kBuiltinRoots[] =
   "tL4ndQavEi51mI38AjEAi/V3bNTIZargCyzuFJ0nN6T5U6VR5CmD1/iQMVtCnwr1\n"
   "/q4AaOeMSQ+2b1tbFfLn\n"
   "-----END CERTIFICATE-----\n";
+#endif
 
 struct TlsSocket::Impl {
   TcpSocket tcp;
@@ -202,6 +208,7 @@ static int bio_recv_timeout(void* ctx, unsigned char* buf, size_t len, uint32_t 
 
 static std::string tls_err(int rc) { char b[120]; mbedtls_strerror(rc, b, sizeof(b)); return b; }
 
+#ifndef ESP_PLATFORM
 static int load_system_roots(mbedtls_x509_crt* ca) {
   int ok = 0;
   struct stat st;
@@ -211,21 +218,28 @@ static int load_system_roots(mbedtls_x509_crt* ca) {
   for (const char* d : dirs) if (stat(d, &st) == 0 && mbedtls_x509_crt_parse_path(ca, d) >= 0) ok++;
   return ok;
 }
+#endif
 
 TlsSocket::TlsSocket() : _p(new Impl) {}
 TlsSocket::~TlsSocket() = default;
 
 bool TlsSocket::open(const std::string& host, int port, std::string* err, int timeout_ms) {
+#ifndef ESP_PLATFORM
   static bool psa = psa_crypto_init() == PSA_SUCCESS;   // TLS 1.3 needs PSA crypto
   if (!psa) { if (err) *err = "TLS: crypto init failed"; return false; }
+#endif
   if (!_p->tcp.open(host, port, err, timeout_ms)) return false;
   Impl& p = *_p;
   int rc = mbedtls_ctr_drbg_seed(&p.drbg, mbedtls_entropy_func, &p.entropy, (const unsigned char*)"meshsyd", 7);
   if (rc == 0) rc = mbedtls_ssl_config_defaults(&p.conf, MBEDTLS_SSL_IS_CLIENT, MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT);
   if (rc) { if (err) *err = "TLS: " + tls_err(rc); return false; }
+#ifdef ESP_PLATFORM
+  esp_crt_bundle_attach(&p.conf);
+#else
   load_system_roots(&p.ca);
   mbedtls_x509_crt_parse(&p.ca, (const unsigned char*)kBuiltinRoots, sizeof(kBuiltinRoots));
   mbedtls_ssl_conf_ca_chain(&p.conf, &p.ca, nullptr);
+#endif
   mbedtls_ssl_conf_authmode(&p.conf, MBEDTLS_SSL_VERIFY_REQUIRED);
   mbedtls_ssl_conf_rng(&p.conf, mbedtls_ctr_drbg_random, &p.drbg);
   mbedtls_ssl_conf_read_timeout(&p.conf, uint32_t(timeout_ms));
@@ -302,7 +316,11 @@ bool WsStream::handshake(const std::string& host, const std::string& path, std::
   // Sec-WebSocket-Accept = base64(sha1(key + GUID))
   std::string g = k + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
   unsigned char sha[20], acc[40]; size_t al = 0;
+#if MBEDTLS_VERSION_NUMBER < 0x03000000
+  mbedtls_sha1_ret((const unsigned char*)g.data(), g.size(), sha);
+#else
   mbedtls_sha1((const unsigned char*)g.data(), g.size(), sha);
+#endif
   mbedtls_base64_encode(acc, sizeof(acc), &al, sha, sizeof(sha));
   std::string lower = head; for (auto& c : lower) c = char(tolower((unsigned char)c));
   size_t a = lower.find("sec-websocket-accept:");

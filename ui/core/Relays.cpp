@@ -6,7 +6,7 @@
 #include <SPIFFS.h>
 #include "core.h"
 #include <cstdarg>
-#ifdef MESHSYD_HOST
+#ifdef MESHSYD_FEED
 #include <fstream>
 #include <algorithm>
 #endif
@@ -43,7 +43,7 @@ void UITask::relayAdd(uint32_t key, uint32_t ts, uint8_t path_len, const uint8_t
     r->src[k] |= src;
   }
   _relays_dirty = true;
-#ifdef MESHSYD_HOST
+#ifdef MESHSYD_FEED
   historyChanged();   // saved with the history (relaysSave)
 #endif
   if (_screen == SydScreen::MsgInfo || _screen == SydScreen::Conversation) _dirty = true;
@@ -76,7 +76,7 @@ void UITask::msgMeta(const SydMsg& m, char* st, size_t n, uint8_t& tone) const {
   tone = 0; st[0] = 0;
   const SydConv& c = _convs[m.conv];
   int R, Rr, far; relayCounts(m, R, Rr, far);
-#ifdef MESHSYD_HOST
+#ifdef MESHSYD_FEED
   int obs = c.is_channel ? m.attempts : seenCount(m, 0);
 #else
   int obs = 0;
@@ -93,7 +93,7 @@ void UITask::msgMeta(const SydMsg& m, char* st, size_t n, uint8_t& tone) const {
       if (m.hops == 1) snprintf(st, n, "delivered \xE2\x9C\x93 \xC2\xB7 direct");
       else if (m.hops > 1 && m.hops <= 65) snprintf(st, n, "delivered \xE2\x9C\x93 \xC2\xB7 %u hop%s", m.hops - 1, m.hops == 2 ? "" : "s");
       else snprintf(st, n, "delivered \xE2\x9C\x93");
-#ifdef MESHSYD_HOST
+#ifdef MESHSYD_FEED
       if (m.hops == 0 && seenCount(m, 1)) snprintf(st, n, "delivered \xE2\x9C\x93 \xC2\xB7 ACK on MQTT");
 #endif
     }
@@ -127,7 +127,7 @@ int UITask::relayLines(const SydMsg* m, char (*lines)[96], uint8_t* kinds, int n
   const SydConv& c = _convs[m->conv];
   const SydRelays* r = relaysOf(*m);
   int R, Rr, far; relayCounts(*m, R, Rr, far);
-#ifdef MESHSYD_HOST
+#ifdef MESHSYD_FEED
   int obs = c.is_channel ? m->attempts : seenCount(*m, 0);
 #else
   int obs = 0;
@@ -157,7 +157,7 @@ int UITask::relayLines(const SydMsg* m, char (*lines)[96], uint8_t* kinds, int n
     if (m->out && c.is_channel && m->status != 3 && settled) {
       if (!R && !obs) v = "\xE2\x86\x92 Not heard by any repeater: Retry, or move";
       else if (R >= 2 || far >= 2) v = "\xE2\x86\x92 It spread through the mesh";
-#ifdef MESHSYD_HOST
+#ifdef MESHSYD_FEED
       else if (R == 1 && !obs && meshsyd_feed_on()) v = "\xE2\x86\x92 One repeater took it; no observer saw it: it may not have got far";
 #endif
       else if (R == 1) v = "\xE2\x86\x92 One repeater took it; further is unknown without observers";
@@ -186,7 +186,7 @@ int UITask::relayLines(const SydMsg* m, char (*lines)[96], uint8_t* kinds, int n
       }
     n++;
   }
-#ifdef MESHSYD_HOST
+#ifdef MESHSYD_FEED
   // observers that are repeaters themselves: heard it, but did they pass it on?
   uint32_t k = msgKey(*m);
   for (int i = 0; i < 64 && n < max; i++) {
@@ -204,7 +204,7 @@ int UITask::relayLines(const SydMsg* m, char (*lines)[96], uint8_t* kinds, int n
   return n;
 }
 
-#ifdef MESHSYD_HOST
+#ifdef MESHSYD_FEED
 // ---- observers (host) ----
 int UITask::obsIndex(const char* name, const uint8_t* key, bool add) {
   for (int i = 0; i < (int)_obs.size(); i++) {

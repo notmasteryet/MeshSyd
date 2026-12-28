@@ -294,6 +294,12 @@ void UITask::buildSettings() {
     else snprintf(bt, sizeof(bt), "PIN %06lu", (unsigned long)the_mesh.getBLEPin());
     settings_row(g1, I_BT, C_AMBER, "Bluetooth", bt, false, [](lv_event_t* e) { g_ui->toggleBluetooth(); }, false);
   }
+#ifdef MESHSYD_WIFI
+  {
+    char ws[40]; meshsyd_wifi_status(ws, sizeof(ws), true);
+    settings_row(g1, I_SIGNAL, C_ACCENT, "Wi-Fi", ws, false, [](lv_event_t* e) { g_ui->show(SydScreen::WifiSettings); });
+  }
+#endif
 #else
   if (!rpt) {   // the node's GPS, when it has one (custom var "gps"): tap toggles; the position is on Home
     double la, lo, al; uint32_t age;
@@ -384,7 +390,12 @@ void UITask::buildSettings() {
   settings_row(g3, I_CLOCK, C_GREEN, rptMode() ? (rptRoom() ? "Room clock" : "Repeater clock") : "Clock", clk, false,
                [](lv_event_t* e) { time_modal(); });
 #ifndef MESHSYD_HOST   // the CYD's RGB LED; the apps have none
-  settings_row(g3, I_BELL, C_RED, "Message LED", _prefs.msg_led ? "On" : "Off", true, [](lv_event_t* e) {
+#ifdef MESHSYD_BOARD_LED
+  const char* led_name = "Message light";   // (not an LED of its own: the keyboard's backlight)
+#else
+  const char* led_name = "Message LED";
+#endif
+  settings_row(g3, I_BELL, C_RED, led_name, _prefs.msg_led ? "On" : "Off", true, [](lv_event_t* e) {
     g_ui->prefs().msg_led = !g_ui->prefs().msg_led;
     g_ui->prefsChanged();
     g_ui->show(SydScreen::Settings);
@@ -436,7 +447,7 @@ void UITask::buildSettings() {
   settings_row(g5, I_ROUTE, C_GREEN, "Trace route", "", true, [](lv_event_t* e) { g_ui->traceOpen(); });
 #endif
 
-#ifdef MESHSYD_HOST
+#ifdef MESHSYD_FEED
   {   // MQTT feed: its own screen
     lv_obj_t* gm = group_box(body);
     char st[64]; meshsyd_feed_short(st, sizeof(st));
@@ -455,7 +466,7 @@ void UITask::buildSettings() {
 }
 
 // Settings > MQTT feed: on/off, broker, login, region; what it does; live status.
-#ifdef MESHSYD_HOST
+#ifdef MESHSYD_FEED
 // Broker presets (MeshCore observer brokers, from MeshCore-observer's MQTTPresets.h; all take a node-key login
 // for observers; reading usually needs an account).
 struct FeedPreset { const char* name; const char* url; };
@@ -517,7 +528,7 @@ static void section_hint(lv_obj_t* body, const char* t) {
 #endif
 
 void UITask::buildFeedSettings() {
-#ifdef MESHSYD_HOST
+#ifdef MESHSYD_FEED
   lv_obj_t* root = screen_root();
   sub_header(root, "MQTT", SydScreen::Settings);
   lv_obj_t* body = col(root, lv_pct(100), 1, 6);

@@ -78,6 +78,10 @@ uint32_t rpt_now(const SydRpt& t);
 long rpt_clock_off(uint32_t rn, char* out, size_t n);
 extern lv_obj_t* g_rpt_clk_lbl;
 void time_refresh_label();
+#ifdef MESHSYD_WIFI
+void wifi_submit(int mode, const char* text);   // Wifi.cpp: input modes 19, 20
+bool wifi_screen_changed();
+#endif
 #ifdef MESHSYD_HOST
 void map_url_submit(const char* text);   // Map.cpp: input mode 17
 #endif

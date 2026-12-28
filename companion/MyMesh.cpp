@@ -361,6 +361,9 @@ void MyMesh::logRxRaw(float snr, float rssi, const uint8_t raw[], int len) {
 #ifdef MESHSYD_NEAR_SAVE
   _ns_last_rssi = rssi;   // for the packet logRx() gets next
 #endif
+#ifdef MESHSYD_FEED
+  feedObserve(raw, len, snr, rssi);   // published if "Act as observer" is on
+#endif
   if (_serial->isConnected() && len + 3 <= MAX_FRAME_SIZE) {
     int i = 0;
     out_frame[i++] = PUSH_CODE_LOG_RX_DATA;
@@ -655,6 +658,9 @@ void MyMesh::onChannelMessageRecv(const mesh::GroupChannel &channel, mesh::Packe
     if (!getChannel(channel_idx, channel_details)) {
       strcpy(channel_details.name, "Unknown");
     }
+#ifdef MESHSYD_FEED
+    _rx_ts = timestamp;
+#endif
     _listener->onChannelMessageRecv(pkt, channel_details, text);
     _listener->onQueueSizeChanged(offline_queue_len);
   }
@@ -2700,6 +2706,9 @@ void MyMesh::loop() {
   } else {
     checkSerialInterface();
     flushReads();
+#ifdef MESHSYD_FEED
+    feedLoop();
+#endif
 #if defined(ENABLE_WIFI_INTERFACE) && defined(RP2040_PLATFORM) && !defined(ENABLE_USB_INTERFACE)
     // RP2040 WiFi builds are headless and have no way into the rescue CLI (that needs a
     // display + long-press), so serve config commands on the otherwise unused USB serial

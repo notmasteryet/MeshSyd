@@ -36,6 +36,7 @@ looks and works the same on a 2.8" touch board and on a tablet.
 |---|---|---|
 | CYD (ESP32-2432S028) + LR1121, 2.8" touch | is the node | [variants/cyd_lr1121](variants/cyd_lr1121/README.md) |
 | Waveshare ESP32-C6-LCD-1.47 + SX1262, knob | is the node | [variants/ws_c6_lcd147](variants/ws_c6_lcd147/README.md) |
+| LilyGo T-Deck / T-Deck Plus (keyboard, trackball, touch), Wi-Fi with MQTT | is the node | [variants/lilygo_tdeck](variants/lilygo_tdeck/README.md) |
 | Android 7+ (and a KitKat build) | USB OTG, Bluetooth, TCP | [host/README.md](host/README.md#android) |
 | Desktop: macOS, Linux | USB, TCP | [host/README.md](host/README.md#desktop-sdl2) |
 | Browser: Chrome, Edge, Firefox | USB (Web Serial), Bluetooth | [host/README.md](host/README.md#browser) |

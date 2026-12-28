@@ -12,8 +12,12 @@
 #include <helpers/ui/AbstractUITask.h>
 #include <helpers/CompanionNodePrefs.h>
 #ifdef MESHSYD_HOST
+  #define MESHSYD_FEED   // the MQTT feed and observer (firmware: a build flag, for boards with Wi-Fi and PSRAM)
+#endif
+#ifdef MESHSYD_FEED
 #include <vector>
 #endif
+#include "FeedPkt.h"
 class BaseChatMesh;
 
 #ifndef SYD_MAX_MSGS
@@ -37,7 +41,7 @@ class BaseChatMesh;
 #endif
 #define SYD_CONSOLE_LEN 1536
 
-enum class SydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, Settings, EditName, ContactDetail, Login, Status, Console, CliInput, PathEdit, PathInput, ChannelName, ChannelKey, ChannelInfo, ContactName, ContactKey, ContactType, SharePick, Activity, MsgInfo, Neighbors, RegionName, ContactSearch, About, FeedInput, FeedSettings, RadioSettings, NodeInfo, Telemetry, Repeater, RptPassword, Sensor, MapSettings, MapUrl, ContactNote };
+enum class SydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, Settings, EditName, ContactDetail, Login, Status, Console, CliInput, PathEdit, PathInput, ChannelName, ChannelKey, ChannelInfo, ContactName, ContactKey, ContactType, SharePick, Activity, MsgInfo, Neighbors, RegionName, ContactSearch, About, FeedInput, FeedSettings, RadioSettings, NodeInfo, Telemetry, Repeater, RptPassword, Sensor, MapSettings, MapUrl, ContactNote, WifiSettings, WifiInput };
 
 #ifdef MESHSYD_HOST
 void meshsyd_notify(const char* conv, const char* text);   // host: system notification (Android), else nothing
@@ -47,6 +51,21 @@ void meshsyd_copy(const char* text);                       // host: to the clipb
 bool meshsyd_can_open_map();   // host: a map is possible here (not Android 4.4: its web view is too old)
 void meshsyd_paste_contact();   // host: the clipboard's text to UITask::addContactFromText (the browser: a moment later)
 void meshsyd_paste();   // host: the clipboard's text into the open field (the browser: a moment later)
+// Pictures of nodes, by the first 4 bytes of the key, app wide (host/app/Pictures.cpp). The platform picks
+// and writes them (meshsyd_pick_picture: Android's picker, the browser's file chooser) and then calls
+// meshsyd_pictures_changed(); the main loop rebuilds the screen when the generation moves.
+std::string meshsyd_picture_path(const uint8_t* key4);
+const void* meshsyd_picture(const uint8_t* key4, int px);   // an lv_img_dsc_t, px x px (real pixels), or null
+bool meshsyd_has_picture(const uint8_t* key4);
+void meshsyd_remove_picture(const uint8_t* key4);
+void meshsyd_pictures_changed();
+unsigned meshsyd_pictures_generation();
+bool meshsyd_can_pick_picture();
+void meshsyd_pick_picture(const uint8_t* key4);
+bool meshsyd_can_scan_qr();   // a camera QR scanner (Android); a meshcore:// result goes to openLink
+void meshsyd_scan_qr();
+#endif
+#ifdef MESHSYD_FEED
 // MQTT feed settings (host/mqtt/MqttFeed.cpp). Fields: 0 server (host[:port]), 1 user, 2 password, 3 IATA.
 // MQTT, two sections with their own broker: the feed (read what observers heard) and the observer (publish
 // what our radio hears). obs: the observer's.
@@ -66,19 +85,19 @@ bool meshsyd_feed_obs_node_key();       // observer login: the node's key, else 
 void meshsyd_feed_set_obs_node_key(bool on);
 bool meshsyd_feed_awake();               // Android: stay awake while connected with the feed on
 void meshsyd_feed_set_awake(bool on);
-// Pictures of nodes, by the first 4 bytes of the key, app wide (host/app/Pictures.cpp). The platform picks
-// and writes them (meshsyd_pick_picture: Android's picker, the browser's file chooser) and then calls
-// meshsyd_pictures_changed(); the main loop rebuilds the screen when the generation moves.
-std::string meshsyd_picture_path(const uint8_t* key4);
-const void* meshsyd_picture(const uint8_t* key4, int px);   // an lv_img_dsc_t, px x px (real pixels), or null
-bool meshsyd_has_picture(const uint8_t* key4);
-void meshsyd_remove_picture(const uint8_t* key4);
-void meshsyd_pictures_changed();
-unsigned meshsyd_pictures_generation();
-bool meshsyd_can_pick_picture();
-void meshsyd_pick_picture(const uint8_t* key4);
-bool meshsyd_can_scan_qr();   // a camera QR scanner (Android); a meshcore:// result goes to openLink
-void meshsyd_scan_qr();
+#endif
+#ifdef MESHSYD_WIFI   // companion/MeshSydWifi.cpp: this device's Wi-Fi (for MQTT and the clock)
+struct WifiNet { char ssid[33]; int8_t rssi; bool open; };
+bool meshsyd_wifi_on();
+void meshsyd_wifi_enable(bool on);
+bool meshsyd_wifi_up();                               // connected, with an address
+const char* meshsyd_wifi_ssid();
+bool meshsyd_wifi_has_password();
+void meshsyd_wifi_set(const char* ssid, const char* password);   // null: leave as it is; saves and reconnects
+void meshsyd_wifi_status(char* buf, size_t n, bool brief);       // "Off", "Connecting", "home · 192.168.1.20 · -61 dBm"
+void meshsyd_wifi_scan();                             // starts one; ends in the background
+int  meshsyd_wifi_nets(WifiNet* out, int max);        // -1: still scanning; strongest first, each name once
+void meshsyd_wifi_loop();
 #endif
 
 // A value sampled at a regular interval, kept so a tiny graph can use a logarithmic time axis: tier k
@@ -130,13 +149,13 @@ struct SydMsg {
   int8_t   snr4;         // received: SNR x 4
   uint8_t  attempts;     // sent DM: attempts made; channel message (sent or received): observers that reported
                          // it over the MQTT feed (host)
-#ifdef MESHSYD_HOST
+#ifdef MESHSYD_FEED
   uint32_t sts;          // received channel message: the sender's timestamp (radio and MQTT copies of one packet
                          // carry the same one); 0 = unknown (older history)
 #endif
 };
 #define SYD_MSG_V1_SIZE offsetof(SydMsg, hops)   // history files written before 'hops' (migrated on load)
-#ifdef MESHSYD_HOST
+#ifdef MESHSYD_FEED
 #define SYD_MSG_V2_SIZE offsetof(SydMsg, sts)    // host history written before 'sts'
 #else
 #define SYD_MSG_V2_SIZE sizeof(SydMsg)
@@ -160,7 +179,7 @@ struct SydRelays {
   uint8_t  h[SYD_RELAY_HOPS][3];
   uint8_t  src[SYD_RELAY_HOPS];   // bit 0: our radio heard it via this one; bit 1: in an observer's copy
 };
-#ifdef MESHSYD_HOST
+#ifdef MESHSYD_FEED
   #define SYD_MAX_RELAYS 96
 #else
   #define SYD_MAX_RELAYS 16
@@ -520,16 +539,16 @@ public:
   int  feedField() const;
   void feedEdit(int field);              // Settings > MQTT feed > a field: its input screen
 private:
-  void feedChannelMsg(int conv, const char* sender, const char* body, const mesh::Packet* pkt);
-  void feedOwnSeen(int conv, const char* body, const mesh::Packet* pkt);   // an observer heard our message
-#ifdef MESHSYD_HOST
+  void feedChannelMsg(int conv, const char* sender, const char* body, const FeedPkt* pkt);
+  void feedOwnSeen(int conv, const char* body, const FeedPkt* pkt);   // an observer heard our message
+#ifdef MESHSYD_FEED
   // an observer's report of a message (kind 0) or of a sent DM's ACK (kind 1), for Details (RAM)
   struct FeedSeen { uint32_t key, ms; uint8_t kind, path_len, path[16]; int8_t snr4, rssi; bool sig; char origin[24]; };
   FeedSeen _seen[64] = {}; uint8_t _seen_head = 0;
-  struct FeedDmWait { uint32_t ms; uint8_t src; mesh::Packet pkt; };   // a feed copy of a DM to us, before the radio's
+  struct FeedDmWait { uint32_t ms; uint8_t src; FeedPkt pkt; };   // a feed copy of a DM to us, before the radio's
   FeedDmWait _dm_wait[8] = {}; uint8_t _dm_wait_next = 0;
-  void noteSeen(SydMsg& m, const mesh::Packet* pkt, uint8_t kind = 0);   // an observer reported this message
-  bool feedDmMatch(uint8_t src, const mesh::Packet* pkt);   // a received DM it belongs to? noted
+  void noteSeen(SydMsg& m, const FeedPkt* pkt, uint8_t kind = 0);   // an observer reported this message
+  bool feedDmMatch(uint8_t src, const FeedPkt* pkt);   // a received DM it belongs to? noted
   void feedDmFlush(int conv);                               // a DM arrived: feed copies that came first
 public:
   int  seenCount(const SydMsg& m, uint8_t kind) const;      // observers (MQTT) that reported it / its ACK
@@ -552,7 +571,7 @@ private:
 private:
   int  seenLines(const SydMsg* m, char (*lines)[96], uint8_t* kinds, int n, int max) const;
 #endif
-  bool feedPromote(int conv, const char* sender, const char* body, const mesh::Packet* pkt);
+  bool feedPromote(int conv, const char* sender, const char* body, const mesh::Packet* pkt, uint32_t sent_ts);
   // packet IDs (MeshCore's packet hash, 8 bytes: what observers publish and analyzers list), for Details (RAM)
   struct MsgId { uint32_t key; uint8_t h[8]; };
   MsgId _ids[48] = {}; uint8_t _ids_head = 0;
@@ -687,6 +706,11 @@ public:
   void textClear();                        // cut
   void setHardwareKeyboard(bool present);  // a physical keyboard exists (desktop) or was just used (Android)
   bool takeKeyboardRequest();              // the text field was tapped: show the system keyboard again
+#ifdef MESHSYD_BOARD_INPUT
+  bool inputWake();                        // a key / trackball: true if the screen was dark (it only wakes it)
+  void scrollBy(int dy);                   // the screen's main list, or the open dialog
+  void typeText(const char* t);            // a typed character: into the field, or starts a message in a chat
+#endif
   void applyKeyboardMode();                // after prefs().kb_mode changes
   // Host app (Android): Home shows "Disconnect", which calls this after a confirmation.
   void setDisconnectHandler(void (*cb)());
@@ -698,6 +722,7 @@ public:
                   const char* text) override;
   void dmReceived(mesh::Packet* pkt, const ContactInfo& from, uint32_t sender_timestamp, const char* text, const uint8_t* author);
   void onChannelMessageRecv(mesh::Packet *pkt, ChannelDetails& channel_details, const char* text) override;
+  int  channelConv(const ChannelDetails& cd);   // the conversation of a channel message, by the channel's key; -1: not ours
   void onQueueSizeChanged(int msgcount) override { }
   void onDiscoveredContact(ContactInfo &contact, bool is_new, uint8_t path_len, const uint8_t* path) override;
   void onACKRecv(uint32_t ack_crc) override;
@@ -706,10 +731,15 @@ public:
   void onEchoPacket(uint32_t ui_tag, const mesh::Packet* pkt) override;
   void onTraceObserved(uint32_t tag, uint8_t flags, const uint8_t* hashes, uint8_t hashes_len,
                        const int8_t* snrs, uint8_t reached, const char* origin);   // host: MQTT feed
+#ifdef MESHSYD_FEED
+  void onFeedEcho(uint32_t ui_tag, const FeedPkt* pkt) override;
+  void onFeedAck(uint32_t ack_crc, const FeedPkt* pkt) override;
+  void onFeedDm(uint8_t src_hash, const FeedPkt* pkt) override;
+#ifndef MESHSYD_HOST
+  void onFeedChannel(ChannelDetails& cd, const char* text, const FeedPkt* pkt) override;
+#endif
+#endif
 #ifdef MESHSYD_HOST
-  void onFeedEcho(uint32_t ui_tag, const mesh::Packet* pkt) override;
-  void onFeedAck(uint32_t ack_crc, const mesh::Packet* pkt) override;
-  void onFeedDm(uint8_t src_hash, const mesh::Packet* pkt) override;
   void onSentId(uint32_t ui_tag, const uint8_t* hash) override;
   void onRxId(uint8_t type, uint8_t a, uint32_t sts, const uint8_t* hash, uint8_t path_len, const uint8_t* path) override;
 #endif
@@ -869,6 +899,10 @@ public:
   void buildMapUrl();
   void openMap(const uint8_t* contact_pub);      // the community map, centered on a contact (or our node)
   bool openContactLink(const char* url);         // meshsyd://contact/<key hex>: a map page's node
+#endif
+#ifdef MESHSYD_WIFI
+  void buildWifiSettings();
+  void buildWifiInput();
 #endif
   void buildConsole();
   void buildCliInput();

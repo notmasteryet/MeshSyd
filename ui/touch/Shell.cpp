@@ -100,6 +100,10 @@ lv_obj_t* qr_code(lv_obj_t* p, const char* text, lv_coord_t size) {
 // display + touch glue (LovyanGFX)
 // =====================================================================
 #define BUF_LINES 24
+#ifndef MESHSYD_SCREEN_W      // the device's panel (desktop/Android call resize() with the window size)
+  #define MESHSYD_SCREEN_W 240
+  #define MESHSYD_SCREEN_H 320
+#endif
 #ifndef MESHSYD_MAX_W
   #define MESHSYD_MAX_W 240   // widest screen (desktop/Android builds raise it)
 #endif
@@ -109,7 +113,15 @@ static lv_disp_drv_t disp_drv;
 static lv_indev_drv_t indev_drv;
 static lv_indev_t* g_indev = nullptr;
 
+#ifdef MESHSYD_DEVTOOLS   // debug builds: screenshots and taps over serial (variants/lilygo_tdeck/devtools.cpp)
+uint16_t* g_dev_shot = nullptr;   // being filled with the screen
+int16_t g_dev_tap[2] = { -1, -1 };
+#endif
 static void flush_cb(lv_disp_drv_t* drv, const lv_area_t* a, lv_color_t* px) {
+#ifdef MESHSYD_DEVTOOLS
+  if (g_dev_shot) for (int y = a->y1; y <= a->y2; y++)
+    memcpy(g_dev_shot + y * MESHSYD_SCREEN_W + a->x1, px + (y - a->y1) * (a->x2 - a->x1 + 1), (a->x2 - a->x1 + 1) * 2);
+#endif
   uint32_t w = a->x2 - a->x1 + 1, h = a->y2 - a->y1 + 1;
   auto* gfx = display.gfx();
   gfx->startWrite();
@@ -123,6 +135,9 @@ static void touch_cb(lv_indev_drv_t* drv, lv_indev_data_t* data) {
   g_touch_reads++;
   uint16_t x, y;
   bool pressed = display.gfx()->getTouch(&x, &y) > 0;
+#ifdef MESHSYD_DEVTOOLS
+  if (g_dev_tap[0] >= 0) { pressed = true; x = g_dev_tap[0]; y = g_dev_tap[1]; }
+#endif
   if (g_ui) {
     if (pressed) {
       g_ui->onTouchActivity();
@@ -280,6 +295,10 @@ void UITask::toast(const char* text) {
   _toast_until = millis() + 1800;
 }
 
+#ifdef MESHSYD_BOARD_LED   // the variant shows it its own way (T-Deck: the keyboard's backlight)
+void meshsyd_board_led(uint8_t color);
+void UITask::ledSet(uint8_t color) { meshsyd_board_led(color); }
+#else
 // ---- message LED: common-anode RGB (active LOW). GPIO4 red, GPIO17 green, GPIO16 blue.
 // Green is far brighter than red, so colours are mixed with PWM (LEDC ch 4/5; the backlight uses ch 7).
 #ifndef CYD_LED_AMBER_GREEN
@@ -305,6 +324,7 @@ void UITask::ledSet(uint8_t color) {
   ledcWrite(4, 255 - r);
   ledcWrite(5, 255 - g);
 }
+#endif
 
 // =====================================================================
 // navigation + loop
@@ -421,6 +441,12 @@ void UITask::show(SydScreen s) {
     case SydScreen::Activity:     buildActivity(); break;
     case SydScreen::MsgInfo:      buildMsgInfo(); break;
     case SydScreen::Neighbors:    buildNeighbors(); break;
+#ifdef MESHSYD_WIFI
+    case SydScreen::WifiSettings: buildWifiSettings(); break;
+    case SydScreen::WifiInput:    buildWifiInput(); break;
+#else
+    case SydScreen::WifiSettings: case SydScreen::WifiInput: break;
+#endif
 #ifdef MESHSYD_HOST
     case SydScreen::MapSettings:  buildMapSettings(); break;
     case SydScreen::MapUrl:       buildMapUrl(); break;
@@ -485,8 +511,8 @@ void UITask::begin(DisplayDriver* disp, SensorManager* sensors, NodePrefs* node_
   lv_init();
   lv_disp_draw_buf_init(&draw_buf, buf1, nullptr, MESHSYD_MAX_W * BUF_LINES);
   lv_disp_drv_init(&disp_drv);
-  disp_drv.hor_res = 240;   // the CYD panel; desktop/Android call resize() with the window size
-  disp_drv.ver_res = 320;
+  disp_drv.hor_res = MESHSYD_SCREEN_W;
+  disp_drv.ver_res = MESHSYD_SCREEN_H;
   disp_drv.flush_cb = flush_cb;
   disp_drv.draw_buf = &draw_buf;
   lv_disp_drv_register(&disp_drv);
@@ -590,11 +616,43 @@ void UITask::textKey(int key) {
 bool UITask::isTypingScreen() const {
   return _screen == SydScreen::Compose || _screen == SydScreen::EditName || _screen == SydScreen::Login ||
          _screen == SydScreen::RegionName || _screen == SydScreen::ContactSearch || _screen == SydScreen::FeedInput ||
-         _screen == SydScreen::RadioSettings || _screen == SydScreen::RptPassword ||
+         _screen == SydScreen::RadioSettings || _screen == SydScreen::RptPassword || _screen == SydScreen::WifiInput ||
          _screen == SydScreen::CliInput || _screen == SydScreen::PathInput ||
          _screen == SydScreen::ChannelName || _screen == SydScreen::ChannelKey ||
          _screen == SydScreen::ContactName || _screen == SydScreen::ContactKey || _screen == SydScreen::ContactNote || _screen == SydScreen::MapUrl || g_modal;
 }
+
+#ifdef MESHSYD_BOARD_INPUT
+void meshsyd_board_input();   // the variant's keyboard / trackball: calls the functions below and text*()
+
+// Any input: keeps the screen on; true if it was dark (then it only wakes it).
+bool UITask::inputWake() {
+  if (_screen_on) { onTouchActivity(); return false; }
+  wake();
+  return true;
+}
+
+static lv_obj_t* find_scrollable(lv_obj_t* o) {   // the tallest one with something to scroll
+  lv_obj_t* best = nullptr;
+  if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return nullptr;
+  if (lv_obj_has_flag(o, LV_OBJ_FLAG_SCROLLABLE) && (lv_obj_get_scroll_top(o) > 0 || lv_obj_get_scroll_bottom(o) > 0)) best = o;
+  for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) {
+    lv_obj_t* c = find_scrollable(lv_obj_get_child(o, i));
+    if (c && (!best || lv_obj_get_height(c) > lv_obj_get_height(best))) best = c;
+  }
+  return best;
+}
+
+void UITask::scrollBy(int dy) {   // + = towards the end
+  lv_obj_t* o = find_scrollable(g_modal ? g_modal : lv_scr_act());
+  if (o) lv_obj_scroll_by_bounded(o, 0, -dy, LV_ANIM_OFF);
+}
+
+void UITask::typeText(const char* t) {   // in an open conversation, typing starts a message
+  if (!g_ta && !g_modal && _screen == SydScreen::Conversation && _open_conv >= 0) show(SydScreen::Compose);
+  textInput(t);
+}
+#endif
 
 void UITask::loop() {
   if (!_screen_on && !_wake_pending) delay(1);   // dark: let the idle task halt the CPU between events
@@ -602,6 +660,9 @@ void UITask::loop() {
   unsigned long now = millis();
 
   ledLoop(now);
+#ifdef MESHSYD_BOARD_INPUT
+  meshsyd_board_input();
+#endif
 
   // BOOT button (like the pocket): click = back (on Home: screen off; when dark: wake), hold = wake and go Home
   int ev = user_btn.check();
@@ -677,6 +738,11 @@ void UITask::loop() {
                   heap_caps_get_largest_free_block(MALLOC_CAP_8BIT), ESP.getMinFreeHeap(), the_mesh.getNumContacts(),
                   (int)_screen, _screen_on ? "on" : "off");
   }
+#endif
+
+#ifdef MESHSYD_WIFI
+  static unsigned long wl = 0;
+  if (_screen == SydScreen::WifiSettings && now - wl > 500) { wl = now; if (wifi_screen_changed()) _dirty = true; }
 #endif
 
   // room server: new posts every 5 s (one short command)

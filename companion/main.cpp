@@ -385,6 +385,9 @@ void loop() {
 #endif
   rtc_clock.tick();
   board.loop();
+#ifdef MESHSYD_WIFI
+  meshsyd_wifi_loop();
+#endif
 #ifdef HAS_EXTERNAL_WATCHDOG
   external_watchdog.loop();
 #endif

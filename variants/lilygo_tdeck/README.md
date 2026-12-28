@@ -1,0 +1,51 @@
+# MeshSyd on the LilyGo T-Deck / T-Deck Plus
+
+ESP32-S3 (16 MB flash, 8 MB PSRAM), SX1262, 320x240 touch screen, keyboard, trackball. The view is the touch one
+(`ui/touch/`) in landscape.
+
+| Env | |
+|---|---|
+| `LilyGo_TDeck_meshsyd` | release |
+| `LilyGo_TDeck_meshsyd_usb` | release, and the companion protocol over USB as well as Bluetooth |
+| `LilyGo_TDeck_meshsyd_debug` | serial logs, and serial commands that drive the screen (`devtools.cpp`): not for daily use |
+
+```bash
+pio run -e LilyGo_TDeck_meshsyd_usb -t upload --upload-port <PORT>
+```
+
+If flashing fails: hold the trackball, press reset (left side), then flash.
+
+## Controls
+
+- **Keyboard:** types into the open field; in an open chat, typing starts a message. Enter sends, backspace deletes.
+- **Trackball:** roll up / down = scroll, left / right = move the cursor in a text field. Press = back (on Home:
+  screen off), hold = Home.
+- Any key, roll or touch wakes the screen (and only wakes it).
+- New messages blink the keyboard's backlight (Settings > Message light).
+
+## Wi-Fi and MQTT
+
+Settings > Wi-Fi: on/off, network, password. Used for MQTT and to set the clock (NTP); nothing listens on the network.
+The password is kept unencrypted in the device's flash, like the node's key.
+
+Settings > MQTT: the same as in the apps ([host/README.md](../../host/README.md)): read the feed, act as observer.
+
+## Coming from wadamesh
+
+`partitions_16MB.csv` keeps wadamesh's data partition where it is, so flashing **without erasing** keeps the node's key,
+contacts, channels, name and radio settings. Chats don't carry over. Back up the key first anyway. This only works when
+wadamesh kept its data in flash, not on an SD card.
+
+## Hardware
+
+| Function | Pins |
+|---|---|
+| Peripheral power | 10 (high before anything else) |
+| SPI (display, SX1262, SD) | SCK 40, MISO 38, MOSI 41 |
+| SX1262 | NSS 9, RST 17, DIO1 45, BUSY 13. DIO2 RF switch, DIO3 TCXO 1.8 V |
+| Display ST7789 | CS 12, DC 11, backlight 42 |
+| I2C (touch GT911 0x5D / 0x14, keyboard 0x55) | SDA 18, SCL 8 |
+| Trackball | up 3, down 15, left 1, right 2, press 0 |
+| Battery | 4 (2:1 divider) |
+
+Not used yet: GPS, speaker, microphone, SD card.
