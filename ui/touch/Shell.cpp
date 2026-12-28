@@ -453,6 +453,11 @@ void UITask::show(SydScreen s) {
 #else
     case SydScreen::MapSettings: case SydScreen::MapUrl: break;
 #endif
+#ifdef MESHSYD_OFFLINE_MAP
+    case SydScreen::OfflineMap:   buildOfflineMap(); break;
+#else
+    case SydScreen::OfflineMap: break;
+#endif
   }
   if (rebuild && nmarks) { lv_obj_update_layout(lv_scr_act()); uint16_t idx = 0; scroll_walk(lv_scr_act(), idx, marks, nmarks, 6, false); }
   _dirty = false;

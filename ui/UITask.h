@@ -41,7 +41,13 @@ class BaseChatMesh;
 #endif
 #define SYD_CONSOLE_LEN 1536
 
-enum class SydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, Settings, EditName, ContactDetail, Login, Status, Console, CliInput, PathEdit, PathInput, ChannelName, ChannelKey, ChannelInfo, ContactName, ContactKey, ContactType, SharePick, Activity, MsgInfo, Neighbors, RegionName, ContactSearch, About, FeedInput, FeedSettings, RadioSettings, NodeInfo, Telemetry, Repeater, RptPassword, Sensor, MapSettings, MapUrl, ContactNote, WifiSettings, WifiInput };
+enum class SydScreen : uint8_t { Home, Chats, Conversation, Compose, Contacts, Settings, EditName, ContactDetail, Login, Status, Console, CliInput, PathEdit, PathInput, ChannelName, ChannelKey, ChannelInfo, ContactName, ContactKey, ContactType, SharePick, Activity, MsgInfo, Neighbors, RegionName, ContactSearch, About, FeedInput, FeedSettings, RadioSettings, NodeInfo, Telemetry, Repeater, RptPassword, Sensor, MapSettings, MapUrl, ContactNote, WifiSettings, WifiInput, OfflineMap };
+
+#ifdef MESHSYD_OFFLINE_MAP   // experimental: a map file on the SD card (host: $MESHSYD_MAP), drawn here (touch/OfflineMap.cpp)
+bool meshsyd_map_open();                                      // platform: find and open it
+bool meshsyd_map_read(uint32_t at, void* buf, uint32_t n);   // platform: n bytes, all or false
+bool meshsyd_map_ready();                                     // there is one, and it can be read
+#endif
 
 #ifdef MESHSYD_HOST
 void meshsyd_notify(const char* conv, const char* text);   // host: system notification (Android), else nothing
@@ -909,6 +915,10 @@ public:
   void buildStatus();
   void buildTelemetry();
   void buildSensor();
+#ifdef MESHSYD_OFFLINE_MAP
+  void buildOfflineMap();
+  void mapInput(int dx, int dy, int zoom);   // trackball / keys on the offline map
+#endif
 #ifdef MESHSYD_HOST
   void buildMapSettings();
   void buildMapUrl();

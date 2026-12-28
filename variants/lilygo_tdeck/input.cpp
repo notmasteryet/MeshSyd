@@ -62,6 +62,12 @@ void meshsyd_board_input() {
   if (!key && !dx && !dy) return;
   if (ui_task.inputWake()) return;   // dark: it only wakes the screen
 
+#ifdef MESHSYD_OFFLINE_MAP
+  if (ui_task.screen() == SydScreen::OfflineMap) {   // the ball moves the map; I / O zoom in / out
+    ui_task.mapInput(dx * BALL_STEP, dy * BALL_STEP, key == 'i' ? 1 : key == 'o' ? -1 : 0);
+    return;
+  }
+#endif
   if (dy) ui_task.scrollBy(dy * BALL_STEP);
   if (dx && ui_task.textInputActive())
     for (int i = abs(dx); i > 0; i--) ui_task.textKey(dx < 0 ? UITask::TK_LEFT : UITask::TK_RIGHT);

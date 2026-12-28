@@ -57,3 +57,14 @@ wadamesh kept its data in flash, not on an SD card.
 | Battery | 4 (2:1 divider) |
 
 Not used yet: speaker, microphone, SD card.
+
+## Offline map (experimental)
+
+A `.msmap` file in the top folder of an SD card (FAT32 or exFAT); then Settings > Offline map. Made on a computer from an
+OpenStreetMap extract, e.g. a state from download.geofabrik.de:
+
+    pip install osmium
+    tools/osm2map.py oklahoma-latest.osm.pbf oklahoma.msmap     # 172 MB -> 22 MB, 2 minutes
+
+Drag or roll the trackball to move, I / O or the buttons to zoom. The first `.msmap` found is used. "You" is the position
+saved in the node's settings, not the GPS fix. The desktop app shows the same map: `MESHSYD_MAP=oklahoma.msmap meshsyd-desktop ...`.
