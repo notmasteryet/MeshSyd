@@ -55,6 +55,9 @@ void meshsyd_board_input() {
     if (Wire.requestFrom(KB_ADDR, 1) == 1) key = Wire.read();
     else next = now + 1000;   // not up yet
     if (key == 0xFF) key = 0;
+#ifdef MESHSYD_DEVTOOLS
+    if (key) Serial.printf("KEY 0x%02X\n", key);
+#endif
   }
   if (!key && !dx && !dy) return;
   if (ui_task.inputWake()) return;   // dark: it only wakes the screen

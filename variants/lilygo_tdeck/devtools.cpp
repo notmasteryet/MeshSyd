@@ -9,6 +9,7 @@
 //   stat              memory, Wi-Fi, MQTT
 #ifdef MESHSYD_DEVTOOLS
 #include <Arduino.h>
+#include <Wire.h>
 #include <mbedtls/base64.h>
 #include <esp_heap_caps.h>
 #include <lvgl.h>
@@ -47,6 +48,16 @@ static void command(char* l) {
   else if (!strcmp(l, "gps")) { char d[160]; sensors.getLocationProvider()->formatDiagnostics(d, sizeof(d)); sensors.status(l, 60); Serial.printf("GPS %s | %s | clock from GPS %d, trusted %d\n", l, d, sensors.clockSet(), the_mesh.clock_trusted); }
   else if (!strcmp(l, "tz")) { ui_task.prefs().tz_hours = atoi(arg); ui_task.prefsChanged(); }
   else if (!strcmp(l, "sf")) { NodePrefs* p = the_mesh.getNodePrefs(); int sf = atoi(arg); radio_driver.setParams(p->freq, p->bw, sf ? sf : p->sf, p->cr); }
+  else if (!strcmp(l, "kbraw")) {   // does the keyboard have the matrix mode (0x03; 0x04 = back)? Its state for <arg> s
+    Wire.beginTransmission(0x55); Wire.write(0x03); int rc = Wire.endTransmission();
+    uint8_t last[5] = { 1, 1, 1, 1, 1 };
+    for (uint32_t t = millis(); millis() - t < (uint32_t)max(1, atoi(arg)) * 1000; delay(20)) {
+      uint8_t b[5] = {}; int n = Wire.requestFrom(0x55, 5);
+      for (int i = 0; i < 5; i++) b[i] = Wire.read();
+      if (memcmp(b, last, 5)) { memcpy(last, b, 5); Serial.printf("RAW rc %d n %d: %02X %02X %02X %02X %02X\n", rc, n, b[0], b[1], b[2], b[3], b[4]); }
+    }
+    Wire.beginTransmission(0x55); Wire.write(0x04); Wire.endTransmission();
+  }
   else if (!strcmp(l, "back")) ui_task.goBack();
 #ifdef MESHSYD_WIFI
   else if (!strcmp(l, "wifi") && arg2) { *arg2++ = 0; meshsyd_wifi_set(b64(arg).c_str(), b64(arg2).c_str()); meshsyd_wifi_enable(true); }
