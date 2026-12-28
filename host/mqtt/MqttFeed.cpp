@@ -20,6 +20,7 @@
 #include <Arduino.h>
 #include <esp_heap_caps.h>
 #include <esp_pthread.h>
+#include <esp_task_wdt.h>
 #include <mbedtls/platform.h>
 bool meshsyd_wifi_clock();   // companion/MeshSydWifi.cpp: the clock is set (NTP, or the app)
 #endif
@@ -177,6 +178,9 @@ void MqttFeed::tokenFailed(const std::string& why) {
 }
 
 bool MqttFeed::take(FeedPacket& p) {
+#ifdef ESP_PLATFORM
+  if (_pending && _running == 0) start();   // (called from the main loop)
+#endif
   std::lock_guard<std::mutex> lk(_m);
   if (_q.empty()) return false;
   p = std::move(_q.front());
@@ -279,11 +283,23 @@ void MqttFeed::restart() {
   // their own when they see the new generation, and nothing they report counts any more.
   if (_t.joinable()) _t.detach();
   if (_t2.joinable()) _t2.detach();
+#ifndef ESP_PLATFORM
   FeedConfig c = config();
   bool feed = c.on && !c.server.empty(), obs = c.observe && !c.obs_server.empty() && !shared(c);
+#endif
   setStatus("Off", g, false); setStatus("Off", g, true);
   _count = 0; _sent = 0;
   { std::lock_guard<std::mutex> lk(_m); _out.clear(); }
+#ifdef ESP_PLATFORM   // no memory for the old threads' stacks and the new ones: take() starts these when those are gone
+  _pending = true;
+}
+
+void MqttFeed::start() {
+  _pending = false;
+  uint32_t g = _gen;
+  FeedConfig c = config();
+  bool feed = c.on && !c.server.empty(), obs = c.observe && !c.obs_server.empty() && !shared(c);
+#endif
 #ifdef __EMSCRIPTEN__
   // web: JSPI tasks instead of threads (Coop.h); the same run() / session() code
   if (feed) coopSpawn([this, c, g]() { run(c, g, false); });
@@ -291,16 +307,27 @@ void MqttFeed::restart() {
 #else
 #ifdef ESP_PLATFORM
   static bool once = false;
-  if (!once) {   // TLS buffers (2 x 16 KB a connection) in PSRAM
+  if (!once) {   // TLS: the 16 KB buffers (2 a connection) in PSRAM; small blocks (key arithmetic) in the faster internal
+                 // RAM while there is enough of it
     once = true;
-    mbedtls_platform_set_calloc_free([](size_t n, size_t s) -> void* { return heap_caps_calloc(n, s, MALLOC_CAP_SPIRAM); }, heap_caps_free);
+    mbedtls_platform_set_calloc_free([](size_t n, size_t s) -> void* {
+      const uint32_t in = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+      if (n * s <= 1024 && heap_caps_get_free_size(in) > 32768) if (void* p = heap_caps_calloc(n, s, in)) return p;
+      return heap_caps_calloc(n, s, MALLOC_CAP_SPIRAM);
+    }, heap_caps_free);
+    esp_task_wdt_init(20, true);   // checking a certificate can hold core 0 for longer than the default 5 s
   }
   esp_pthread_cfg_t pc = esp_pthread_get_default_config();
-  pc.stack_size = 12288; pc.prio = 1; pc.pin_to_core = 0; pc.thread_name = "mqtt";   // the mesh loop runs on core 1
+  pc.stack_size = 16384; pc.prio = 1; pc.pin_to_core = 0; pc.thread_name = "mqtt";   // the mesh loop runs on core 1
   esp_pthread_set_cfg(&pc);
-#endif
+  try { if (feed) _t = std::thread([this, c, g]() { run(c, g, false); }); }
+  catch (const std::exception&) { setStatus("Error: not enough memory", g, false); }
+  try { if (obs) _t2 = std::thread([this, c, g]() { run(c, g, true); }); }
+  catch (const std::exception&) { setStatus("Error: not enough memory", g, true); }
+#else
   if (feed) _t = std::thread([this, c, g]() { run(c, g, false); });
   if (obs) _t2 = std::thread([this, c, g]() { run(c, g, true); });
+#endif
 #endif
 }
 

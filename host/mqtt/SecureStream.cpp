@@ -119,6 +119,9 @@ Transport* openFeedTransport(const std::string& url, std::string* err, int timeo
 #include <mbedtls/base64.h>
 #ifdef ESP_PLATFORM
 #include <esp_crt_bundle.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <mutex>
 #else
 #include <psa/crypto.h>
 #endif
@@ -247,7 +250,15 @@ bool TlsSocket::open(const std::string& host, int port, std::string* err, int ti
     if (err) *err = "TLS: " + tls_err(rc); return false;
   }
   mbedtls_ssl_set_bio(&p.ssl, &p.tcp, bio_send, nullptr, bio_recv_timeout);
+#ifdef ESP_PLATFORM   // seconds of arithmetic: one login at a time, and let the idle task (its watchdog) run between steps
+  static std::mutex one;
+  std::lock_guard<std::mutex> lk(one);
+  while ((rc = mbedtls_ssl_handshake_step(&p.ssl)) != 0 || p.ssl.state != MBEDTLS_SSL_HANDSHAKE_OVER) {
+    vTaskDelay(pdMS_TO_TICKS(20));
+    if (rc == 0) continue;
+#else
   while ((rc = mbedtls_ssl_handshake(&p.ssl)) != 0) {
+#endif
     if (rc == MBEDTLS_ERR_SSL_WANT_READ || rc == MBEDTLS_ERR_SSL_WANT_WRITE) continue;
     uint32_t v = mbedtls_ssl_get_verify_result(&p.ssl);
     if (err) {

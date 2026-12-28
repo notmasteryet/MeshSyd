@@ -90,6 +90,10 @@ private:
   std::string _announced;             // status topic we last said "online" on (shutdown says goodbye)
   uint32_t _announced_gen = 0;        //   by which session generation
   bool _closing = false;              // app exit (shutdown): sessions always say goodbye
+#ifdef ESP_PLATFORM
+  bool _pending = false;              // settings changed: start() once the old threads are gone
+  void start();
+#endif
   std::thread _t, _t2;                // feed connection, observer connection
   std::atomic<uint32_t> _gen{0};      // bumped to stop the running thread
   std::atomic<uint32_t> _count{0};
