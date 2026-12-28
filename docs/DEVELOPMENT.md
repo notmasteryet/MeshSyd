@@ -80,6 +80,11 @@ Sources:
 - [Inter](https://rsms.me/inter/) 4.1 by Rasmus Andersson, SIL Open Font License 1.1
 - [Font Awesome](https://fontawesome.com) 5.15.4 Free (Solid; Bluetooth from Brands), SIL Open Font License 1.1
 
+## TODO
+
+- Better notification settings (today: one Message light / LED switch, and mute per chat), and sound notifications
+  (T-Deck: it has a speaker, not used yet).
+
 ## Ideas
 
 - E-ink view (Waveshare 2.9"); a 128×64 OLED is unlikely to fit the UI.
