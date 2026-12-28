@@ -345,7 +345,11 @@ void MqttFeed::run(FeedConfig c, uint32_t gen, bool obs) {
     setStatus("Connecting", gen, obs);
     int r = session(c, gen, obs);
     if (r == 2) continue;          // node key changed / token renewal: reconnect now
+#ifdef ESP_PLATFORM   // nobody may be watching, and brokers also refuse for a while (too many connections): now and then
+    if (r == 3) { for (int i = 0; i < 6000 && _gen == gen; i++) napMs(100); continue; }   // 10 min
+#else
     if (r == 3) break;             // refused: retrying won't help (the status says why) until settings change
+#endif
     if (r == 1) backoff = 5;       // it was up a while: retry soon
     for (int i = 0; i < backoff * 10 && _gen == gen; i++) napMs(100);
     if (backoff < 60) backoff *= 2;
