@@ -304,6 +304,12 @@ void UITask::buildContactDetail() {
     action_btn(m, I_MAP, "Map", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->openMap(g_ui->detailPub()); });
   }
 #endif
+#ifdef MESHSYD_OFFLINE_MAP
+  if (ci.gps_lat || ci.gps_lon) {
+    lv_obj_t* t = pair();
+    action_btn(t, I_CHART, "Terrain", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->openTerrain(g_ui->detailPub(), SydScreen::ContactDetail); });
+  }
+#endif
   lv_obj_t* a2 = pair();
   action_btn(a2, I_SYNC, "Reset path", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->contactResetPath(); });
   action_btn(a2, I_ROUTE, "Edit path", C_CARD2, C_TXT, [](lv_event_t* e) { g_ui->pathEditOpen(); });

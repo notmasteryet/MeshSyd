@@ -17,39 +17,51 @@ enum { WATER = 1, ISLAND, STREAM, RIVER, RAIL, STREET, SECOND, PRIMARY, MOTORWAY
 #define LAND 0x11171C
 #define LAKE 0x173A57
 
-// ---- the file ----
+// ---- the files: up to 4 maps (states) and 4 terrains ----
 struct Level { uint32_t z, x0, y0, nx, ny, at; };
-static Level g_lv[4];
-static int g_nlv = -1;   // -1: not looked for yet
+struct MapFile { int n; Level lv[4]; };
+static const int FILES = 4;
+static MapFile g_file[FILES];
+static Level g_dem[FILES];         // z: the pixel zoom; x0... in blocks of 64 x 64
+static int g_nfile = 0, g_ndem = 0;
+static bool good(const Level& l) { return l.z <= 16 && l.nx && l.ny && l.nx <= 65536 && l.ny <= 65536; }
 
 bool meshsyd_map_ready() {
-  if (g_nlv > 0 && meshsyd_map_open()) return true;   // (opens it again if the card was out)
-  g_nlv = 0;
+  if (!meshsyd_map_open()) { g_nfile = g_ndem = 0; return false; }
+  if (g_nfile) return true;
   uint8_t h[8]; uint32_t n;
-  if (!meshsyd_map_open() || !meshsyd_map_read(0, h, 8) || memcmp(h, "MSM1", 4)) return false;
-  memcpy(&n, h + 4, 4);
-  if (!n || n > 4 || !meshsyd_map_read(8, g_lv, n * sizeof(Level))) return false;
-  for (uint32_t i = 0; i < n; i++)
-    if (g_lv[i].z > 16 || !g_lv[i].nx || !g_lv[i].ny || g_lv[i].nx > 65536 || g_lv[i].ny > 65536) return false;
-  g_nlv = (int)n;
-  return true;
+  for (int f = 0; f < FILES; f++) {
+    if (meshsyd_map_read(f, 0, h, 8) && !memcmp(h, "MSM1", 4)) {
+      MapFile& m = g_file[g_nfile]; m.n = 0;
+      memcpy(&n, h + 4, 4);
+      if (g_nfile == f && n && n <= 4 && meshsyd_map_read(f, 8, m.lv, n * sizeof(Level))) {
+        bool ok = true;
+        for (uint32_t i = 0; i < n; i++) ok = ok && good(m.lv[i]);
+        if (ok) { m.n = (int)n; g_nfile++; }
+      }
+    }
+    if (g_ndem == f && meshsyd_map_read(MESHSYD_MAP_DEM + f, 0, h, 4) && !memcmp(h, "MSD1", 4) &&
+        meshsyd_map_read(MESHSYD_MAP_DEM + f, 4, &g_dem[f], sizeof(Level)) && good(g_dem[f])) g_ndem++;
+  }
+  return g_nfile > 0;
 }
+bool meshsyd_terrain_ready() { return meshsyd_map_ready() && g_ndem > 0; }
 
 // ---- tiles kept in memory ----
-struct Tile { uint32_t key, len, used; uint8_t* d; };
+struct Tile { uint32_t key, len, used; uint8_t* d; int file; };
 static const uint32_t CACHE_MAX = 1536 * 1024, TILE_MAX = 512 * 1024;
 static Tile g_tiles[48];
 static uint32_t g_cached = 0, g_tick = 0, g_reads = 0;
 
 static void drop(Tile& t) { g_cached -= t.len; free(t.d); t = Tile{}; }
 
-static const Tile* tile(int l, int x, int y) {   // null: outside the map, empty, or unreadable
-  const Level& v = g_lv[l];
+static const Tile* tile(int f, int l, int x, int y) {   // null: outside the map, empty, or unreadable
+  const Level& v = g_file[f].lv[l];
   if (x < (int)v.x0 || y < (int)v.y0 || x >= (int)(v.x0 + v.nx) || y >= (int)(v.y0 + v.ny)) return nullptr;
   uint32_t i = (y - v.y0) * v.nx + (x - v.x0), key = v.at + i * 4;   // the index entry's place: unique
-  for (Tile& t : g_tiles) if (t.key == key) { t.used = ++g_tick; return t.len ? &t : nullptr; }
+  for (Tile& t : g_tiles) if (t.key == key && t.file == f) { t.used = ++g_tick; return t.len ? &t : nullptr; }
   uint32_t e[2];
-  if (!meshsyd_map_read(key, e, 8) || e[1] < e[0] || e[1] - e[0] > TILE_MAX) return nullptr;
+  if (!meshsyd_map_read(f, key, e, 8) || e[1] < e[0] || e[1] - e[0] > TILE_MAX) return nullptr;
   uint32_t len = e[1] - e[0];
   Tile* slot;
   for (;;) {
@@ -64,9 +76,9 @@ static const Tile* tile(int l, int x, int y) {   // null: outside the map, empty
   }
   uint8_t* d = len ? (uint8_t*)big_alloc(len) : nullptr;
   if (len && !d) return nullptr;
-  if (len && !meshsyd_map_read(e[0], d, len)) { free(d); return nullptr; }
+  if (len && !meshsyd_map_read(f, e[0], d, len)) { free(d); return nullptr; }
   g_reads++;
-  *slot = Tile{ key, len, ++g_tick, d }; g_cached += len;
+  *slot = Tile{ key, len, ++g_tick, d, f }; g_cached += len;
   return len ? slot : nullptr;
 }
 
@@ -142,10 +154,10 @@ static void want_label(int x, int y, uint8_t rank, const char* s, size_t n) {
   c.x = x; c.y = y; c.rank = rank; memcpy(c.text, s, n); c.text[n] = 0;
 }
 
-static bool place_label(int x, int y, const char* t, const lv_font_t* f, uint32_t color, bool beside) {
+static bool place_label(int x, int y, const char* t, const lv_font_t* f, uint32_t color, int beside) {   // beside: 1 right of the point, -1 left, 0 over it
   lv_coord_t w = lv_txt_get_width(t, strlen(t), f, 0, LV_TEXT_FLAG_NONE), h = lv_font_get_line_height(f);
   lv_area_t a;
-  a.x1 = beside ? x + DPS(7) : x - w / 2; a.y1 = y - h / 2; a.x2 = a.x1 + w; a.y2 = a.y1 + h;
+  a.x1 = beside > 0 ? x + DPS(7) : beside < 0 ? x - DPS(7) - w : x - w / 2; a.y1 = y - h / 2; a.x2 = a.x1 + w; a.y2 = a.y1 + h;
   if (a.x1 < 0 || a.y1 < 0 || a.x2 >= g_w || a.y2 >= g_h || g_ntaken >= 48) return false;
   for (int i = 0; i < g_ntaken; i++)
     if (a.x1 < g_taken[i].x2 + DPS(4) && a.x2 + DPS(4) > g_taken[i].x1 && a.y1 < g_taken[i].y2 && a.y2 > g_taken[i].y1) return false;
@@ -190,7 +202,7 @@ static const int PTS = 4096;
 static Pt* g_pt = nullptr;
 
 static void draw_tile(const Tile& t, int ox, int oy, int size, int first, int last) {
-  static const uint32_t COL[] = { 0, LAKE, LAND, 0x1D4260, 0x23577E, 0x4B4F57, 0x3A434D, 0x65717E, 0xA99A6B, 0xD39A45 };
+  static const uint32_t COL[] = { 0, LAKE, LAND, 0x1D4260, 0x23577E, 0x4B4F57, 0x55616D, 0x7D8A97, 0xA99A6B, 0xD39A45 };
   const uint8_t *p = t.d, *e = t.d + t.len;
   int z = g_zoom;
   while (p + 2 < e) {
@@ -225,7 +237,7 @@ static void draw_tile(const Tile& t, int ox, int oy, int size, int first, int la
     else if (cls == RIVER) w = z >= 13 ? 3 : 2;
     w = LV_MAX(1, (int)DPS(w));
     for (uint32_t i = 1; i < m; i++) line(g_pt[i - 1], g_pt[i], w, c, cls == RAIL ? (int)DPS(4) : 0);
-    if (nl && (cls >= PRIMARY ? z >= 9 : cls == SECOND ? z >= 14 : z >= 16)) {
+    if (nl && (cls >= PRIMARY ? z >= 9 : cls == SECOND ? z >= 14 : z >= 15)) {
       const Pt &a = g_pt[(m - 1) / 2], &b = g_pt[(m - 1) / 2 + (m > 1)];   // the middle, if there's room along it
       if (cls >= PRIMARY || x1 - x0 + y1 - y0 > (int)DPS(50)) want_label((a.x + b.x) / 2, (a.y + b.y) / 2, 20 + MOTORWAY - cls, name, nl);
     }
@@ -240,34 +252,38 @@ static void render() {
   g_ncand = g_ntaken = 0;
   g_taken[g_ntaken++] = { 0, 0, (lv_coord_t)DPS(40), (lv_coord_t)DPS(38) };   // the buttons
   g_taken[g_ntaken++] = { (lv_coord_t)(g_w - DPS(42)), (lv_coord_t)(g_h - DPS(130)), (lv_coord_t)g_w, (lv_coord_t)g_h };
-  int l = 0;
-  for (int i = 0; i < g_nlv; i++) if (g_zoom >= (int)g_lv[i].z - 1) l = i;
-  if (g_nlv > 1 && l == g_nlv - 1 && g_zoom < (int)g_lv[l].z) l--;   // the full detail only from its own zoom
-  double s = ldexp((double)zoom_px(), g_zoom - (int)g_lv[l].z);   // one tile, pixels
-  int size = LV_MAX(1, (int)lround(s));
-  double tx = ldexp(g_cx, g_lv[l].z), ty = ldexp(g_cy, g_lv[l].z);
-  int x0 = (int)floor(tx - g_w / 2 / s), x1 = (int)floor(tx + g_w / 2 / s), y0 = (int)floor(ty - g_h / 2 / s), y1 = (int)floor(ty + g_h / 2 / s);
   // water of every tile before the lines of any, so a lake doesn't cut a neighbour tile's road
-  for (int pass = 0; pass < 2; pass++)
+  for (int pass = 0; pass < 2; pass++) for (int f = 0; f < g_nfile; f++) {
+  const Level* lv = g_file[f].lv; const int nlv = g_file[f].n;
+  int l = 0;
+  for (int i = 0; i < nlv; i++) if (g_zoom >= (int)lv[i].z - 1) l = i;
+  if (nlv > 1 && l == nlv - 1 && g_zoom < (int)lv[l].z) l--;   // the full detail only from its own zoom
+  double s = ldexp((double)zoom_px(), g_zoom - (int)lv[l].z);   // one tile, pixels
+  int size = LV_MAX(1, (int)lround(s));
+  double tx = ldexp(g_cx, lv[l].z), ty = ldexp(g_cy, lv[l].z);
+  int x0 = (int)floor(tx - g_w / 2 / s), x1 = (int)floor(tx + g_w / 2 / s), y0 = (int)floor(ty - g_h / 2 / s), y1 = (int)floor(ty + g_h / 2 / s);
     for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++)
-      if (const Tile* t = tile(l, x, y))
+      if (const Tile* t = tile(f, l, x, y))
         draw_tile(*t, g_w / 2 + (int)lround((x - tx) * s), g_h / 2 + (int)lround((y - ty) * s), size, pass ? STREAM : WATER, pass ? 99 : ISLAND);
+  }
 
   // our node, then the contacts that share a position
   double la, lo, mx, my;
   if (self_pos(la, lo)) {
     to_merc(la, lo, mx, my); Pt p = on_screen(mx, my);
     disc(p.x, p.y, DPS(7), lv_color_hex(0xFFFFFF)); disc(p.x, p.y, DPS(5), lv_color_hex(C_ACCENT));
-    if (p.x >= 0 && p.y >= 0 && p.x < g_w && p.y < g_h) place_label(p.x, p.y, "You", &F12B, C_ACCENT, true);
+    if (p.x >= 0 && p.y >= 0 && p.x < g_w && p.y < g_h) place_label(p.x, p.y, "You", &F12B, C_ACCENT, 1);
   }
-  for (int i = 0, n = the_mesh.getNumContacts(); i < n; i++) {
+  for (int i = MAX_ANON_CONTACTS, n = the_mesh.getTotalContactSlots(); i < n; i++) {
     ContactInfo c;
     if (!the_mesh.getContactByIdx(i, c) || (!c.gps_lat && !c.gps_lon)) continue;
     to_merc(c.gps_lat / 1e6, c.gps_lon / 1e6, mx, my); Pt p = on_screen(mx, my);
     if (p.x < 0 || p.y < 0 || p.x >= g_w || p.y >= g_h) continue;
     disc(p.x, p.y, DPS(5), lv_color_hex(0x000000));
     disc(p.x, p.y, DPS(4), lv_color_hex(c.type == ADV_TYPE_CHAT ? C_GREEN : C_AMBER));
-    if (g_zoom >= 9) place_label(p.x, p.y, c.name, &F12B, c.type == ADV_TYPE_CHAT ? C_GREEN : C_AMBER_TXT, true);
+    if (g_zoom < 9) continue;
+    const uint32_t col = c.type == ADV_TYPE_CHAT ? C_GREEN : C_AMBER_TXT;
+    if (!place_label(p.x, p.y, c.name, &F12B, col, 1)) place_label(p.x, p.y, c.name, &F12B, col, -1);
   }
   for (int r = 0; r < 24; r++)
     for (int i = 0; i < g_ncand; i++) {
@@ -276,9 +292,9 @@ static void render() {
       if (r < 20) {   // beside our own marker: a little higher, or below
         static const int OFF[] = { -13, -22, 20 };
         for (int k = 0; k < (r < 2 ? 3 : 1); k++)
-          if (place_label(c.x, c.y + DPS(OFF[k]), c.text, r == 0 ? &F16B : r == 1 ? &F12B : &F12, r < 2 ? C_TXT : C_TXT2, false)) break;
+          if (place_label(c.x, c.y + DPS(OFF[k]), c.text, r == 0 ? &F16B : r == 1 ? &F12B : &F12, r < 2 ? C_TXT : C_TXT2, 0)) break;
       }
-      else place_label(c.x, c.y, c.text, &F10, 0xC9D1D9, false);
+      else place_label(c.x, c.y, c.text, &F10, 0xC9D1D9, 0);
     }
   lv_obj_set_pos(g_map_img, 0, 0); lv_obj_set_pos(g_map_labels, 0, 0);
   lv_obj_invalidate(g_map_img);
@@ -304,9 +320,29 @@ static void go_home() {
   double la, lo;
   if (self_pos(la, lo)) { to_merc(la, lo, g_cx, g_cy); g_zoom = 13; }
   else {   // the middle of the map
-    const Level& v = g_lv[0];
+    const Level& v = g_file[0].lv[0];
     g_cx = ldexp(v.x0 + v.nx / 2.0, -(int)v.z); g_cy = ldexp(v.y0 + v.ny / 2.0, -(int)v.z); g_zoom = 7;
   }
+}
+
+static void tap_at(int x, int y) {   // a contact's dot (or its name): its page, or the ground to it
+  int best = DPS(18) * DPS(18), at = -1;
+  for (int i = MAX_ANON_CONTACTS, n = the_mesh.getTotalContactSlots(); i < n; i++) {
+    ContactInfo c; double mx, my;
+    if (!the_mesh.getContactByIdx(i, c) || (!c.gps_lat && !c.gps_lon)) continue;
+    to_merc(c.gps_lat / 1e6, c.gps_lon / 1e6, mx, my); Pt p = on_screen(mx, my);
+    int d = (p.x - x) * (p.x - x) + (p.y - y) * (p.y - y);
+    if (abs(p.x - x) < 1000 && abs(p.y - y) < 1000 && d < best) { best = d; at = i; }
+  }
+  ContactInfo c;
+  if (at < 0 || !the_mesh.getContactByIdx(at, c)) return;
+  static uint8_t key[32]; memcpy(key, c.id.pub_key, 32);
+  static const char* const names[] = { "Terrain to it", "Open contact" };
+  choice_modal(c.name, "Terrain: the ground between you, and what's in the way of the radio.", names, 2, [](lv_event_t* e) {
+    int k = (int)(intptr_t)lv_event_get_user_data(e);
+    close_modal();
+    if (k == 0) g_ui->openTerrain(key, SydScreen::OfflineMap); else g_ui->openContactPage(key);
+  });
 }
 
 static void drag_cb(lv_event_t* e) {   // the picture follows the finger; drawn anew when it's let go
@@ -324,9 +360,25 @@ static void drag_cb(lv_event_t* e) {   // the picture follows the finger; drawn 
       break;
     case LV_EVENT_RELEASED: case LV_EVENT_PRESS_LOST:
       if (moved) { moved = false; move_px(-dx, -dy); render(); }
+      else if (lv_event_get_code(e) == LV_EVENT_RELEASED) tap_at(p.x, p.y);
       break;
     default: break;
   }
+}
+
+static bool canvas() {   // the picture the map and the terrain draw into: the whole screen
+  int w = DPS(SW()), h = DPS(SH());
+  if (w != g_w || h != g_h || !g_px) {
+    free(g_px);
+    g_px = (lv_color_t*)big_alloc(sizeof(lv_color_t) * w * h); g_w = w; g_h = h;
+  }
+  if (!g_pt) g_pt = (Pt*)big_alloc(sizeof(Pt) * PTS);
+  if (!g_cand) g_cand = (Cand*)big_alloc(sizeof(Cand) * CAND_MAX);
+  if (!g_px || !g_pt || !g_cand) return false;
+  g_img = lv_img_dsc_t{};
+  g_img.header.cf = LV_IMG_CF_TRUE_COLOR; g_img.header.w = w; g_img.header.h = h;
+  g_img.data_size = sizeof(lv_color_t) * w * h; g_img.data = (const uint8_t*)g_px;
+  return true;
 }
 
 // The trackball, keys: move by steps, zoom
@@ -340,17 +392,7 @@ void UITask::buildOfflineMap() {
   lv_obj_t* root = screen_root();
   g_map_view = nullptr;
   if (!meshsyd_map_ready()) { toast("No map (.msmap) on the SD card"); show(SydScreen::Settings); return; }
-  int w = DPS(SW()), h = DPS(SH());
-  if (w != g_w || h != g_h || !g_px) {
-    free(g_px);
-    g_px = (lv_color_t*)big_alloc(sizeof(lv_color_t) * w * h); g_w = w; g_h = h;
-  }
-  if (!g_pt) g_pt = (Pt*)big_alloc(sizeof(Pt) * PTS);
-  if (!g_cand) g_cand = (Cand*)big_alloc(sizeof(Cand) * CAND_MAX);
-  if (!g_px || !g_pt || !g_cand) { toast("Not enough memory for the map"); show(SydScreen::Settings); return; }
-  g_img = lv_img_dsc_t{};
-  g_img.header.cf = LV_IMG_CF_TRUE_COLOR; g_img.header.w = w; g_img.header.h = h;
-  g_img.data_size = sizeof(lv_color_t) * w * h; g_img.data = (const uint8_t*)g_px;
+  if (!canvas()) { toast("Not enough memory for the map"); show(SydScreen::Settings); return; }
   if (!g_have_view) { go_home(); g_have_view = true; }
 
   g_map_view = box(root, SW(), SH(), LAND);
@@ -373,5 +415,190 @@ void UITask::buildOfflineMap() {
   lv_obj_t* credit = label(g_map_view, "\xC2\xA9 OpenStreetMap", &F10, C_TXT3);   // the licence asks for it
   lv_obj_align(credit, LV_ALIGN_BOTTOM_RIGHT, -DPS(4), -DPS(2));
   render();
+}
+
+// ---- terrain: the ground between us and a contact, the straight line and the room the radio wave needs ----
+struct Block { uint32_t key; int file; uint32_t used; int16_t* v; };
+static Block g_blk[48];
+
+static const int16_t* block(int f, int bx, int by) {   // 64 x 64 heights, null: none
+  const Level& d = g_dem[f];
+  if (bx < (int)d.x0 || by < (int)d.y0 || bx >= (int)(d.x0 + d.nx) || by >= (int)(d.y0 + d.ny)) return nullptr;
+  uint32_t key = d.at + ((by - d.y0) * d.nx + (bx - d.x0)) * 4;
+  Block* old = &g_blk[0];
+  for (Block& b : g_blk) {
+    if (b.key == key && b.file == f) { b.used = ++g_tick; return b.v; }
+    if (b.used < old->used) old = &b;
+  }
+  uint32_t e[2];
+  static uint8_t* raw = nullptr;
+  static const uint32_t RAW = 2 + 8 * (1 + 64 * 20);
+  if (!raw) raw = (uint8_t*)big_alloc(RAW);
+  if (!raw || !meshsyd_map_read(MESHSYD_MAP_DEM + f, key, e, 8) || e[1] <= e[0] || e[1] - e[0] > RAW) return nullptr;
+  if (!old->v) old->v = (int16_t*)big_alloc(64 * 64 * 2);
+  if (!old->v) return nullptr;
+  old->key = 0;
+  uint32_t len = e[1] - e[0], at = 2;
+  if (len < 2 || !meshsyd_map_read(MESHSYD_MAP_DEM + f, e[0], raw, len)) return nullptr;
+  int16_t base; memcpy(&base, raw, 2);
+  static int32_t up[65], cur[65];
+  memset(up, 0, sizeof(up)); cur[0] = 0;
+  for (int g = 0; g < 8; g++) {
+    if (at >= len) return nullptr;
+    int bits = raw[at++];
+    if (bits > 20 || at + 64 * bits > len) return nullptr;
+    const uint8_t* p = raw + at; uint32_t bit = 0; at += 64 * bits;
+    for (int y = 0; y < 8; y++) {
+      for (int x = 0; x < 64; x++, bit += bits) {
+        uint32_t z = 0;
+        for (int k = 0, got = 0; got < bits; k++) {   // the bytes this value lies in
+          int sh = k ? 0 : bit & 7;
+          z |= uint32_t(p[(bit >> 3) + k] >> sh) << got; got += 8 - sh;
+        }
+        z &= (1u << bits) - 1;
+        cur[x + 1] = (int32_t(z >> 1) ^ -int32_t(z & 1)) + cur[x] + up[x + 1] - up[x];
+        old->v[(g * 8 + y) * 64 + x] = (int16_t)(cur[x + 1] + base);
+      }
+      memcpy(up, cur, sizeof(up));
+    }
+  }
+  old->key = key; old->file = f; old->used = ++g_tick;
+  return old->v;
+}
+
+bool meshsyd_elevation(double lat, double lon, float& m) {   // metres above the sea
+  double mx, my; to_merc(lat, lon, mx, my);
+  for (int f = 0; f < g_ndem; f++) {
+    double x = ldexp(mx, g_dem[f].z + 8) - .5, y = ldexp(my, g_dem[f].z + 8) - .5;
+    int ix = (int)floor(x), iy = (int)floor(y); float q[4]; bool ok = true;
+    for (int k = 0; k < 4 && ok; k++) {
+      int px = ix + (k & 1), py = iy + (k >> 1);
+      const int16_t* v = block(f, px >> 6, py >> 6);
+      if (v) q[k] = v[(py & 63) * 64 + (px & 63)]; else ok = false;
+    }
+    if (!ok) continue;
+    float fx = float(x - ix), fy = float(y - iy);
+    m = (q[0] * (1 - fx) + q[1] * fx) * (1 - fy) + (q[2] * (1 - fx) + q[3] * fx) * fy;
+    return true;
+  }
+  return false;
+}
+
+static uint8_t g_ter_key[32];
+static SydScreen g_ter_back = SydScreen::OfflineMap;
+static const uint8_t HEIGHTS[] = { 1, 2, 3, 5, 8, 10, 15, 20, 30, 40, 60, 80, 100, 150, 200 };
+static int g_ter_ha = 1, g_ter_hb = 5;   // antennas above the ground, indexes of HEIGHTS
+
+void UITask::openContactPage(const uint8_t* pub) {
+  memcpy(_detail_pub, pub, 32);
+  _delete_armed = false; _status_pending = false; _ping_result[0] = 0; _ping_tag = 0;
+  show(SydScreen::ContactDetail);
+}
+
+void UITask::openTerrain(const uint8_t* pub, SydScreen back) {
+  double la, lo;
+  if (!self_pos(la, lo)) { toast("Your node's position isn't set"); return; }
+  if (!meshsyd_terrain_ready()) { toast("No terrain (.msdem) on the SD card"); return; }
+  ContactInfo* c = the_mesh.lookupContactByPubKey(pub, 32);
+  if (!c) return;
+  if (memcmp(g_ter_key, pub, 32)) g_ter_hb = c->type == ADV_TYPE_CHAT ? 1 : 5;   // a person 2 m, a repeater or room 10 m
+  memcpy(g_ter_key, pub, 32); g_ter_back = back;
+  show(SydScreen::Terrain);
+}
+
+void UITask::buildTerrain() {
+  lv_obj_t* root = screen_root();
+  ContactInfo* c = the_mesh.lookupContactByPubKey(g_ter_key, 32);
+  double la, lo;
+  if (!c || !self_pos(la, lo) || !meshsyd_terrain_ready() || !canvas()) { show(SydScreen::Settings); return; }
+  const double lb = c->gps_lat / 1e6, ob = c->gps_lon / 1e6, RAD = M_PI / 180, R = 6371000;
+  double h = pow(sin((lb - la) * RAD / 2), 2) + cos(la * RAD) * cos(lb * RAD) * pow(sin((ob - lo) * RAD / 2), 2);
+  const float D = float(2 * R * asin(sqrt(LV_MIN(1.0, h))));
+  const float ha = HEIGHTS[g_ter_ha], hb = HEIGHTS[g_ter_hb];
+  float freq = _node_prefs->freq; if (freq < 100) freq = 915;
+
+  // ground every ~30 m; per column the highest. Raised by the earth's curve, as radio sees it (4/3 of its radius)
+  const int X0 = DPS(34), X1 = g_w - DPS(8), Y0 = DPS(62), Y1 = g_h - DPS(58), W = X1 - X0;
+  static float* col_h = nullptr; static int col_n = 0;
+  if (col_n < W + 1) { free(col_h); col_h = (float*)big_alloc(sizeof(float) * (W + 1)); col_n = col_h ? W + 1 : 0; }
+  if (!col_h) { toast("Not enough memory for the terrain"); show(g_ter_back); return; }
+  for (int i = 0; i <= W; i++) col_h[i] = -1e9f;
+  const int N = LV_CLAMP(W, (int)(D / 30), 6000);
+  float ga = 0, gb = 0, m = 0; bool all = true;
+  for (int i = 0; i <= N; i++) {   // (a straight line on the map: metres off the great circle at these distances)
+    double t = double(i) / N;
+    if (!meshsyd_elevation(la + (lb - la) * t, lo + (ob - lo) * t, m)) { all = false; continue; }
+    if (i == 0) ga = m;
+    if (i == N) gb = m;
+    float d = float(t) * D, bulge = d * (D - d) / (2 * 4.0f / 3 * float(R));
+    int x = (int)(t * W + .5); col_h[x] = LV_MAX(col_h[x], m + bulge);
+  }
+  const float A = ga + ha, B = gb + hb;
+  float lo_m = LV_MIN(A, B), hi_m = LV_MAX(A, B), worst = 1e9f, room = 1e9f, worst_d = 0; int worst_x = 0;
+  for (int x = 0; x <= W; x++) {
+    if (col_h[x] < -1e8f) continue;
+    lo_m = LV_MIN(lo_m, col_h[x]); hi_m = LV_MAX(hi_m, col_h[x]);
+    float t = float(x) / W, d = t * D, los = A + (B - A) * t, clear = los - col_h[x];
+    float f1 = sqrtf(299.792f / freq * d * (D - d) / LV_MAX(D, 1.0f));   // radius of the first Fresnel zone
+    if (x < 2 || x > W - 2) continue;   // the ends: the antennas' own ground
+    if (clear < worst) { worst = clear; worst_x = x; worst_d = d; }
+    room = LV_MIN(room, clear / LV_MAX(f1, .1f));
+  }
+  float pad = LV_MAX(5.0f, (hi_m - lo_m) * .12f); lo_m -= pad; hi_m += pad;
+  auto Y = [&](float v) { return Y1 - (int)((v - lo_m) / (hi_m - lo_m) * (Y1 - Y0)); };
+
+  for (int i = 0; i < g_w * g_h; i++) g_px[i] = lv_color_hex(C_BG);
+  const uint32_t verdict = !all ? C_TXT2 : worst < 0 ? C_RED : room < .6f ? C_AMBER : C_GREEN;
+  for (int x = 0; x <= W; x++) {
+    float t = float(x) / W, d = t * D, los = A + (B - A) * t, f1 = .6f * sqrtf(299.792f / freq * d * (D - d) / LV_MAX(D, 1.0f));
+    for (int y = LV_MAX(Y0, Y(los + f1)), e = LV_MIN(Y1, Y(los - f1)); y <= e; y++) g_px[y * g_w + X0 + x] = lv_color_hex(0x16303F);
+    if (col_h[x] < -1e8f) continue;
+    int top = LV_CLAMP(Y0, Y(col_h[x]), Y1);
+    for (int y = top; y <= Y1; y++) {
+      bool above = y < Y(los);   // ground over the line: in the way
+      g_px[y * g_w + X0 + x] = lv_color_hex(y - top < (int)DPS(2) ? 0x8FA36B : above ? 0x8A3A34 : 0x3E4A34);
+    }
+  }
+  line({ X0, Y(A) }, { X1, Y(B) }, LV_MAX(1, (int)DPS(1)), lv_color_hex(verdict), 0);
+  line({ X0, Y(ga) }, { X0, Y(A) }, DPS(2), lv_color_hex(C_ACCENT)); line({ X1, Y(gb) }, { X1, Y(B) }, DPS(2), lv_color_hex(C_AMBER));
+  if (all && worst < 0) disc(X0 + worst_x, Y(col_h[worst_x]), DPS(3), lv_color_hex(C_RED));
+  lv_obj_t* im = lv_img_create(root);
+  lv_img_set_src(im, &g_img); lv_obj_add_flag(im, LV_OBJ_FLAG_IGNORE_LAYOUT); lv_obj_set_pos(im, 0, 0); lv_obj_invalidate(im);
+
+  auto at = [&](lv_obj_t* o, int x, int y) { lv_obj_add_flag(o, LV_OBJ_FLAG_IGNORE_LAYOUT); lv_obj_set_pos(o, x, y); return o; };
+  char b[96];
+  at(icon_btn(root, I_LEFT, 30, 26, 0, C_TXT, nav_cb, (void*)(intptr_t)g_ter_back), DPS(2), DPS(2));
+  snprintf(b, sizeof(b), "Terrain to %s", c->name);
+  lv_obj_t* tl = at(label(root, b, &F12B, C_TXT), DPS(34), DPS(7)); one_line(tl); lv_obj_set_width(tl, DPS(SW() - 100));
+  if (D < 10000) snprintf(b, sizeof(b), "%.2f km", D / 1000); else snprintf(b, sizeof(b), "%.1f km", D / 1000);
+  lv_obj_align(at(label(root, b, &F12B, C_TXT), 0, 0), LV_ALIGN_TOP_RIGHT, -DPS(8), DPS(7));
+  if (!all) snprintf(b, sizeof(b), "Part of the way isn't in the terrain files");
+  else if (worst < 0) snprintf(b, sizeof(b), "Blocked: %.0f m too high, %.1f km from you", LV_MAX(1.0f, -worst), worst_d / 1000);
+  else if (room < .6f) snprintf(b, sizeof(b), "Tight: %.0f m above the ground %.1f km from you", worst, worst_d / 1000);
+  else snprintf(b, sizeof(b), "Clear line (trees, buildings not counted)");
+  lv_obj_t* vl = at(label(root, b, &F12, verdict), DPS(10), DPS(34)); one_line(vl); lv_obj_set_width(vl, DPS(SW() - 20));
+  snprintf(b, sizeof(b), "%.0f m", hi_m); at(label(root, b, &F10, C_TXT3), DPS(2), Y0 - DPS(4));
+  snprintf(b, sizeof(b), "%.0f m", lo_m); at(label(root, b, &F10, C_TXT3), DPS(2), Y1 - DPS(10));
+
+  // antenna heights
+  lv_obj_t* bar = at(row(root, 34, 4), 0, 0); lv_obj_align(bar, LV_ALIGN_BOTTOM_LEFT, 0, -DPS(4));
+  lv_obj_set_style_pad_hor(bar, DPS(6), 0);
+  lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  for (int k = 0; k < 2; k++) {
+    lv_obj_t* g = box(bar, (SW() - 20) / 2, 34, C_CARD, 8);
+    lv_obj_set_flex_flow(g, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(g, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    auto step = [](lv_event_t* e) {
+      int v = (int)(intptr_t)lv_event_get_user_data(e), &i = v & 1 ? g_ter_hb : g_ter_ha;
+      i = LV_CLAMP(0, i + (v & 2 ? 1 : -1), (int)sizeof(HEIGHTS) - 1);
+      g_ui->show(SydScreen::Terrain);
+    };
+    lv_obj_t* mi = icon_btn(g, "", 34, 34, 0, C_TXT, step, (void*)(intptr_t)k);
+    lv_obj_center(label(mi, "\xE2\x88\x92", &F16B, C_TXT));
+    snprintf(b, sizeof(b), k ? "Theirs %d m" : "You %d m", HEIGHTS[k ? g_ter_hb : g_ter_ha]);
+    label(g, b, &F12, k ? C_AMBER_TXT : C_ACCENT);
+    icon_btn(g, I_PLUS, 34, 34, 0, C_TXT, step, (void*)(intptr_t)(k | 2));
+  }
+  lv_obj_align(at(label(root, "Antennas above the ground  \xC2\xB7  \xC2\xA9 Mapterhorn", &F10, C_TXT3), 0, 0), LV_ALIGN_BOTTOM_LEFT, DPS(10), -DPS(41));
 }
 #endif

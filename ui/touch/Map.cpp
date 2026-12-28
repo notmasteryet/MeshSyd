@@ -78,7 +78,7 @@ void UITask::openMap(const uint8_t* pub) {
   for (int i = 0; i < MAP_N; i++) maps += std::string(MAP_NAMES[i]) + "\t" + map_expand(g_map_url[i], lat, lon, zoom, key) + "\n";
   // the contacts a map page may show (by key in its address): "key hex\tname" lines
   std::string contacts;
-  for (int i = 0, n = the_mesh.getNumContacts(); i < n; i++) {
+  for (int i = MAX_ANON_CONTACTS, n = the_mesh.getTotalContactSlots(); i < n; i++) {
     ContactInfo c;
     if (!the_mesh.getContactByIdx(i, c)) continue;
     char h[65];

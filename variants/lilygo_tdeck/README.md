@@ -58,13 +58,17 @@ wadamesh kept its data in flash, not on an SD card.
 
 Not used yet: speaker, microphone, SD card.
 
-## Offline map (experimental)
+## Offline map and terrain (experimental)
 
-A `.msmap` file in the top folder of an SD card (FAT32 or exFAT); then Settings > Offline map. Made on a computer from an
-OpenStreetMap extract, e.g. a state from download.geofabrik.de:
+Files in the top folder of an SD card (FAT32 or exFAT), up to 4 regions: `.msmap` (roads, water, places) and `.msdem`
+(ground heights). A computer makes them; the tool downloads what it needs (Geofabrik's OpenStreetMap extracts,
+Mapterhorn's terrain) and keeps the downloads for the next time:
 
-    pip install osmium
-    tools/osm2map.py oklahoma-latest.osm.pbf oklahoma.msmap     # 172 MB -> 22 MB, 2 minutes
+    pip install osmium numpy pillow
+    tools/mkmap.py oklahoma --out /Volumes/MAPS      # Oklahoma: 22 MB + 95 MB, a few minutes
+    tools/mkmap.py --list new                        # find a region's name
 
-Drag or roll the trackball to move, I / O or the buttons to zoom. The first `.msmap` found is used. "You" is the position
-saved in the node's settings, not the GPS fix. The desktop app shows the same map: `MESHSYD_MAP=oklahoma.msmap meshsyd-desktop ...`.
+Settings > Offline map. Drag or roll the trackball to move, I / O or the buttons to zoom. Tap a contact's dot: its page, or
+the terrain between you: the straight line, 60% of the first Fresnel zone (blue) and the ground, raised by the earth's
+curve (4/3 radius). Set both antenna heights below. Trees and buildings aren't in it. "You" is the position saved in the
+node's settings, not the GPS fix. The desktop app: `MESHSYD_MAP=<folder> meshsyd-desktop ...`.

@@ -1,4 +1,4 @@
-// The offline map on the SD card: the first *.msmap in its top folder (tools/osm2map.py). SdFat, because the SDK's own
+// The offline map on the SD card: *.msmap and *.msdem in its top folder (tools/mkmap.py). SdFat, because the SDK's own
 // FAT driver has no exFAT, which is how bigger cards come. The card shares SPI2 with the display and the radio: all
 // three are used from the main loop only.
 #ifdef MESHSYD_OFFLINE_MAP
@@ -13,37 +13,40 @@
 #endif
 
 static SdFs g_sd;
-static FsFile g_map;
+static FsFile g_f[8];   // 0-3 *.msmap, 4-7 *.msdem
+static bool g_open = false;
 
 bool meshsyd_map_open() {
-  if (g_map.isOpen()) return true;
+  if (g_open) return true;
   static uint32_t next = 0;   // no card: don't look again on every screen
   if (next && (int32_t)(millis() - next) < 0) return false;
   next = (millis() + 5000) | 1;
+  for (FsFile& f : g_f) f.close();
   if (!g_sd.begin(SdSpiConfig(PIN_SD_CS, SHARED_SPI, SD_SCK_MHZ(20), &SPI))) {
     MAP_LOG("map: no SD card (error 0x%02X)\n", g_sd.sdErrorCode());
     return false;
   }
   FsFile dir, f;
   if (!dir.open("/")) return false;
-  char name[64];
+  char name[64]; int n[2] = { 0, 0 };
   while (f.openNext(&dir, O_RDONLY)) {
-    size_t n = f.getName(name, sizeof(name));
-    if (n > 6 && name[0] != '.' && !strcasecmp(name + n - 6, ".msmap")) {   // (macOS leaves ._ files)
-      f.close();
-      if (!g_map.open(&dir, name, O_RDONLY)) return false;
-      MAP_LOG("map: %s, %u KB\n", name, (unsigned)(g_map.fileSize() / 1024));
-      return true;
-    }
+    size_t l = f.getName(name, sizeof(name));
     f.close();
+    if (l <= 6 || name[0] == '.') continue;   // (macOS leaves ._ files)
+    int k = !strcasecmp(name + l - 6, ".msmap") ? 0 : !strcasecmp(name + l - 6, ".msdem") ? 1 : -1;
+    if (k < 0 || n[k] >= 4 || !g_f[k * 4 + n[k]].open(name, O_RDONLY)) continue;
+    MAP_LOG("map: %s, %u KB\n", name, (unsigned)(g_f[k * 4 + n[k]].fileSize() / 1024));
+    n[k]++;
   }
-  MAP_LOG("map: no .msmap file on the card\n");
-  return false;
+  if (!n[0]) MAP_LOG("map: no .msmap file on the card\n");
+  return g_open = n[0] > 0;
 }
 
-bool meshsyd_map_read(uint32_t at, void* buf, uint32_t n) {
-  if (g_map.isOpen() && g_map.seekSet(at) && g_map.read(buf, n) == (int)n) return true;
-  g_map.close();   // taken out? The next open looks again
+bool meshsyd_map_read(int file, uint32_t at, void* buf, uint32_t n) {
+  FsFile& f = g_f[file & 7];
+  if (!f.isOpen()) return false;
+  if (f.seekSet(at) && f.read(buf, n) == (int)n) return true;
+  g_open = false;   // taken out? The next open looks again
   return false;
 }
 #endif
