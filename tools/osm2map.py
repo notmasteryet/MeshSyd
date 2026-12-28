@@ -72,10 +72,11 @@ def varint(b, v):
 class Level:
     def __init__(self, z, classes, tol, small, names):
         self.z, self.classes, self.tol, self.small, self.names = z, classes, tol, small, names
+        self.only = None   # the tiles wanted (None: all)
         self.tiles = defaultdict(list); self.size = U << z; self.max = 1 << z
 
     def put(self, tx, ty, cls, name, pts):
-        if not (0 <= tx < self.max and 0 <= ty < self.max): return
+        if not (0 <= tx < self.max and 0 <= ty < self.max) or (self.only is not None and (tx, ty) not in self.only): return
         b = bytearray((cls, len(name))); b += name; varint(b, len(pts))
         px, py = tx * U, ty * U
         for x, y in pts:
@@ -132,13 +133,20 @@ def short(name):
     return b.decode(errors="ignore").encode()
 
 
-def main(src, dst):
+def main(srcs, dst, tiles_at=None):   # srcs: one or more extracts; tiles_at(zoom): the tiles to keep
     t0 = time.time(); levels = [Level(*l) for l in LEVELS]
+    if tiles_at:
+        for l in levels: l.only = set(tiles_at(l.z))
 
     def add(cls, name, pts):
         name = short(name)
         for l in levels: l.add(cls, name, pts)
 
+    for src in srcs: read(src, add)
+    write(levels, dst, t0)
+
+
+def read(src, add):
     fp = osmium.FileProcessor(src).with_locations().with_areas(osmium.filter.KeyFilter("natural", "landuse", "waterway")) \
         .with_filter(osmium.filter.KeyFilter("highway", "railway", "waterway", "natural", "landuse", "place"))
     for o in fp:
@@ -159,6 +167,8 @@ def main(src, dst):
                 add(WATER, "", [merc(n.lon, n.lat) for n in outer])
                 for inner in o.inner_rings(outer): add(ISLAND, "", [merc(n.lon, n.lat) for n in inner])
 
+
+def write(levels, dst, t0):
     with open(dst, "wb") as f:
         f.write(b"MSM1" + struct.pack("<I", len(levels)) + bytes(24 * len(levels)))
         heads = b""
@@ -183,4 +193,4 @@ def main(src, dst):
 
 if __name__ == "__main__":
     if len(sys.argv) != 3: sys.exit(__doc__)
-    main(sys.argv[1], sys.argv[2])
+    main([sys.argv[1]], sys.argv[2])

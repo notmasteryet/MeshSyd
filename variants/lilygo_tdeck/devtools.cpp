@@ -65,6 +65,8 @@ static void command(char* l) {
   else if (!strcmp(l, "feedon") && arg2) { meshsyd_feed_enable(atoi(arg)); meshsyd_feed_set_observe(atoi(arg2)); }
   else if (!strcmp(l, "stat")) {
     char w[80], f[160]; meshsyd_wifi_status(w, sizeof(w), false); meshsyd_feed_line(f, sizeof(f));
+    Serial.printf("RADIO received %u, errors %u, rssi %.1f, noise %d\n", (unsigned)radio_driver.getPacketsRecv(), (unsigned)radio_driver.getPacketsRecvErrors(),
+                  radio_driver.getCurrentRSSI(), radio_driver.getNoiseFloor());
     Serial.printf("STAT up %lu s, internal free %u min %u largest %u, psram free %u | wifi %s | mqtt %s\n", millis() / 1000,
                   heap_caps_get_free_size(MALLOC_CAP_INTERNAL), heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
                   heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL), heap_caps_get_free_size(MALLOC_CAP_SPIRAM), w, f);

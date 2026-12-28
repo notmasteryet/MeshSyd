@@ -67,6 +67,10 @@ Mapterhorn's terrain) and keeps the downloads for the next time:
     pip install osmium numpy pillow
     tools/mkmap.py oklahoma --out /Volumes/MAPS      # Oklahoma: 22 MB + 95 MB, a few minutes
     tools/mkmap.py --list new                        # find a region's name
+    tools/mkmap.py OKC TUL --merge okmesh --out ...  # MeshMapper regions by code, here as one map
+
+A MeshMapper region's boundary needs its GeoJSON export or an API key from its admin (`--help`); without either, a code means
+100 km around that airport (`--radius`).
 
 Settings > Offline map. Drag or roll the trackball to move, I / O or the buttons to zoom. Tap a contact's dot: its page, or
 the terrain between you: the straight line, 60% of the first Fresnel zone (blue) and the ground, raised by the earth's
