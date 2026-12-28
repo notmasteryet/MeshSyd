@@ -445,11 +445,8 @@ void UITask::buildSettings() {
   lv_obj_t* g5 = group_box(body);
   char nev[12]; snprintf(nev, sizeof(nev), "%d", eventCount());
   settings_row(g5, I_TOWER, C_ACCENT, "Activity", nev, false, [](lv_event_t* e) { g_ui->showActivity(); });
-#ifdef MESHSYD_OFFLINE_MAP
-#ifdef MESHSYD_HOST
-  if (meshsyd_map_ready())
-#endif   // (device: looked for when opened; without a card that takes a moment)
-  settings_row(g5, I_MAP, C_GREEN, "Offline map", "", false, [](lv_event_t* e) { g_ui->show(SydScreen::OfflineMap); });
+#if defined(MESHSYD_OFFLINE_MAP) && !defined(MESHSYD_HOST)   // a card put in later: this looks again; with maps found there's a tab
+  if (!meshsyd_map_known()) settings_row(g5, I_MAP, C_GREEN, "Offline map", "Look on the card", false, [](lv_event_t* e) { g_ui->show(SydScreen::OfflineMap); });
 #endif
 #if defined(MESHSYD_HOST) && !defined(MESHSYD_HANDHELD)   // the map needs a browser (the handheld has none)
   bool map = meshsyd_can_open_map();

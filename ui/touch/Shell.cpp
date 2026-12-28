@@ -224,7 +224,11 @@ void tab_bar(lv_obj_t* root, SydScreen active, int unread) {
   lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
   struct T { SydScreen s; const char* icon; const char* name; } tabs[] = {
     { SydScreen::Home, I_HOME, "Home" }, { SydScreen::Chats, I_CHAT, "Chats" },
-    { SydScreen::Contacts, I_USERS, "Contacts" }, { SydScreen::Settings, I_SLIDERS, "Settings" },
+    { SydScreen::Contacts, I_USERS, "Contacts" },
+#ifdef MESHSYD_OFFLINE_MAP
+    { SydScreen::OfflineMap, I_MAP, "Map" },   // only with map files there
+#endif
+    { SydScreen::Settings, I_SLIDERS, "Settings" },
   };
   T rtabs[] = {   // repeater mode: its console is the link
     { SydScreen::Home, I_HOME, "Home" }, { SydScreen::Repeater, I_TOWER, "Repeater" }, { SydScreen::Settings, I_SLIDERS, "Settings" },
@@ -238,7 +242,10 @@ void tab_bar(lv_obj_t* root, SydScreen active, int unread) {
     { SydScreen::Settings, I_SLIDERS, "Settings" },
   };
   const bool rpt = g_ui->rptMode(), room = g_ui->rptRoom(), sensor = g_ui->rptSensor();
-  const int ntabs = rpt && !room && !sensor ? 3 : 4;
+  int ntabs = rpt && !room && !sensor ? 3 : 4;
+#ifdef MESHSYD_OFFLINE_MAP
+  if (!rpt) { if (meshsyd_map_known()) ntabs = 5; else tabs[3] = tabs[4]; }
+#endif
   for (int ti = 0; ti < ntabs; ti++) {
     T& t = room ? otabs[ti] : sensor ? stabs[ti] : rpt ? rtabs[ti] : tabs[ti];
     bool on = t.s == active;
@@ -531,6 +538,9 @@ void UITask::begin(DisplayDriver* disp, SensorManager* sensors, NodePrefs* node_
   user_btn.begin();
   applyBrightness();
   splash();
+#ifdef MESHSYD_OFFLINE_MAP
+  meshsyd_map_ready();   // maps on the card: a Map tab
+#endif
   refreshChannels();
   _last_touch = millis();
   _next_tick = millis() + 1200;   // let the splash breathe

@@ -49,6 +49,7 @@ bool meshsyd_map_open();   // platform: find and open them: up to 4 *.msmap (fil
 bool meshsyd_map_read(int file, uint32_t at, void* buf, uint32_t n);   // platform: n bytes, all or false
 bool meshsyd_terrain_ready();                                 // and heights (.msdem)
 bool meshsyd_elevation(double lat, double lon, float& m);
+bool meshsyd_map_known();                                     // found already (doesn't look)
 bool meshsyd_map_ready();                                     // there is one, and it can be read
 #endif
 
@@ -920,6 +921,7 @@ public:
   void buildSensor();
 #ifdef MESHSYD_OFFLINE_MAP
   void buildOfflineMap();
+  void drawingNow() { if (_screen_on) _last_touch = millis(); }   // the screen-off time counts from when it stops
   void buildTerrain();
   void openTerrain(const uint8_t* pub, SydScreen back);   // the ground between us and a contact
   void openContactPage(const uint8_t* pub);

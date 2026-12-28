@@ -35,7 +35,12 @@ bool meshsyd_map_open() {
     if (l <= 6 || name[0] == '.') continue;   // (macOS leaves ._ files)
     int k = !strcasecmp(name + l - 6, ".msmap") ? 0 : !strcasecmp(name + l - 6, ".msdem") ? 1 : -1;
     if (k < 0 || n[k] >= 4 || !g_f[k * 4 + n[k]].open(name, O_RDONLY)) continue;
-    MAP_LOG("map: %s, %u KB\n", name, (unsigned)(g_f[k * 4 + n[k]].fileSize() / 1024));
+    // In one piece (as a computer writes it to an empty card)? Asked once, SdFat then jumps to any place in it at once;
+    // else it follows the file's cluster chain from the start each time, which is slow in a big file.
+    Sector_t s0, s1;
+    bool whole = g_f[k * 4 + n[k]].contiguousRange(&s0, &s1);
+    MAP_LOG("map: %s, %u KB, %s\n", name, (unsigned)(g_f[k * 4 + n[k]].fileSize() / 1024), whole ? "in one piece" : "in pieces: slow");
+    (void)whole;
     n[k]++;
   }
   if (!n[0]) MAP_LOG("map: no .msmap file on the card\n");

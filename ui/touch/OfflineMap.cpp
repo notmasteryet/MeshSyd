@@ -45,6 +45,7 @@ bool meshsyd_map_ready() {
   }
   return g_nfile > 0;
 }
+bool meshsyd_map_known() { return g_nfile > 0; }
 bool meshsyd_terrain_ready() { return meshsyd_map_ready() && g_ndem > 0; }
 
 // ---- tiles kept in memory ----
@@ -168,6 +169,11 @@ static bool place_label(int x, int y, const char* t, const lv_font_t* f, uint32_
 }
 
 // ---- the view ----
+static bool g_los_on = false, g_dragging = false;
+static lv_obj_t* g_los_box = nullptr;
+static void los_paint(); static void los_start(); static void los_legend();
+static const uint8_t HEIGHTS[] = { 1, 2, 3, 5, 8, 10, 15, 20, 30, 40, 60, 80, 100, 150, 200 };
+static int g_ter_ha = 1, g_ter_hb = 5;   // antennas above the ground, indexes of HEIGHTS
 static double g_cx = 0, g_cy = 0;   // the centre, 0..1 (Web Mercator)
 static int g_zoom = 12;
 static const int ZOOM_MIN = 6, ZOOM_MAX = 17;
@@ -252,8 +258,13 @@ static void render() {
   g_ncand = g_ntaken = 0;
   g_taken[g_ntaken++] = { 0, 0, (lv_coord_t)DPS(40), (lv_coord_t)DPS(38) };   // the buttons
   g_taken[g_ntaken++] = { (lv_coord_t)(g_w - DPS(42)), (lv_coord_t)(g_h - DPS(130)), (lv_coord_t)g_w, (lv_coord_t)g_h };
+  if (g_los_on) g_taken[g_ntaken++] = { 0, (lv_coord_t)(g_h - DPS(40)), (lv_coord_t)DPS(178), (lv_coord_t)g_h };
+  if (g_los_box) { lv_obj_del(g_los_box); g_los_box = nullptr; }
+  los_legend();
   // water of every tile before the lines of any, so a lake doesn't cut a neighbour tile's road
-  for (int pass = 0; pass < 2; pass++) for (int f = 0; f < g_nfile; f++) {
+  for (int pass = 0; pass < 2; pass++) {
+  if (pass) los_paint();
+  for (int f = 0; f < g_nfile; f++) {
   const Level* lv = g_file[f].lv; const int nlv = g_file[f].n;
   int l = 0;
   for (int i = 0; i < nlv; i++) if (g_zoom >= (int)lv[i].z - 1) l = i;
@@ -265,6 +276,7 @@ static void render() {
     for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++)
       if (const Tile* t = tile(f, l, x, y))
         draw_tile(*t, g_w / 2 + (int)lround((x - tx) * s), g_h / 2 + (int)lround((y - ty) * s), size, pass ? STREAM : WATER, pass ? 99 : ISLAND);
+  }
   }
 
   // our node, then the contacts that share a position
@@ -352,13 +364,14 @@ static void drag_cb(lv_event_t* e) {   // the picture follows the finger; drawn 
   lv_point_t p; lv_indev_get_point(in, &p);
   int dx = p.x - from.x, dy = p.y - from.y;
   switch (lv_event_get_code(e)) {
-    case LV_EVENT_PRESSED: from = p; moved = false; break;
+    case LV_EVENT_PRESSED: from = p; moved = false; g_dragging = true; break;
     case LV_EVENT_PRESSING:
       if (!moved && abs(dx) + abs(dy) < DPS(6)) break;
       moved = true;
       lv_obj_set_pos(g_map_img, dx, dy); lv_obj_set_pos(g_map_labels, dx, dy);
       break;
     case LV_EVENT_RELEASED: case LV_EVENT_PRESS_LOST:
+      g_dragging = false;
       if (moved) { moved = false; move_px(-dx, -dy); render(); }
       else if (lv_event_get_code(e) == LV_EVENT_RELEASED) tap_at(p.x, p.y);
       break;
@@ -399,19 +412,29 @@ void UITask::buildOfflineMap() {
   lv_obj_add_flag(g_map_view, LV_OBJ_FLAG_CLICKABLE);
   for (lv_event_code_t c : { LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST })
     lv_obj_add_event_cb(g_map_view, drag_cb, c, nullptr);
-  lv_obj_add_event_cb(g_map_view, [](lv_event_t* e) { g_map_view = nullptr; }, LV_EVENT_DELETE, nullptr);
+  lv_obj_add_event_cb(g_map_view, [](lv_event_t* e) { g_map_view = nullptr; g_los_box = nullptr; g_dragging = false; }, LV_EVENT_DELETE, nullptr);
   g_map_img = lv_img_create(g_map_view);
   lv_img_set_src(g_map_img, &g_img);
   g_map_labels = box(g_map_view, SW(), SH(), 0, 0, false);
   lv_obj_clear_flag(g_map_labels, LV_OBJ_FLAG_CLICKABLE);
 
-  lv_obj_align(icon_btn(g_map_view, I_LEFT, 34, 32, C_CARD, C_TXT, nav_cb, (void*)(intptr_t)SydScreen::Settings), LV_ALIGN_TOP_LEFT, DPS(4), DPS(4));
+  lv_obj_align(icon_btn(g_map_view, I_LEFT, 34, 32, C_CARD, C_TXT, nav_cb, (void*)(intptr_t)SydScreen::Home), LV_ALIGN_TOP_LEFT, DPS(4), DPS(4));
   lv_obj_t* c = col(g_map_view, 34, LV_SIZE_CONTENT, 6);
   lv_obj_align(c, LV_ALIGN_BOTTOM_RIGHT, -DPS(4), -DPS(18));
   icon_btn(c, I_PLUS, 34, 32, C_CARD, C_TXT, [](lv_event_t* e) { zoom_by(1); }, nullptr);
   lv_obj_t* m = icon_btn(c, "", 34, 32, C_CARD, C_TXT, [](lv_event_t* e) { zoom_by(-1); }, nullptr);
   lv_obj_center(label(m, "\xE2\x88\x92", &F16B, C_TXT));
   icon_btn(c, I_PIN, 34, 32, C_CARD, C_ACCENT, [](lv_event_t* e) { go_home(); render(); }, nullptr);
+  if (meshsyd_terrain_ready()) {   // line of sight on / off
+    lv_obj_t* v = icon_btn(g_map_view, I_TOWER, 34, 32, g_los_on ? C_ACCENT : C_CARD, g_los_on ? C_ACC_INK : C_TXT, [](lv_event_t* e) {
+      double la, lo;
+      if (!g_los_on && !self_pos(la, lo)) { g_ui->toast("Your node's position isn't set"); return; }
+      g_los_on = !g_los_on;
+      g_ui->show(SydScreen::OfflineMap);
+    }, nullptr);
+    lv_obj_align(v, LV_ALIGN_TOP_RIGHT, -DPS(4), DPS(4));
+    if (g_los_on) los_start();
+  }
   lv_obj_t* credit = label(g_map_view, "\xC2\xA9 OpenStreetMap", &F10, C_TXT3);   // the licence asks for it
   lv_obj_align(credit, LV_ALIGN_BOTTOM_RIGHT, -DPS(4), -DPS(2));
   render();
@@ -419,14 +442,36 @@ void UITask::buildOfflineMap() {
 
 // ---- terrain: the ground between us and a contact, the straight line and the room the radio wave needs ----
 struct Block { uint32_t key; int file; uint32_t used; int16_t* v; };
-static Block g_blk[48];
+static uint32_t g_blk_reads = 0;
+static const int SETS = 48;
+static Block g_blk[SETS * 4];   // 8 KB each, taken as needed (1.5 MB)
+
+// An index entry (two offsets), from pages of the index kept in memory
+static bool dem_index(int f, uint32_t at, uint32_t e[2]) {
+  static const uint32_t PAGE = 1024, N = 64;
+  static uint8_t* mem = nullptr; static uint32_t tag[N];   // file and page + 1
+  if (!mem) mem = (uint8_t*)big_alloc(PAGE * N);
+  if (!mem) return meshsyd_map_read(MESHSYD_MAP_DEM + f, at, e, 8);
+  for (int i = 0; i < 2; i++) {
+    uint32_t a = at + i * 4 - g_dem[f].at, pg = a / PAGE, k = (pg + f * 17) % N, want = (uint32_t(f) << 28 | pg) + 1;
+    if (tag[k] != want) {
+      const uint32_t left = (g_dem[f].nx * g_dem[f].ny + 1) * 4 - pg * PAGE;
+      tag[k] = 0;
+      if (!meshsyd_map_read(MESHSYD_MAP_DEM + f, g_dem[f].at + pg * PAGE, mem + k * PAGE, LV_MIN(PAGE, left))) return false;
+      tag[k] = want;
+    }
+    memcpy(&e[i], mem + k * PAGE + a % PAGE, 4);
+  }
+  return true;
+}
 
 static const int16_t* block(int f, int bx, int by) {   // 64 x 64 heights, null: none
   const Level& d = g_dem[f];
   if (bx < (int)d.x0 || by < (int)d.y0 || bx >= (int)(d.x0 + d.nx) || by >= (int)(d.y0 + d.ny)) return nullptr;
   uint32_t key = d.at + ((by - d.y0) * d.nx + (bx - d.x0)) * 4;
-  Block* old = &g_blk[0];
-  for (Block& b : g_blk) {
+  Block *set = &g_blk[(uint32_t(bx) * 7 + uint32_t(by) * 13 + f) % SETS * 4], *old = set;
+  for (Block* q = set; q < set + 4; q++) {
+    Block& b = *q;
     if (b.key == key && b.file == f) { b.used = ++g_tick; return b.v; }
     if (b.used < old->used) old = &b;
   }
@@ -434,7 +479,7 @@ static const int16_t* block(int f, int bx, int by) {   // 64 x 64 heights, null:
   static uint8_t* raw = nullptr;
   static const uint32_t RAW = 2 + 8 * (1 + 64 * 20);
   if (!raw) raw = (uint8_t*)big_alloc(RAW);
-  if (!raw || !meshsyd_map_read(MESHSYD_MAP_DEM + f, key, e, 8) || e[1] <= e[0] || e[1] - e[0] > RAW) return nullptr;
+  if (!raw || !dem_index(f, key, e) || e[1] <= e[0] || e[1] - e[0] > RAW) return nullptr;
   if (!old->v) old->v = (int16_t*)big_alloc(64 * 64 * 2);
   if (!old->v) return nullptr;
   old->key = 0;
@@ -462,7 +507,7 @@ static const int16_t* block(int f, int bx, int by) {   // 64 x 64 heights, null:
       memcpy(up, cur, sizeof(up));
     }
   }
-  old->key = key; old->file = f; old->used = ++g_tick;
+  old->key = key; old->file = f; old->used = ++g_tick; g_blk_reads++;
   return old->v;
 }
 
@@ -484,10 +529,140 @@ bool meshsyd_elevation(double lat, double lon, float& m) {   // metres above the
   return false;
 }
 
+// ---- line of sight: from our antenna, how high would one have to be there? A polar table around us, worked out ray by
+// ray in short slices (the mesh runs in between), then only looked up: moving and zooming the map cost nothing more.
+static uint8_t* g_los = nullptr;                          // [ray][ring]: metres, 254 = more, 255 = not known
+static const int RAYS = 1024, RINGS = 384;
+static const float LOS_MAX = 60000;                       // metres; ring i is at LOS_MAX * (i / RINGS)^2: finer near us
+static const int LOS_TOP = 100;                           // the gradient's end; higher isn't coloured
+static uint32_t g_los_t0 = 0;
+static const int ROUGH = 64;                               // first every 16th ray: the whole area, roughly
+static int g_los_ray = 0;                                 // rays done
+static double g_los_x = 0, g_los_y = 0; static int g_los_h = 0;   // worked out for: place, our antenna
+
+static bool ground_px(int px, int py, int& m) {
+  static int last = 0;
+  for (int k = 0; k < g_ndem; k++) {
+    int f = (last + k) % g_ndem, sh = (int)g_dem[0].z - (int)g_dem[f].z;
+    if (sh) continue;   // (all made at one zoom)
+    if (const int16_t* v = block(f, px >> 6, py >> 6)) { last = f; m = v[(py & 63) * 64 + (px & 63)]; return true; }
+  }
+  return false;
+}
+
+static void los_ray(int ray) {
+  uint8_t* out = g_los + ray * RINGS; memset(out, 255, RINGS);
+  const double world = ldexp(1.0, g_dem[0].z + 8), x0 = g_los_x * world, y0 = g_los_y * world;
+  const float mpp = float(40075017.0 / world / cosh(M_PI * (1 - 2 * g_los_y)));   // metres in a pixel here
+  const float a = ray * float(2 * M_PI / RAYS), dx = cosf(a), dy = sinf(a);
+  int m;
+  if (!ground_px((int)x0, (int)y0, m)) return;
+  const float eye = m + g_los_h;
+  float top = -1e9f, sum = 0; int n = 0, ring = 0;   // top: the steepest ground so far
+  for (float px = 1; ; px += px * mpp > 15000 ? 2 : 1) {
+    float d = px * mpp; int at = (int)(sqrtf(d / LOS_MAX) * RINGS);
+    if (at != ring) {
+      if (n) { uint8_t v = (uint8_t)LV_MIN(254.0f, sum / n + .5f); for (int k = ring; k < at && k < RINGS; k++) out[k] = v; }
+      ring = at; sum = 0; n = 0;
+    }
+    if (at >= RINGS) return;
+    if (!ground_px((int)(x0 + dx * px), (int)(y0 + dy * px), m)) continue;
+    float z = m - d * d * (3.0f / 8 / 6371000);   // lowered by the earth's curve (4/3 radius)
+    sum += LV_CLAMP(0.0f, eye + top * d - z, 254.0f); n++;
+    top = LV_MAX(top, (z - eye) / d);
+  }
+}
+
+static lv_color_t los_color(int h) {   // logarithmic: 2 m green, 10 yellow, 30 orange, 100 red
+  static const uint8_t C[4][3] = { { 0x2F, 0xC4, 0x55 }, { 0xE6, 0xD2, 0x3A }, { 0xF0, 0x8A, 0x24 }, { 0xB0, 0x24, 0x2C } };
+  float t = LV_CLAMP(0.0f, log10f(LV_MAX(h, 2) / 2.0f) / log10f(LOS_TOP / 2.0f) * 3, 2.999f); int i = (int)t; t -= i;
+  return lv_color_make((uint8_t)(C[i][0] + (C[i + 1][0] - C[i][0]) * t), (uint8_t)(C[i][1] + (C[i + 1][1] - C[i][1]) * t), (uint8_t)(C[i][2] + (C[i + 1][2] - C[i][2]) * t));
+}
+
+static void los_paint() {   // over the land and water, under the roads
+  if (!g_los_on || !g_los || !g_los_ray) return;
+  static lv_color_t col[LOS_TOP + 1]; static bool made = false;
+  if (!made) { made = true; for (int i = 0; i <= LOS_TOP; i++) col[i] = los_color(i); }
+  const float mpp = float(40075017.0 / ldexp((double)zoom_px(), g_zoom) / cosh(M_PI * (1 - 2 * g_los_y)));
+  const Pt c = on_screen(g_los_x, g_los_y); const int B = LV_MAX(2, (int)DPS(2));
+  for (int y = 0; y < g_h; y += B) for (int x = 0; x < g_w; x += B) {
+    float dx = x + B / 2 - c.x, dy = y + B / 2 - c.y, d = sqrtf(dx * dx + dy * dy) * mpp;
+    if (d >= LOS_MAX) continue;
+    int ray = (int)(atan2f(dy, dx) * float(RAYS / (2 * M_PI)) + RAYS + .5f) % RAYS;
+    if (ray >= g_los_ray - ROUGH) {   // not yet: the nearest rough one
+      const int step = RAYS / ROUGH, r0 = (ray + step / 2) / step % ROUGH;
+      if (r0 >= g_los_ray) continue;
+      ray = r0 * step;
+    }
+    int h = g_los[ray * RINGS + (int)(sqrtf(d / LOS_MAX) * RINGS)];
+    if (h > LOS_TOP) continue;
+    for (int j = y; j < y + B && j < g_h; j++) for (int i = x; i < x + B && i < g_w; i++) g_px[j * g_w + i] = lv_color_mix(col[h], g_px[j * g_w + i], 105);
+  }
+}
+
+static void los_step(lv_timer_t* t) {
+  if (!g_map_view || !g_los_on) { lv_timer_pause(t); return; }
+  g_ui->drawingNow();
+  if (g_dragging) return;
+  static uint32_t drawn = 0;
+  for (uint32_t t0 = millis(); g_los_ray < RAYS + ROUGH && millis() - t0 < 25; g_los_ray++)
+    los_ray(g_los_ray < ROUGH ? g_los_ray * (RAYS / ROUGH) : g_los_ray - ROUGH);
+  bool done = g_los_ray >= RAYS + ROUGH;
+  if (done) {
+    lv_timer_pause(t);
+#ifdef MESHSYD_DEVTOOLS
+    Serial.printf("map: line of sight took %u ms, %u blocks read\n", (unsigned)(millis() - g_los_t0), (unsigned)g_blk_reads);
+#elif defined(MESHSYD_HOST)
+    if (getenv("MESHSYD_MAP_LOG")) for (int i = MAX_ANON_CONTACTS; i < the_mesh.getTotalContactSlots(); i++) {   // to check it
+      ContactInfo c; double x, y;
+      if (!the_mesh.getContactByIdx(i, c) || (!c.gps_lat && !c.gps_lon)) continue;
+      to_merc(c.gps_lat / 1e6, c.gps_lon / 1e6, x, y); x -= g_los_x; y -= g_los_y;
+      double d = hypot(x, y) * 40075017.0 / cosh(M_PI * (1 - 2 * g_los_y));
+      if (d < LOS_MAX) fprintf(stderr, "los: %s %.1f km needs %d m\n", c.name, d / 1000, g_los[((int)lround(atan2(y, x) * RAYS / (2 * M_PI)) + RAYS) % RAYS * RINGS + (int)(sqrt(d / LOS_MAX) * RINGS)]);
+    }
+#endif
+  }
+  if (done || millis() - drawn > 1500) { render(); drawn = millis(); }
+}
+
+static void los_start() {   // on, or our antenna's height changed
+  static lv_timer_t* t = nullptr;
+  double la, lo, x, y;
+  if (!self_pos(la, lo) || !meshsyd_terrain_ready()) return;
+  to_merc(la, lo, x, y);
+  if (!g_los) g_los = (uint8_t*)big_alloc(RAYS * RINGS);
+  if (!g_los) { g_los_on = false; return; }
+  if (x != g_los_x || y != g_los_y || g_los_h != HEIGHTS[g_ter_ha]) { g_los_x = x; g_los_y = y; g_los_h = HEIGHTS[g_ter_ha]; g_los_ray = 0; g_los_t0 = millis(); }
+  if (!t) t = lv_timer_create(los_step, 5, nullptr);
+  if (g_los_ray < RAYS + ROUGH) lv_timer_resume(t); else lv_timer_pause(t);
+}
+
+static void los_legend() {
+  if (!g_los_on) return;
+  lv_obj_t* b = box(g_map_view, 172, 34, C_CARD, 8);
+  g_los_box = b;
+  lv_obj_align(b, LV_ALIGN_BOTTOM_LEFT, DPS(4), -DPS(4));
+  pressable(b, C_KEY);
+  lv_obj_add_event_cb(b, [](lv_event_t* e) {   // our antenna: 2, 5, 10, 20, 40 m, and around
+    static const uint8_t NEXT[] = { 1, 3, 5, 7, 9 };
+    int k = 0; while (k < 5 && NEXT[k] <= g_ter_ha) k++;
+    g_ter_ha = NEXT[k % 5]; los_start(); render();
+  }, LV_EVENT_CLICKED, nullptr);
+  char t[64];
+  if (g_los_ray < RAYS + ROUGH) snprintf(t, sizeof(t), "From %d m \xC2\xB7 working it out: %d%%", g_los_h, g_los_ray * 100 / (RAYS + ROUGH));
+  else snprintf(t, sizeof(t), "Seen from %d m, by antennas at", g_los_h);
+  lv_obj_set_pos(label(b, t, &F10, C_TXT2), DPS(8), DPS(3));
+  static const int M[] = { 2, 10, 30, 100 };
+  for (int i = 0; i < 4; i++) {
+    lv_obj_t* c = box(b, 10, 10, 0, 3); lv_obj_set_style_bg_color(c, los_color(M[i]), 0);
+    lv_obj_set_pos(c, DPS(8 + i * 40), DPS(20)); lv_obj_clear_flag(c, LV_OBJ_FLAG_CLICKABLE);
+    snprintf(t, sizeof(t), i == 3 ? "%d m" : "%d", M[i]);
+    lv_obj_set_pos(label(b, t, &F10, C_TXT), DPS(21 + i * 40), DPS(18));
+  }
+}
+
 static uint8_t g_ter_key[32];
 static SydScreen g_ter_back = SydScreen::OfflineMap;
-static const uint8_t HEIGHTS[] = { 1, 2, 3, 5, 8, 10, 15, 20, 30, 40, 60, 80, 100, 150, 200 };
-static int g_ter_ha = 1, g_ter_hb = 5;   // antennas above the ground, indexes of HEIGHTS
 
 void UITask::openContactPage(const uint8_t* pub) {
   memcpy(_detail_pub, pub, 32);

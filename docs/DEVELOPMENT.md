@@ -84,6 +84,7 @@ Sources:
 
 - Better notification settings (today: one Message light / LED switch, and mute per chat), and sound notifications
   (T-Deck: it has a speaker, not used yet).
+- A units setting: miles and feet instead of km and metres (terrain, line of sight, distances, telemetry).
 
 ## Ideas
 

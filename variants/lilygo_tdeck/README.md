@@ -72,7 +72,8 @@ Mapterhorn's terrain) and keeps the downloads for the next time:
 A MeshMapper region's boundary needs its GeoJSON export or an API key from its admin (`--help`); without either, a code means
 100 km around that airport (`--radius`).
 
-Settings > Offline map. Drag or roll the trackball to move, I / O or the buttons to zoom. Tap a contact's dot: its page, or
+With maps on the card there is a Map tab (card put in later: Settings > Offline map looks again). Drag or roll the trackball to move, I / O or the buttons to zoom. Tap a contact's dot: its page, or
 the terrain between you: the straight line, 60% of the first Fresnel zone (blue) and the ground, raised by the earth's
-curve (4/3 radius). Set both antenna heights below. Trees and buildings aren't in it. "You" is the position saved in the
+curve (4/3 radius). Set both antenna heights below. The tower button
+shades the map by line of sight from you: how high an antenna there would have to be (tap the legend: your own height). Trees and buildings aren't in it. "You" is the position saved in the
 node's settings, not the GPS fix. The desktop app: `MESHSYD_MAP=<folder> meshsyd-desktop ...`.
