@@ -36,8 +36,12 @@ static bool gps_text(char* buf, size_t n) {
 #endif
   return false;
 }
-lv_obj_t* g_gps_icon = nullptr;  // Home's status bar: this board's GPS (MESHSYD_BOARD_GPS)
-#ifdef MESHSYD_BOARD_GPS
+lv_obj_t* g_gps_icon = nullptr;  // Home's status bar: this board's GPS (MESHSYD_BOARD_GPS); host: the node's
+#if defined(MESHSYD_BOARD_GPS) || defined(MESHSYD_HOST)
+#define GPS_ICON
+#ifdef MESHSYD_HOST
+static int meshsyd_gps_state() { int st = the_mesh.uiGps(nullptr, nullptr, nullptr, nullptr); return st > 1 ? st - 1 : 0; }
+#endif
 static void gps_icon_style() {   // hidden: off; grey: searching; green: has a fix
   int st = meshsyd_gps_state();
   if (st) lv_obj_clear_flag(g_gps_icon, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(g_gps_icon, LV_OBJ_FLAG_HIDDEN);
@@ -59,7 +63,7 @@ void radio_refresh_labels(float bw) {
       lv_obj_set_style_text_color(g_feed_sec[k], lv_color_hex(strncmp(st, "Error", 5) == 0 ? C_RED : C_TXT2), 0);
     }
 #endif
-#ifdef MESHSYD_BOARD_GPS
+#ifdef GPS_ICON
     if (g_gps_icon) gps_icon_style();
 #endif
     if (g_gps_lbl) {
@@ -158,7 +162,7 @@ void UITask::buildHome() {
     lv_obj_set_style_text_font(el, &inter_10, 0);
   }
   bool conn = bleConnected();
-#ifdef MESHSYD_BOARD_GPS
+#ifdef GPS_ICON
   g_gps_icon = label(sb, I_PIN, &icons_14, C_TXT3);
   gps_icon_style();
 #endif
