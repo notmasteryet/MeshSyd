@@ -18,6 +18,8 @@ If flashing fails: hold the trackball, press reset (left side), then flash.
 ## Controls
 
 - **Keyboard:** types into the open field; in an open chat, typing starts a message. Enter sends, backspace deletes.
+  Digits: hold sym (W E R = 1 2 3, S D F = 4 5 6, Z X C = 7 8 9, mic = 0). Fields for IDs and keys also show a hex
+  keypad on the screen.
 - **Trackball:** roll up / down = scroll, left / right = move the cursor in a text field. Press = back (on Home:
   screen off), hold = Home.
 - Any key, roll or touch wakes the screen (and only wakes it).

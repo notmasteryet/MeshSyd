@@ -132,7 +132,11 @@ bool g_hw_kb = false;        // a physical keyboard exists or was used
 bool g_kb_request = false;   // text field tapped (host re-shows the system keyboard)
 
 static lv_obj_t* make_keyboard(lv_obj_t* root, bool hex = false) {
+#ifdef MESHSYD_BOARD_INPUT   // a small keyboard with the digits behind a sym key: the hex keypad helps there too
+  if (g_dev_kb && !hex) return nullptr;
+#else
   if (g_dev_kb) return nullptr;
+#endif
   lv_obj_t* kb = lv_btnmatrix_create(root);
   lv_obj_set_size(kb, lv_pct(100), DPS(kb_height()));
   lv_obj_set_style_bg_color(kb, lv_color_hex(C_CARD), 0);
