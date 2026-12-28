@@ -2314,7 +2314,8 @@ void UITask::loop() {
   coreTick(now);
 
   unsigned long off = screenOffMillis();
-  if (_screen_on && off && now - _last_touch > off) {
+  // (not `now`: a touch or key in this very pass is later than it, and the difference would wrap around)
+  if (_screen_on && off && millis() - _last_touch > off) {
     screenOff();
   }
 
@@ -2328,7 +2329,7 @@ void UITask::loop() {
 #endif
 
   static unsigned long last_build = 0;
-  if (_dirty && visible && !isTypingScreen() && now - _last_touch > 600 && now - last_build > 400) {
+  if (_dirty && visible && !isTypingScreen() && millis() - _last_touch > 600 && now - last_build > 400) {
     last_build = now;
     show(_screen);
   }
