@@ -636,6 +636,13 @@ public:
   // the chat or its newest message changed since the last time
   void convRead(int conv);
   void onConvRead(uint8_t kind, const uint8_t* id6) override;   // the other side read one
+  // The other side sent a text message: in our history too, as ours (kind 0 contact: key prefix, 1 channel: index)
+#ifndef MESHSYD_HOST
+  uint32_t onAppSend(uint8_t kind, const uint8_t* id, uint32_t ts, uint8_t attempt, const char* text) override;
+  void onAppSendResult(uint32_t ui_tag, bool ok, uint32_t expected_ack) override;
+#else
+  void onDeviceSent(uint8_t kind, const uint8_t* id6, uint32_t ts, const char* text) override;
+#endif
   int8_t   _read_told_conv = -1;
   uint32_t _read_told_ts = 0;
   void openContact(int contact_idx);

@@ -157,6 +157,67 @@ void UITask::convRead(int k) {
   if (conv_id(c, kind, id)) the_mesh.uiMarkRead(kind, id);
 }
 
+// ---- messages the other side sent (app <-> device UI) ----
+#ifndef MESHSYD_HOST
+// The app sends through us: show it here as ours, and track it like our own (repeats heard, a DM's ACK). The app
+// does its own DM retries (attempt > 0: the same message, a new expected ACK).
+uint32_t UITask::onAppSend(uint8_t kind, const uint8_t* id, uint32_t ts, uint8_t attempt, const char* text) {
+  if (!_msgs || !text || !text[0]) return 0;
+  int k = -1;
+  uint8_t path = OUT_PATH_UNKNOWN;
+  if (kind == 1) {
+    ChannelDetails cd;
+    if (the_mesh.getChannel(id[0], cd) && cd.name[0]) k = findOrAddChannelConv(id[0], cd.name);
+  } else {
+    ContactInfo* ci = the_mesh.lookupContactByPubKey(id, 6);
+    if (ci) { k = findOrAddContactConv(*ci); path = ci->out_path_len; }
+  }
+  if (k < 0) return 0;
+  if (kind == 0 && attempt > 0)   // the app's retry: the entry it made at the first attempt
+    for (int j = 0; j < _msg_count; j++) {
+      SydMsg& m = _msgs[(_msg_head + SYD_MAX_MSGS - 1 - j) % SYD_MAX_MSGS];
+      if (m.conv == k && m.out && m.tag && strncmp(m.text, text, sizeof(m.text) - 1) == 0) return m.tag;
+    }
+  uint32_t tag = ++_tag_ctr;
+  // channel: ack = the packet's timestamp (Retry); a DM: not confirmed until its ACK comes (onACKRecv)
+  addMsg(k, true, nullptr, text, now_epoch(), kind == 1 ? ts : 0, kind == 1 ? 2 : 4);
+  _msgs[(_msg_head + SYD_MAX_MSGS - 1) % SYD_MAX_MSGS].tag = tag;
+#ifdef MESHSYD_FEED
+  if (kind == 1) _msgs[(_msg_head + SYD_MAX_MSGS - 1) % SYD_MAX_MSGS].sts = ts;   // MQTT copies match it
+#endif
+  heardAdd(tag, HE_SENT, kind == 1 ? OUT_PATH_UNKNOWN : path);
+  if (kind == 1) _meta_due = millis() + 31000;
+  _dirty = true;
+  return tag;
+}
+
+void UITask::onAppSendResult(uint32_t ui_tag, bool ok, uint32_t expected_ack) {
+  SydMsg* m = msgByTag(ui_tag);
+  if (!m) return;
+  if (!ok) m->status = 3;
+  else if (!_convs[m->conv].is_channel && m->status != 2) { m->ack = expected_ack; m->status = 4; }
+  _dirty = true; historyChanged();
+}
+#else
+// The device's own screen sent it (MeshSyd firmware, PUSH_MESHSYD_SENT): ours here too
+void UITask::onDeviceSent(uint8_t kind, const uint8_t* id6, uint32_t ts, const char* text) {
+  if (!_msgs || !text || !text[0]) return;
+  int k = -1;
+  if (kind == 1) {
+    ChannelDetails cd;
+    if (the_mesh.getChannel(id6[0], cd) && cd.name[0]) k = findOrAddChannelConv(id6[0], cd.name);
+  } else {
+    ContactInfo* ci = the_mesh.lookupContactByPubKey(id6, 6);
+    if (ci) k = findOrAddContactConv(*ci);
+  }
+  if (k < 0) return;
+  // channel: ack = the packet's timestamp (Retry), sts for MQTT copies; a DM: its ACK went to the device
+  addMsg(k, true, nullptr, text, ts > CLOCK_SEED ? ts : now_epoch(), kind == 1 ? ts : 0, kind == 1 ? 2 : 4);
+  if (kind == 1) _msgs[(_msg_head + SYD_MAX_MSGS - 1) % SYD_MAX_MSGS].sts = ts;
+  _dirty = true;
+}
+#endif
+
 void UITask::onConvRead(uint8_t kind, const uint8_t* id6) {
   for (int k = 0; k < SYD_MAX_CONVS; k++) {
     SydConv& c = _convs[k];
@@ -614,6 +675,9 @@ void UITask::sendCompose(const char* text, uint8_t route) {
     Serial.printf("MeshSyd: channel send '%s' idx %d ts %lu -> %s\n", cd.name, c.chan_idx, (unsigned long)ts, ok ? "queued" : "FAILED");
 #endif
     addMsg(_open_conv, true, nullptr, text, now_epoch(), ts, ok ? 2 : 3);   // ack = the packet's timestamp (Retry)
+#ifndef MESHSYD_HOST
+    if (ok) { uint8_t id[6] = { c.chan_idx }; the_mesh.uiNoteSent(1, id, ts, text); }   // a MeshSyd app shows it too
+#endif
 #ifdef MESHSYD_FEED
     _msgs[(_msg_head + SYD_MAX_MSGS - 1) % SYD_MAX_MSGS].sts = ts;   // the timestamp in the packet (MQTT matches it)
 #endif
@@ -622,6 +686,9 @@ void UITask::sendCompose(const char* text, uint8_t route) {
     ContactInfo* ci = the_mesh.lookupContactByPubKey(c.pub_prefix, 6);
     if (!ci) { toast("Contact not found"); return; }
     addMsg(_open_conv, true, nullptr, text, now_epoch(), 0, 1);
+#ifndef MESHSYD_HOST
+    the_mesh.uiNoteSent(0, c.pub_prefix, ts, text);   // a MeshSyd app shows it too
+#endif
     _msgs[(_msg_head + SYD_MAX_MSGS - 1) % SYD_MAX_MSGS].tag = tag;
     _msgs[(_msg_head + SYD_MAX_MSGS - 1) % SYD_MAX_MSGS].route = route + 1;
     // take a free retry slot, or the oldest one (that message then just stops retrying)

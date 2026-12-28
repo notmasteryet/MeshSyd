@@ -21,6 +21,12 @@ public:
   // The app (MeshSyd on a computer/phone, CMD_MESHSYD_READ) read a conversation: kind 0 contact (id6 = key
   // prefix), 1 channel (id6[0] = index)
   virtual void onConvRead(uint8_t kind, const uint8_t* id6) { }
+  // The app is sending a text message (CMD_SEND_TXT_MSG plain / CMD_SEND_CHANNEL_TXT_MSG), just before it goes out:
+  // kind 0 DM (id = the contact's key), 1 channel (id[0] = index); ts = the message's timestamp; attempt > 0 = the
+  // app's retry of the same DM. Returns a tag to track its repeats (0 = none). Then the result: sent or not, and a
+  // DM's expected ACK.
+  virtual uint32_t onAppSend(uint8_t kind, const uint8_t* id, uint32_t ts, uint8_t attempt, const char* text) { return 0; }
+  virtual void onAppSendResult(uint32_t ui_tag, bool ok, uint32_t expected_ack) { }
 #ifdef MESHSYD_FEED   // the MQTT feed (companion/MyMeshFeed.cpp), as MyMesh::Listener's on the host
   virtual void onFeedChannel(ChannelDetails& cd, const char* text, const FeedPkt* pkt) { }   // a channel message an observer heard
   virtual void onFeedEcho(uint32_t ui_tag, const FeedPkt* pkt) { }      // our DM (tag of uiTrackNextTx)

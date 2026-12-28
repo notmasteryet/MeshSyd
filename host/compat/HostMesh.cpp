@@ -521,6 +521,10 @@ bool MyMesh::start(const char* app_name, NodePrefs* prefs, std::string* err) {
       if (ci && _listener) _listener->onUnhandledResponse(*ci, tag, d.data(), uint8_t(d.size() > 255 ? 255 : d.size()));
     });
   };
+  _c.events.onDeviceSent = [this](uint8_t kind, const uint8_t* id6, uint32_t ts, const std::string& text) {
+    std::array<uint8_t, 6> id; memcpy(id.data(), id6, 6);
+    defer([this, kind, id, ts, text]() { if (_listener) _listener->onDeviceSent(kind, id.data(), ts, text.c_str()); });
+  };
   _c.events.onConvRead = [this](uint8_t kind, const uint8_t* id6) {
     std::array<uint8_t, 6> id; memcpy(id.data(), id6, 6);
     defer([this, kind, id]() { if (_listener) _listener->onConvRead(kind, id.data()); });   // after the messages before it

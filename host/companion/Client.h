@@ -107,6 +107,7 @@ public:
     std::function<void(const PubKey&)> onContactDeleted;
     std::function<void()> onContactsFull;
     std::function<void(uint8_t kind, const uint8_t id6[6])> onConvRead;   // PUSH_MESHSYD_READ
+    std::function<void(uint8_t kind, const uint8_t id6[6], uint32_t ts, const std::string& text)> onDeviceSent;   // PUSH_MESHSYD_SENT
     std::function<void(const uint8_t pub_prefix6[6], bool ok, uint8_t permissions)> onLoginResult;
     std::function<void(const uint8_t pub_prefix6[6], const uint8_t* data, size_t len)> onStatusResponse;
     // path_hashes: path_len bytes; path_snrs: one per hop (SNR*4); final_snr4: last leg to us (SNR*4)

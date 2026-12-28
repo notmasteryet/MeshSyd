@@ -135,6 +135,7 @@
 // MeshSyd only (between this firmware and the MeshSyd app): a conversation was read, on either side
 #define CMD_MESHSYD_READ                0xC0 // [cmd, kind (0 contact, 1 channel), id[6]]
 #define PUSH_CODE_MESHSYD_READ          0xC1 // [code, kind, id[6]]: to the app when it is MeshSyd
+#define PUSH_CODE_MESHSYD_SENT          0xC3 // [code, kind, id[6], ts u32, text]: the device UI sent it (to MeshSyd apps)
 
 #define ERR_CODE_UNSUPPORTED_CMD        1
 #define ERR_CODE_NOT_FOUND              2
@@ -1223,6 +1224,11 @@ void MyMesh::handleCmdFrame(size_t len) {
       text[tlen] = 0; // ensure null
       int result;
       uint32_t expected_ack;
+      uint32_t ui_tag = 0;   // the device UI shows the app's messages too
+      if (_ui_events && txt_type == TXT_TYPE_PLAIN) {
+        ui_tag = _ui_events->onAppSend(0, recipient->id.pub_key, msg_timestamp, attempt, text);
+        if (ui_tag) uiTrackNextTx(ui_tag, PAYLOAD_TYPE_TXT_MSG);
+      }
       if (txt_type == TXT_TYPE_CLI_DATA || txt_type == TXT_TYPE_CLI_COMMAND) {
         msg_timestamp = getRTCClock()->getCurrentTimeUnique(); // Use node's RTC instead of app timestamp to avoid tripping replay protection
         result = sendCommandData(*recipient, msg_timestamp, attempt, txt_type, text, est_timeout);
@@ -1230,6 +1236,7 @@ void MyMesh::handleCmdFrame(size_t len) {
       } else {
         result = sendMessage(*recipient, msg_timestamp, attempt, text, expected_ack, est_timeout);
       }
+      if (ui_tag) _ui_events->onAppSendResult(ui_tag, result != MSG_SEND_FAILED, expected_ack);
       // TODO: add expected ACK to table
       if (result == MSG_SEND_FAILED) {
         writeErrFrame(ERR_CODE_TABLE_FULL);
@@ -1268,7 +1275,16 @@ void MyMesh::handleCmdFrame(size_t len) {
     } else {
       ChannelDetails channel;
       bool success = getChannel(channel_idx, channel);
-      if (success && sendGroupMessage(msg_timestamp, channel.channel, _prefs.node_name, text, len - i)) {
+      uint32_t ui_tag = 0;   // the device UI shows the app's messages too
+      if (success && _ui_events) {
+        cmd_frame[len] = 0;   // (cmd_frame has a byte to spare)
+        uint8_t id[6] = { channel_idx };
+        ui_tag = _ui_events->onAppSend(1, id, msg_timestamp, 0, text);
+        if (ui_tag) uiTrackNextTx(ui_tag, PAYLOAD_TYPE_GRP_TXT);
+      }
+      bool sent = success && sendGroupMessage(msg_timestamp, channel.channel, _prefs.node_name, text, len - i);
+      if (ui_tag) _ui_events->onAppSendResult(ui_tag, sent, 0);
+      if (sent) {
         writeOKFrame();
       } else {
         writeErrFrame(ERR_CODE_NOT_FOUND); // bad channel_idx
@@ -2706,6 +2722,7 @@ void MyMesh::loop() {
   } else {
     checkSerialInterface();
     flushReads();
+    flushSent();
 #ifdef MESHSYD_FEED
     feedLoop();
 #endif
@@ -2800,6 +2817,28 @@ void MyMesh::flushReads() {
   _serial->writeFrame(f, 8);
   _read_n--;
   memmove(_read_pend[0], _read_pend[1], _read_n * 7);
+}
+
+void MyMesh::uiNoteSent(uint8_t kind, const uint8_t* id6, uint32_t ts, const char* text) {
+  if (!_sent_pend && !(_sent_pend = (SentNote*)malloc(4 * sizeof(SentNote)))) return;
+  if (_sent_n == 4) { memmove(&_sent_pend[0], &_sent_pend[1], 3 * sizeof(SentNote)); _sent_n = 3; }   // full: the oldest goes
+  SentNote& s = _sent_pend[_sent_n++];
+  s.f[0] = PUSH_CODE_MESHSYD_SENT;
+  s.f[1] = kind;
+  memcpy(&s.f[2], id6, 6);
+  memcpy(&s.f[8], &ts, 4);
+  int tlen = strlen(text);
+  if (tlen > MAX_FRAME_SIZE - 12) tlen = MAX_FRAME_SIZE - 12;
+  memcpy(&s.f[12], text, tlen);
+  s.len = 12 + tlen;
+}
+
+// To a MeshSyd app only (others don't know the code). Like the reads: one frame per loop, when the link is free.
+void MyMesh::flushSent() {
+  if (!_sent_n || !_app_meshsyd || !_serial->isConnected() || _serial->isWriteBusy()) return;
+  _serial->writeFrame(_sent_pend[0].f, _sent_pend[0].len);
+  _sent_n--;
+  memmove(&_sent_pend[0], &_sent_pend[1], _sent_n * sizeof(SentNote));
 }
 
 int MyMesh::uiSendCli(const uint8_t* pub_key, const char* text, uint32_t& est_timeout) {

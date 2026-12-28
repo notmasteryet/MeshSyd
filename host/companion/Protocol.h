@@ -43,6 +43,7 @@ enum Push : uint8_t {
   PUSH_LOG_RX_DATA = 0x88, PUSH_TRACE_DATA = 0x89, PUSH_NEW_ADVERT = 0x8A, PUSH_CONTACT_DELETED = 0x8F,
   PUSH_BINARY_RESPONSE = 0x8C, PUSH_TELEMETRY_RESPONSE = 0x8B, PUSH_CONTACTS_FULL = 0x90,
   PUSH_MESHSYD_READ = 0xC1,   // MeshSyd firmware: a conversation was read on the device (as CMD_MESHSYD_READ)
+  PUSH_MESHSYD_SENT = 0xC3,   // MeshSyd firmware: the device's screen sent a text [kind, id6, ts u32, text]
 };
 constexpr bool isPush(uint8_t code) { return code >= 0x80; }
 

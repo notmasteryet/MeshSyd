@@ -147,6 +147,9 @@ void Client::onPush(const uint8_t* f, size_t n) {
     case PUSH_MESHSYD_READ:
       if (n >= 8 && events.onConvRead) events.onConvRead(f[1], f + 2);
       return;
+    case PUSH_MESHSYD_SENT:
+      if (n >= 12 && events.onDeviceSent) events.onDeviceSent(f[1], f + 2, u32(f + 8), std::string((const char*)f + 12, n - 12));
+      return;
     case PUSH_CONTACTS_FULL:
       if (events.onContactsFull) events.onContactsFull();
       return;

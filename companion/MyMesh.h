@@ -218,6 +218,9 @@ public:
   // clears its unread too (PUSH_MESHSYD_READ), once it has fetched the messages queued for it
   void uiMarkRead(uint8_t kind, const uint8_t* id6);
   void uiUnread(uint8_t kind, const uint8_t* id6);   // a new unread one there: a read still waiting is void
+  // The UI sent a text message (kind 0 contact: key prefix, 1 channel: id6[0] index; ts = its timestamp): a MeshSyd
+  // app adds it to its history too (PUSH_MESHSYD_SENT). Up to 4 wait for the app.
+  void uiNoteSent(uint8_t kind, const uint8_t* id6, uint32_t ts, const char* text);
   // A request (REQ_TYPE_* + params) to a logged-in server; the reply comes to the listener's
   // onUnhandledResponse() with tag = the returned tag.
   int  uiSendRequest(const uint8_t* pub_key, const uint8_t* data, uint8_t len, uint32_t& tag, uint32_t& est_timeout);
@@ -328,6 +331,10 @@ private:
   uint8_t _read_pend[4][7];      // reads to tell the app: [kind, id6]
   uint8_t _read_n = 0;
   void flushReads();
+  struct SentNote { uint8_t len; uint8_t f[MAX_FRAME_SIZE]; };   // a PUSH_MESHSYD_SENT frame, ready
+  SentNote* _sent_pend = nullptr;   // heap, 4 (on first use)
+  uint8_t _sent_n = 0;
+  void flushSent();
 
   ContactsIterator _iter;
   uint32_t _iter_filter_since;

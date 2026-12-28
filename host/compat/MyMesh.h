@@ -93,6 +93,8 @@ public:
     virtual bool onUnhandledResponse(const ContactInfo& from, uint32_t tag, const uint8_t* data, uint8_t len) { return false; }
     // MeshSyd firmware: a conversation was read on the device (kind 0 contact: key prefix; 1 channel: id6[0] index)
     virtual void onConvRead(uint8_t kind, const uint8_t* id6) {}
+    // MeshSyd firmware: the device's own screen sent a text message (same kinds; ts = the message's timestamp)
+    virtual void onDeviceSent(uint8_t kind, const uint8_t* id6, uint32_t ts, const char* text) {}
     virtual ~Listener() {}
   };
 
