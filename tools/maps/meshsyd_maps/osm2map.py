@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """OpenStreetMap extract (.osm.pbf, e.g. from download.geofabrik.de) -> MeshSyd offline map (.msmap).
 
-  pip install osmium;  tools/osm2map.py oklahoma.osm.pbf oklahoma.msmap
+  meshsyd-osm2map oklahoma.osm.pbf oklahoma.msmap
 
 The extract is ordered by object ID, so a small device can't look up "what is here" in it. This writes only what
 the map draws, cut into tiles at three levels of detail, with an index: a view reads a few tiles.
@@ -191,6 +191,9 @@ def write(levels, dst, t0):
     print(f"{dst}: {end / 1e6:.1f} MB in {time.time() - t0:.0f} s")
 
 
-if __name__ == "__main__":
-    if len(sys.argv) != 3: sys.exit(__doc__)
-    main([sys.argv[1]], sys.argv[2])
+def cli():
+    if len(sys.argv) < 3 or sys.argv[1].startswith("-"): sys.exit("usage: meshsyd-osm2map IN.osm.pbf... OUT.msmap")
+    main(sys.argv[1:-1], sys.argv[-1])
+
+
+if __name__ == "__main__": cli()

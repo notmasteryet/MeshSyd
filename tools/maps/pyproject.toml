@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "meshsyd-maps"
+description = "Offline map and terrain files for MeshSyd (LilyGo T-Deck): downloads a region, converts it, copies it to the SD card"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.9"
+dependencies = ["osmium", "numpy", "pillow"]
+dynamic = ["version"]
+
+[project.urls]
+Homepage = "https://github.com/notmasteryet/MeshSyd"
+
+[project.scripts]
+meshsyd-maps = "meshsyd_maps.mkmap:main"
+meshsyd-osm2map = "meshsyd_maps.osm2map:cli"
+
+[tool.setuptools]
+packages = ["meshsyd_maps"]
+
+[tool.setuptools.dynamic]
+version = { attr = "meshsyd_maps.__version__" }

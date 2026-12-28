@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Offline map files for MeshSyd's SD card, by region name: downloads, converts, copies.
 
-  pip install osmium numpy pillow
-  tools/mkmap.py --list okla                         regions with that in their name
-  tools/mkmap.py oklahoma texas --out /Volumes/CARD  both, onto a card
-  tools/mkmap.py OKC TUL --out /Volumes/CARD         MeshMapper regions, by code
-  tools/mkmap.py mine.geojson                        any outline
+  pipx install ./tools/maps      (or without installing: cd tools/maps; python3 -m meshsyd_maps ...)
+  meshsyd-maps --list okla                         regions with that in their name
+  meshsyd-maps oklahoma texas --out /Volumes/CARD  both, onto a card
+  meshsyd-maps OKC TUL --out /Volumes/CARD         MeshMapper regions, by code
+  meshsyd-maps mine.geojson                        any outline
       --merge NAME               all of them into one pair of files (a card can have 4)
       --no-terrain / --no-map    only the other one
       --cache DIR                downloads are kept here (default ~/.cache/meshsyd-maps); --fresh: get the map data again
@@ -282,7 +282,7 @@ def main():
             for r in src:
                 pbfs.append(os.path.join(o.cache, file_name(regs, r) + ".osm.pbf"))
                 if not os.path.exists(pbfs[-1]) or (o.fresh and r["id"] not in fresh): download(r["urls"]["pbf"], pbfs[-1]); fresh.add(r["id"])
-            import osm2map
+            from . import osm2map
             made.append(os.path.join(o.cache, name + ".msmap")); osm2map.main(pbfs, made[-1], (lambda z: tiles_of(rings, z)) if cut else None)
         if not o.no_terrain: made.append(os.path.join(o.cache, name + ".msdem")); terrain(rings, made[-1], o.cache)
         for m in made:

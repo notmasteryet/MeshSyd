@@ -1,4 +1,4 @@
-// MeshSyd touch view: the offline map, drawn from a .msmap file (tools/osm2map.py; the format is described there).
+// MeshSyd touch view: the offline map, drawn from a .msmap file (tools/maps/meshsyd_maps/osm2map.py; the format is described there).
 // Only the tiles in view are read, found through the file's index, and the last ones are kept in memory.
 // Experimental: MESHSYD_OFFLINE_MAP. The platform supplies meshsyd_map_open / meshsyd_map_read.
 #include "meshsyd_ui.h"

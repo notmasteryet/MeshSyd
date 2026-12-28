@@ -1,4 +1,4 @@
-// Desktop: the offline map files, $MESHSYD_MAP: a folder with *.msmap and *.msdem (tools/mkmap.py).
+// Desktop: the offline map files, $MESHSYD_MAP: a folder with *.msmap and *.msdem (docs/OFFLINE_MAPS.md).
 #ifdef MESHSYD_OFFLINE_MAP
 #include <algorithm>
 #include <cstdint>

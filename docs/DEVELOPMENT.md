@@ -29,7 +29,7 @@ minutes. Board specifics, envs and flashing: [variants/cyd_lr1121](../variants/c
 | `variants/` | boards |
 | `host/` | desktop, browser, Android and RG35XX apps |
 | `room/` | MeshSyd's room server additions (`posts` console command) |
-| `tools/` | fonts, upstream sync and watch, room build |
+| `tools/` | fonts, upstream sync and watch, room build; `tools/maps/`: the `meshsyd-maps` package ([OFFLINE_MAPS.md](OFFLINE_MAPS.md)) |
 
 ## Following upstream MeshCore
 
@@ -52,6 +52,23 @@ minutes. Board specifics, envs and flashing: [variants/cyd_lr1121](../variants/c
 - USB: the `*_meshsyd_usb` envs also serve the companion protocol over USB serial (BLE stays on), for a
   computer or Android app. They can't use `MESH_DEBUG` (logs share the port).
 - LVGL asserts reboot with a log line instead of hanging.
+
+## T-Deck debug build
+
+`LilyGo_TDeck_meshsyd_debug` logs to USB serial and takes commands there, one per line, that drive the screen
+(`variants/lilygo_tdeck/devtools.cpp`): `home`, `tap X Y`, `type TEXT`, `enter`, `scroll N`, `stat`, ... No companion
+protocol over USB in this build; flash `LilyGo_TDeck_meshsyd_usb` afterwards.
+
+## Releasing
+
+1. Version: `MESHSYD_VERSION` in `ui/meshsyd_ui.h`; `versionName` and `versionCode` (+1) in `host/android/app/build.gradle`.
+2. [CHANGELOG.md](CHANGELOG.md). Build every firmware env and the apps, run `ctest` in `host/build`.
+3. Commit, tag `vX.Y.Z`, push both. Pushing `main` also deploys the browser app (GitHub Pages).
+4. Build the files from a clean checkout of the tag. T-Deck: `firmware.bin` is the update (flash at `0x10000`, keeps
+   key and settings); the first-install image (at `0x0`) is `esptool merge_bin` of bootloader, partitions, boot_app0
+   and firmware. Make the GitHub release page and attach them.
+
+`meshsyd-maps` has its own version, in `tools/maps/meshsyd_maps/__init__.py`: `pip wheel --no-deps tools/maps`.
 
 ## Fonts
 

@@ -8,3 +8,7 @@ host/rg35xx/dist/
 host/build-hh/
 sdkconfig.defaults
 sdkconfig.*
+
+__pycache__/
+*.egg-info/
+tools/maps/build/

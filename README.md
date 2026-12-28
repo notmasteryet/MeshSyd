@@ -27,6 +27,8 @@ looks and works the same on a 2.8" touch board and on a tablet.
   to look messages up in analyzers. With an MQTT feed (the apps): channel messages your radio missed, which
   observers heard your messages and DMs, ACKs heard elsewhere, and your node as an observer. A community map
   (CoreScope) centered on you or a contact, with one tap from a node on the map to your contact.
+- **Offline map (T-Deck, experimental).** Roads and places from an SD card, the terrain between you and a node, and a
+  line-of-sight layer: [docs/OFFLINE_MAPS.md](docs/OFFLINE_MAPS.md).
 - **Room servers and sensors.** Rooms open as chats with each post's author; sensors show their readings
   and settings.
 
@@ -36,6 +38,7 @@ looks and works the same on a 2.8" touch board and on a tablet.
 |---|---|---|
 | CYD (ESP32-2432S028) + LR1121, 2.8" touch | is the node | [variants/cyd_lr1121](variants/cyd_lr1121/README.md) |
 | Waveshare ESP32-C6-LCD-1.47 + SX1262, knob | is the node | [variants/ws_c6_lcd147](variants/ws_c6_lcd147/README.md) |
+| s3-wio-lora: ESP32-S3 + Wio-SX1262 + 2.9" e-paper | is the node | [variants/s3_wio_epd](variants/s3_wio_epd/README.md) |
 | LilyGo T-Deck / T-Deck Plus (keyboard, trackball, touch), Wi-Fi with MQTT | is the node | [variants/lilygo_tdeck](variants/lilygo_tdeck/README.md) |
 | Android 7+ (and a KitKat build) | USB OTG, Bluetooth, TCP | [host/README.md](host/README.md#android) |
 | Desktop: macOS, Linux | USB, TCP | [host/README.md](host/README.md#desktop-sdl2) |
@@ -46,7 +49,7 @@ looks and works the same on a 2.8" touch board and on a tablet.
 
 - **Android APK and RG35XX package:** [Releases](https://github.com/notmasteryet/MeshSyd/releases).
 - **Browser:** https://notmasteryet.github.io/MeshSyd/
-- **Firmware** for the CYD and the pocket: build and flash with PlatformIO, see the board's page above.
+- **Firmware** for the CYD, the pocket and the T-Deck: build and flash with PlatformIO, see the board's page above.
 
 ## A quick tour
 
@@ -70,6 +73,9 @@ they're replaced by upstream equivalents when MeshCore adds them.
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): source layout, build tools, following upstream, fonts
 - [host/README.md](host/README.md): the apps (desktop, browser, Android), MQTT, repeater mode, tests
 - [variants/cyd_lr1121/README.md](variants/cyd_lr1121/README.md), [variants/ws_c6_lcd147/README.md](variants/ws_c6_lcd147/README.md): boards, wiring, flashing, troubleshooting
+- [variants/lilygo_tdeck/README.md](variants/lilygo_tdeck/README.md): the T-Deck: controls, Wi-Fi, MQTT, GPS
+- [docs/OFFLINE_MAPS.md](docs/OFFLINE_MAPS.md): the offline map, and the tool that makes its files
+- [docs/CHANGELOG.md](docs/CHANGELOG.md): what changed in each version
 - [docs/UPSTREAM.md](docs/UPSTREAM.md): changes offered to MeshCore
 
 ## License
@@ -84,4 +90,6 @@ Built with, each under its own license:
 - Arduino core for ESP32 (firmware builds): LGPL-2.1
 - [SDL2](https://libsdl.org) (desktop/Android): zlib
 - [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) 3.6 (MQTT feed over TLS, desktop/Android): Apache-2.0
+- [SdFat](https://github.com/greiman/SdFat) (T-Deck, SD card): MIT
+- Offline map data: © OpenStreetMap contributors, ODbL; terrain from [Mapterhorn](https://mapterhorn.com/attribution)
 - Fonts: Inter and Font Awesome 5 Free, SIL Open Font License 1.1 (see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#fonts))

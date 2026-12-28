@@ -1,4 +1,4 @@
-// The offline map on the SD card: *.msmap and *.msdem in its top folder (tools/mkmap.py). SdFat, because the SDK's own
+// The offline map on the SD card: *.msmap and *.msdem in its top folder (docs/OFFLINE_MAPS.md). SdFat, because the SDK's own
 // FAT driver has no exFAT, which is how bigger cards come. The card shares SPI2 with the display and the radio: all
 // three are used from the main loop only.
 #ifdef MESHSYD_OFFLINE_MAP

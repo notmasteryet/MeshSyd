@@ -60,20 +60,6 @@ Not used yet: speaker, microphone, SD card.
 
 ## Offline map and terrain (experimental)
 
-Files in the top folder of an SD card (FAT32 or exFAT), up to 4 regions: `.msmap` (roads, water, places) and `.msdem`
-(ground heights). A computer makes them; the tool downloads what it needs (Geofabrik's OpenStreetMap extracts,
-Mapterhorn's terrain) and keeps the downloads for the next time:
-
-    pip install osmium numpy pillow
-    tools/mkmap.py oklahoma --out /Volumes/MAPS      # Oklahoma: 22 MB + 95 MB, a few minutes
-    tools/mkmap.py --list new                        # find a region's name
-    tools/mkmap.py OKC TUL --merge okmesh --out ...  # MeshMapper regions by code, here as one map
-
-A MeshMapper region's boundary needs its GeoJSON export or an API key from its admin (`--help`); without either, a code means
-100 km around that airport (`--radius`).
-
-With maps on the card there is a Map tab (card put in later: Settings > Offline map looks again). Drag or roll the trackball to move, I / O or the buttons to zoom. Tap a contact's dot: its page, or
-the terrain between you: the straight line, 60% of the first Fresnel zone (blue) and the ground, raised by the earth's
-curve (4/3 radius). Set both antenna heights below. The tower button
-shades the map by line of sight from you: how high an antenna there would have to be (tap the legend: your own height). Trees and buildings aren't in it. "You" is the position saved in the
-node's settings, not the GPS fix. The desktop app: `MESHSYD_MAP=<folder> meshsyd-desktop ...`.
+With map files on the SD card there is a Map tab: roads, water, places and your contacts, the terrain between you and a
+node, and what is in line of sight from you. No network needed. Making the files and using the map:
+[docs/OFFLINE_MAPS.md](../../docs/OFFLINE_MAPS.md).
