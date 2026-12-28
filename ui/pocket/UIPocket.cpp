@@ -1424,7 +1424,7 @@ void UITask::buildPathEdit() {
     char nm[28];
     ContactInfo* r = the_mesh.lookupContactByPubKey(_pe_path[i], _pe_hsz);
     if (r && r->name[0]) snprintf(nm, sizeof(nm), "%s " I_CLOSE, r->name);
-    else snprintf(nm, sizeof(nm), "%02X " I_CLOSE, _pe_path[i][0]);
+    else { char id[9]; hex_id(_pe_path[i], _pe_hsz, id, sizeof(id)); snprintf(nm, sizeof(nm), "%s " I_CLOSE, id); }
     focusable(chip(rc, nm, C_KEY, C_TXT), pe_rm_cb, (void*)(intptr_t)i);
   }
   label(rc, I_RIGHT, &icons_14, C_TXT3);

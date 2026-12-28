@@ -80,6 +80,12 @@ void UITask::contactDelete() {
 uint8_t trace_hsz(uint8_t hsz) { return hsz >= 8 ? 8 : hsz >= 4 ? 4 : hsz >= 2 ? 2 : 1; }
 uint8_t trace_flags(uint8_t thsz) { return thsz == 1 ? 0 : thsz == 2 ? 1 : thsz == 4 ? 2 : 3; }
 
+// A hop ID as typed, whole: "A35F"
+void hex_id(const uint8_t* h, uint8_t hsz, char* out, size_t n) {
+  out[0] = 0;
+  for (int i = 0; i < hsz && size_t(i * 2 + 2) < n; i++) snprintf(out + i * 2, 3, "%02X", h[i]);
+}
+
 // ---- route editor ----
 void UITask::traceOpen() {
   if (!_pe_trace) { _pe_n = 0; _pe_hsz = trace_hsz(the_mesh.uiPathHashSize()); _trace_result[0] = 0; }   // trace IDs: 1, 2, 4 or 8 bytes   // reopening keeps the last route
@@ -159,7 +165,9 @@ void UITask::pathEditTyped(const char* text) {
     n++;
   }
   if (hsz == 3) { toast("Use 1, 2 or 4-byte IDs"); show(SydScreen::PathInput); return; }
-  _pe_n = n; _pe_hsz = hsz ? hsz : 1;
+  _pe_n = n;
+  uint8_t dflt = the_mesh.uiPathHashSize();   // none typed: the size hops picked from the list get
+  _pe_hsz = hsz ? hsz : _pe_trace ? trace_hsz(dflt) : dflt;
   for (int i = 0; i < n; i++) memcpy(_pe_path[i], hops[i], _pe_hsz);
   show(SydScreen::PathEdit);
 }

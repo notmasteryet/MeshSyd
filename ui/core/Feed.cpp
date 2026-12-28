@@ -497,7 +497,7 @@ int UITask::obsSuffix(char* buf, size_t n) const {
   for (int i = from; i < k && len < (int)n - 16; i++) {
     char nm[12];
     ContactInfo* r = the_mesh.lookupContactByPubKey(&_obs_hashes[i * hsz], hsz);
-    if (r && r->name[0]) snprintf(nm, sizeof(nm), "%.10s", r->name); else snprintf(nm, sizeof(nm), "%02X", _obs_hashes[i * hsz]);
+    if (r && r->name[0]) snprintf(nm, sizeof(nm), "%.10s", r->name); else hex_id(&_obs_hashes[i * hsz], hsz, nm, 9);
     len += snprintf(buf + len, n - len, "%s %s", i > from ? " >" : "", nm);
   }
   if (len < (int)n - 16) len += snprintf(buf + len, n - len, " (%d of %d hops)", k, total);
@@ -529,7 +529,7 @@ void UITask::onTraceRecv(mesh::Packet* pkt, uint32_t tag, uint32_t auth_code, ui
     for (int i = 0; i < hops && len < (int)sizeof(_trace_result) - 24; i++) {
       char nm[12];
       ContactInfo* r = the_mesh.lookupContactByPubKey(&path_hashes[i * hsz], hsz);
-      if (r && r->name[0]) snprintf(nm, sizeof(nm), "%.8s", r->name); else snprintf(nm, sizeof(nm), "%02X", path_hashes[i * hsz]);
+      if (r && r->name[0]) snprintf(nm, sizeof(nm), "%.8s", r->name); else hex_id(&path_hashes[i * hsz], hsz, nm, 9);
       len += snprintf(_trace_result + len, sizeof(_trace_result) - len, "%s %s %d", i ? "," : "", nm, (int8_t)path_snrs[i] / 4);
     }
     if (len < (int)sizeof(_trace_result) - 12)
