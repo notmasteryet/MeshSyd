@@ -8,6 +8,7 @@
 #include <helpers/AutoDiscoverRTCClock.h>
 #include <helpers/SensorManager.h>
 #include "TDeckBoard.h"
+#include "TDeckGps.h"
 #ifdef DISPLAY_CLASS
   #include "TDeckDisplay.h"
   #include <helpers/ui/MomentaryButton.h>
@@ -16,8 +17,8 @@
 
 extern TDeckBoard board;
 extern WRAPPER_CLASS radio_driver;
-extern AutoDiscoverRTCClock rtc_clock;   // no clock chip on this board: the ESP32's
-extern SensorManager sensors;
+extern AutoDiscoverRTCClock rtc_clock;   // no clock chip on this board: the ESP32's, set by GPS, NTP or the app
+extern TDeckSensors sensors;
 extern bool rtc_hw_trusted;
 
 #ifdef DISPLAY_CLASS

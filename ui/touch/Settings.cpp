@@ -294,6 +294,12 @@ void UITask::buildSettings() {
     else snprintf(bt, sizeof(bt), "PIN %06lu", (unsigned long)the_mesh.getBLEPin());
     settings_row(g1, I_BT, C_AMBER, "Bluetooth", bt, false, [](lv_event_t* e) { g_ui->toggleBluetooth(); }, false);
   }
+#ifdef MESHSYD_BOARD_GPS
+  if (!rpt) {
+    char gv[40]; meshsyd_gps_status(gv, sizeof(gv));
+    settings_row(g1, I_PIN, C_ACCENT, "GPS", gv, false, [](lv_event_t* e) { meshsyd_gps_toggle(); g_ui->show(SydScreen::Settings); }, false);
+  }
+#endif
 #ifdef MESHSYD_WIFI
   {
     char ws[40]; meshsyd_wifi_status(ws, sizeof(ws), true);

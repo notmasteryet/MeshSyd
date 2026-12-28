@@ -86,6 +86,10 @@ void meshsyd_feed_set_obs_node_key(bool on);
 bool meshsyd_feed_awake();               // Android: stay awake while connected with the feed on
 void meshsyd_feed_set_awake(bool on);
 #endif
+#ifdef MESHSYD_BOARD_GPS   // the variant: the board's own GPS (Settings > GPS)
+void meshsyd_gps_status(char* buf, size_t n);
+void meshsyd_gps_toggle();
+#endif
 #ifdef MESHSYD_WIFI   // companion/MeshSydWifi.cpp: this device's Wi-Fi (for MQTT and the clock)
 struct WifiNet { char ssid[33]; int8_t rssi; bool open; };
 bool meshsyd_wifi_on();

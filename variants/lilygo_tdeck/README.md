@@ -30,6 +30,12 @@ The password is kept unencrypted in the device's flash, like the node's key.
 
 Settings > MQTT: the same as in the apps ([host/README.md](../../host/README.md)): read the feed, act as observer.
 
+## GPS
+
+Settings > GPS: on/off. It sets the clock, and answers telemetry requests with the position, only to contacts allowed
+the location in the app's telemetry settings. Adverts never carry it. "Off" stops using it; the module itself has no
+power switch.
+
 ## Coming from wadamesh
 
 `partitions_16MB.csv` keeps wadamesh's data partition where it is, so flashing **without erasing** keeps the node's key,
@@ -46,6 +52,7 @@ wadamesh kept its data in flash, not on an SD card.
 | Display ST7789 | CS 12, DC 11, backlight 42 |
 | I2C (touch GT911 0x5D / 0x14, keyboard 0x55) | SDA 18, SCL 8 |
 | Trackball | up 3, down 15, left 1, right 2, press 0 |
+| GPS (T-Deck Plus; Grove UART on the T-Deck) | from the module 44, to it 43; 38400 or 9600 baud |
 | Battery | 4 (2:1 divider) |
 
-Not used yet: GPS, speaker, microphone, SD card.
+Not used yet: speaker, microphone, SD card.

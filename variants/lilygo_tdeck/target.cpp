@@ -9,7 +9,9 @@ WRAPPER_CLASS radio_driver(radio, board);
 
 ESP32RTCClock fallback_clock;
 AutoDiscoverRTCClock rtc_clock(fallback_clock);   // begin() not called: no clock chip
-SensorManager sensors;
+static NmeaGpsDriver gps_driver(Serial1);
+static MicroNMEALocationProvider gps(gps_driver, &rtc_clock);
+TDeckSensors sensors(gps);
 bool rtc_hw_trusted = false;
 
 #ifdef DISPLAY_CLASS
