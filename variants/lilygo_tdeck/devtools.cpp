@@ -4,6 +4,7 @@
 //   tap <x> <y>       type <text>       enter       scroll <dy>       home       back
 //   wifi <base64 name> <base64 password>       feed <field 0..7> <base64 value>       feedon <0|1> <0|1> (feed, observer)
 //   tz <hours>        UTC offset
+//   sf <n>            another spreading factor until a restart or "sf 0", not saved: deaf, to test the MQTT feed alone
 //   gps               its state, no position
 //   stat              memory, Wi-Fi, MQTT
 #ifdef MESHSYD_DEVTOOLS
@@ -45,6 +46,7 @@ static void command(char* l) {
   else if (!strcmp(l, "home")) { ui_task.inputWake(); ui_task.show(SydScreen::Home); }
   else if (!strcmp(l, "gps")) { char d[160]; sensors.getLocationProvider()->formatDiagnostics(d, sizeof(d)); sensors.status(l, 60); Serial.printf("GPS %s | %s | clock from GPS %d, trusted %d\n", l, d, sensors.clockSet(), the_mesh.clock_trusted); }
   else if (!strcmp(l, "tz")) { ui_task.prefs().tz_hours = atoi(arg); ui_task.prefsChanged(); }
+  else if (!strcmp(l, "sf")) { NodePrefs* p = the_mesh.getNodePrefs(); int sf = atoi(arg); radio_driver.setParams(p->freq, p->bw, sf ? sf : p->sf, p->cr); }
   else if (!strcmp(l, "back")) ui_task.goBack();
 #ifdef MESHSYD_WIFI
   else if (!strcmp(l, "wifi") && arg2) { *arg2++ = 0; meshsyd_wifi_set(b64(arg).c_str(), b64(arg2).c_str()); meshsyd_wifi_enable(true); }
