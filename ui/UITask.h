@@ -3,6 +3,7 @@
 // MeshSyd: LVGL 8 interface for MeshCore companions. Drop-in replacement for companion-new (same UITask class).
 // Shared logic: core/*.cpp. Views: touch/*.cpp (CYD 240x320, desktop, Android, web), pocket/UIPocket.cpp (C6 320x172 encoder).
 
+#include <vector>
 #include <MeshCore.h>
 #include <helpers/ui/DisplayDriver.h>
 #include <helpers/SensorManager.h>
@@ -686,6 +687,8 @@ public:
   void setContactSearch(const char* q);
   const char* contactSearch() const { return _ct_search; }
   bool contactShown(const ContactInfo& ci) const;   // type filter + search
+  // Contact slots, favourites first, then the last heard. hops: repeaters for the route editor, else as contactShown()
+  std::vector<uint16_t> contactOrder(bool hops) const;
   bool isIgnored(const uint8_t* pub) const;
   // Notes on a contact: free text, app-wide on host ($MESHSYD_NOTES), /meshsyd_notes on a device. Not kept in RAM.
   bool contactNote(const uint8_t* pub, char* out, size_t n) const;   // false: none

@@ -29,6 +29,19 @@ lv_obj_t* chip(lv_obj_t* p, const char* text, uint32_t bg, uint32_t fg) {
   return c;
 }
 
+static void fill_hop(lv_obj_t* row_, int idx) {
+  ContactInfo r;
+  if (!the_mesh.getContactByIdx(idx, r)) return;
+  avatar(row_, 22, r.name, true, false, r.id.pub_key);
+  lv_obj_t* nm = label(row_, r.name, &F12, (r.flags & 0x01) ? C_AMBER_TXT : C_TXT);
+  one_line(nm);
+  lv_obj_set_flex_grow(nm, 1);
+  char ago[12]; fmt_ago(r.lastmod, ago, sizeof(ago));
+  lv_obj_t* al = label(row_, ago, &F10, C_TXT3);
+  lv_obj_set_style_text_font(al, &inter_10, 0);
+  label(row_, I_PLUS, &icons_14, C_ACCENT);
+}
+
 void UITask::buildPathEdit() {
   ContactInfo* cp = _pe_trace ? nullptr : the_mesh.lookupContactByPubKey(_detail_pub, 32);
   if (!cp && !_pe_trace) { show(SydScreen::Contacts); return; }
@@ -86,37 +99,11 @@ void UITask::buildPathEdit() {
 
   // repeater picker, most recently heard first
   lv_obj_t* list = col(body, lv_pct(100), LV_SIZE_CONTENT, 0);
-  const int CAP = 16;
-  int idx[CAP]; uint64_t mod[CAP]; int n = 0;   // sort key: favourite, then last heard
-  for (int i = MAX_ANON_CONTACTS; i < the_mesh.getTotalContactSlots(); i++) {
-    ContactInfo r;
-    if (!the_mesh.getContactByIdx(i, r) || !r.name[0]) continue;
-    if (r.type != ADV_TYPE_REPEATER && r.type != ADV_TYPE_ROOM) continue;
-    if (!_pe_trace && memcmp(r.id.pub_key, _detail_pub, 32) == 0) continue;
-    uint64_t key = ((uint64_t)(r.flags & 0x01) << 32) | r.lastmod;
-    if (n < CAP) { idx[n] = i; mod[n] = key; n++; }
-    else { int w = 0; for (int k = 1; k < CAP; k++) if (mod[k] < mod[w]) w = k; if (key > mod[w]) { idx[w] = i; mod[w] = key; } }
-  }
-  for (int i = 1; i < n; i++) { int vi = idx[i]; uint64_t vm = mod[i]; int j = i - 1; while (j >= 0 && mod[j] < vm) { idx[j+1] = idx[j]; mod[j+1] = mod[j]; j--; } idx[j+1] = vi; mod[j+1] = vm; }
-  if (!n) label(list, "No repeaters known yet", &F12, C_TXT3);
-  for (int i = 0; i < n; i++) {
-    ContactInfo r; the_mesh.getContactByIdx(idx[i], r);
-    lv_obj_t* row_ = row(list, 34, 8);
-    lv_obj_set_style_pad_hor(row_, DPS(6), 0);
-    lv_obj_set_style_border_side(row_, LV_BORDER_SIDE_BOTTOM, 0);
-    lv_obj_set_style_border_width(row_, DPS(1), 0);
-    lv_obj_set_style_border_color(row_, lv_color_hex(C_DIVIDER), 0);
-    pressable(row_, C_CARD);
-    lv_obj_add_event_cb(row_, pe_add_cb, LV_EVENT_CLICKED, (void*)(intptr_t)idx[i]);
-    avatar(row_, 22, r.name, true, false, r.id.pub_key);
-    lv_obj_t* nm = label(row_, r.name, &F12, (r.flags & 0x01) ? C_AMBER_TXT : C_TXT);
-    one_line(nm);
-    lv_obj_set_flex_grow(nm, 1);
-    char ago[12]; fmt_ago(r.lastmod, ago, sizeof(ago));
-    lv_obj_t* al = label(row_, ago, &F10, C_TXT3);
-    lv_obj_set_style_text_font(al, &inter_10, 0);
-    label(row_, I_PLUS, &icons_14, C_ACCENT);
-  }
+  const std::vector<uint16_t> order = contactOrder(true);
+  if (order.empty()) label(list, "No repeaters known yet", &F12, C_TXT3);
+  lazy_begin(list, 34, 8, 6, true, C_CARD, fill_hop);
+  for (int i : order) lv_obj_add_event_cb(lazy_row(list, i), pe_add_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
+  lazy_end(body);
 
   // save bar
   lv_obj_t* bar = row(root, 46, 8);

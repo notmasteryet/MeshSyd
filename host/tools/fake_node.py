@@ -27,6 +27,9 @@ CONTACTS = [  # (pub, type, path_len, name, last_advert)
     (pub(0x50), 1, 0,    "Carol", NOW - 60),
     (pub(0x60), 4, 1,    "Field Sensor", NOW - 900),   # a sensor node (sensor list/set, telemetry)
 ]
+if "--contacts" in sys.argv:   # test: N more contacts, every third a repeater (long lists)
+    for k in range(int(sys.argv[sys.argv.index("--contacts") + 1])):
+        CONTACTS.append((hashlib.sha256(b"extra%d" % k).digest(), 2 if k % 3 == 0 else 1, 0xFF, "Extra %03d" % (k + 1), NOW - 8000 - k * 60))
 CHANNELS = {0: ("Public", bytes.fromhex("8b3387e9c5cdea6ac9e5edbaa115cd72")),
             1: ("#okc", bytes(range(16))),
             2: ("#mysens", hashlib.sha256(b"#mysens").digest()[:16])}   # real hashtag channel: MQTT feed tests

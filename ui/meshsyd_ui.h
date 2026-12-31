@@ -7,7 +7,7 @@
 #include <math.h>
 #include "MyMesh.h"
 
-#define MESHSYD_VERSION "0.10.1"
+#define MESHSYD_VERSION "0.10.2"
 #define INVITE_PREFIX "Join channel \""
 #define CLOCK_SEED 1772323200UL   // ESP32RTCClock restarts here (1 Mar 2026) after a reboot without the phone
 
@@ -177,6 +177,13 @@ static inline lv_obj_t* col(lv_obj_t* p, lv_coord_t w, lv_coord_t h, lv_coord_t 
   lv_obj_set_style_pad_row(o, DP(gap), 0);
   return o;
 }
+
+// Long lists, core/LazyRows.cpp: lazy_begin(), a lazy_row() for each entry, lazy_end(). fill() puts an entry's
+// contents into its row when it comes near the visible part.
+typedef void (*RowFill)(lv_obj_t* r, int id);
+void lazy_begin(lv_obj_t* list, lv_coord_t h, lv_coord_t gap, lv_coord_t pad, bool divider, uint32_t pressed_bg, RowFill fill);
+lv_obj_t* lazy_row(lv_obj_t* list, int id);
+void lazy_end(lv_obj_t* scroller);   // the list, or what it scrolls in
 
 // "Has a hold menu" mark: a tiny triangle tucked into the object's bottom-right corner, drawn after the
 // object (no extra LVGL objects, so long lists stay cheap). Dark on light backgrounds, light on dark.

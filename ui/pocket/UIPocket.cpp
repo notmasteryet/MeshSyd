@@ -1057,7 +1057,33 @@ void UITask::buildChannelKey() {
   input_screen(t, "", 60, 7, "32 hex digits. Empty = new private channel with a random key.");
 }
 
-static void contact_click_cb(lv_event_t* e) { g_ui->openContact((int)(intptr_t)lv_event_get_user_data(e)); }
+static int g_ct_opened = -1;   // the contact opened from the list: back returns to it
+static void contact_click_cb(lv_event_t* e) {
+  g_ct_opened = (int)(intptr_t)lv_event_get_user_data(e);
+  g_ui->openContact((int)(intptr_t)lv_event_get_user_data(e));
+}
+
+static void fill_contact(lv_obj_t* r, int idx) {
+  ContactInfo ci;
+  if (!the_mesh.getContactByIdx(idx, ci)) return;
+  bool person = ci.type == ADV_TYPE_CHAT;
+  avatar(r, 22, ci.name, !person, false);
+  lv_obj_t* tc = col(r, 1, LV_SIZE_CONTENT);
+  lv_obj_set_flex_grow(tc, 1);
+  bool fav = ci.flags & 0x01;
+  lv_obj_t* nm = label(tc, ci.name, &F12B, fav ? C_AMBER_TXT : C_TXT);
+  lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
+  lv_obj_set_width(nm, lv_pct(100));
+  const char* kind = ci.type == ADV_TYPE_REPEATER ? "Repeater \xC2\xB7 " : ci.type == ADV_TYPE_ROOM ? "Room \xC2\xB7 " : ci.type == ADV_TYPE_SENSOR ? "Sensor \xC2\xB7 " : "";
+  char route[40], meta[56];
+  route_text(ci, route, sizeof(route));
+  snprintf(meta, sizeof(meta), "%s%s%s%s", fav ? "Favourite \xC2\xB7 " : "", g_ui->isIgnored(ci.id.pub_key) ? "Ignored \xC2\xB7 " : "", kind, route);
+  lv_obj_t* ml = small(tc, meta, C_TXT2);
+  lv_label_set_long_mode(ml, LV_LABEL_LONG_DOT);
+  lv_obj_set_width(ml, lv_pct(100));
+  char ago[12]; fmt_ago(ci.lastmod, ago, sizeof(ago));
+  small(r, ago, C_TXT3);
+}
 
 void UITask::buildContacts() {
   lv_obj_t* root = screen_root(true, SydScreen::Contacts, totalUnread());
@@ -1090,56 +1116,20 @@ void UITask::buildContacts() {
     lv_obj_set_flex_grow(ql, 1);
   }
 
-  const int CAP = 24;
-  static int idx[CAP]; static uint64_t mod[CAP];   // sort key: favourite, then last heard
-  int n = 0;
-  for (int i = MAX_ANON_CONTACTS; i < the_mesh.getTotalContactSlots(); i++) {
-    ContactInfo ci;
-    if (!the_mesh.getContactByIdx(i, ci) || !ci.name[0]) continue;
-    if (!contactShown(ci)) continue;
-    uint64_t key = ((uint64_t)(ci.flags & 0x01) << 32) | ci.lastmod;
-    if (n < CAP) { idx[n] = i; mod[n] = key; n++; }
-    else {
-      int w = 0; for (int k = 1; k < CAP; k++) if (mod[k] < mod[w]) w = k;
-      if (key > mod[w]) { idx[w] = i; mod[w] = key; }
-    }
-  }
-  for (int i = 1; i < n; i++) {
-    int vi = idx[i]; uint64_t vm = mod[i]; int j = i - 1;
-    while (j >= 0 && mod[j] < vm) { idx[j + 1] = idx[j]; mod[j + 1] = mod[j]; j--; }
-    idx[j + 1] = vi; mod[j + 1] = vm;
-  }
-  if (n == 0) {
+  const std::vector<uint16_t> order = contactOrder(false);
+  if (order.empty()) {
     lv_obj_t* e = label(list, _ct_search[0] ? "No contact matches." : "Nobody heard yet. Share your contact (the tower icon above).", &F12, C_TXT3);
     lv_obj_set_style_pad_top(e, DPS(16), 0);
   }
   lv_obj_t* first = nullptr;
-  for (int i = 0; i < n; i++) {
-    ContactInfo ci;
-    if (!the_mesh.getContactByIdx(idx[i], ci)) continue;
-    lv_obj_t* r = row(list, 32, 7);
-    lv_obj_set_style_pad_hor(r, DPS(5), 0);
-    focusable(r, contact_click_cb, (void*)(intptr_t)idx[i]);
-    on_hold(r, [](lv_event_t* e) { g_ui->messageContact((int)(intptr_t)lv_event_get_user_data(e)); }, (void*)(intptr_t)idx[i]);
-    if (!first) first = r;
-    bool person = ci.type == ADV_TYPE_CHAT;
-    avatar(r, 22, ci.name, !person, false);
-    lv_obj_t* tc = col(r, 1, LV_SIZE_CONTENT);
-    lv_obj_set_flex_grow(tc, 1);
-    bool fav = ci.flags & 0x01;
-    lv_obj_t* nm = label(tc, ci.name, &F12B, fav ? C_AMBER_TXT : C_TXT);
-    lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(nm, lv_pct(100));
-    const char* kind = ci.type == ADV_TYPE_REPEATER ? "Repeater \xC2\xB7 " : ci.type == ADV_TYPE_ROOM ? "Room \xC2\xB7 " : ci.type == ADV_TYPE_SENSOR ? "Sensor \xC2\xB7 " : "";
-    char route[40], meta[56];
-    route_text(ci, route, sizeof(route));
-    snprintf(meta, sizeof(meta), "%s%s%s%s", fav ? "Favourite \xC2\xB7 " : "", isIgnored(ci.id.pub_key) ? "Ignored \xC2\xB7 " : "", kind, route);
-    lv_obj_t* ml = small(tc, meta, C_TXT2);
-    lv_label_set_long_mode(ml, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(ml, lv_pct(100));
-    char ago[12]; fmt_ago(ci.lastmod, ago, sizeof(ago));
-    small(r, ago, C_TXT3);
+  lazy_begin(list, 32, 7, 5, false, C_CARD, fill_contact);
+  for (int i : order) {
+    lv_obj_t* r = focusable(lazy_row(list, i), contact_click_cb, (void*)(intptr_t)i);
+    on_hold(r, [](lv_event_t* e) { g_ui->messageContact((int)(intptr_t)lv_event_get_user_data(e)); }, (void*)(intptr_t)i);
+    if (!first || i == g_ct_opened) first = r;
   }
+  g_ct_opened = -1;
+  lazy_end(list);
   lv_group_focus_obj(first ? first : clear ? clear : plus);
 }
 
@@ -1423,6 +1413,17 @@ static lv_obj_t* chip(lv_obj_t* p, const char* text, uint32_t bg, uint32_t fg) {
   return c;
 }
 
+static void fill_hop(lv_obj_t* rw, int idx) {
+  ContactInfo r;
+  if (!the_mesh.getContactByIdx(idx, r)) return;
+  label(rw, I_PLUS, &icons_14, C_ACCENT);
+  lv_obj_t* nm = label(rw, r.name, &F12, (r.flags & 0x01) ? C_AMBER_TXT : C_TXT);
+  lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
+  lv_obj_set_flex_grow(nm, 1);
+  char ago[12]; fmt_ago(r.lastmod, ago, sizeof(ago));
+  small(rw, ago, C_TXT3);
+}
+
 void UITask::buildPathEdit() {
   ContactInfo* cp = _pe_trace ? nullptr : the_mesh.lookupContactByPubKey(_detail_pub, 32);
   if (!cp && !_pe_trace) { show(SydScreen::Contacts); return; }
@@ -1478,31 +1479,11 @@ void UITask::buildPathEdit() {
   lv_obj_t* list = col(body, 1, lv_pct(100), 0);
   lv_obj_set_flex_grow(list, 1);
   scroll_list(list);
-  const int CAP = 16;
-  int idx[CAP]; uint64_t mod[CAP]; int n = 0;   // sort key: favourite, then last heard
-  for (int i = MAX_ANON_CONTACTS; i < the_mesh.getTotalContactSlots(); i++) {
-    ContactInfo r;
-    if (!the_mesh.getContactByIdx(i, r) || !r.name[0]) continue;
-    if (r.type != ADV_TYPE_REPEATER && r.type != ADV_TYPE_ROOM) continue;
-    if (!_pe_trace && memcmp(r.id.pub_key, _detail_pub, 32) == 0) continue;
-    uint64_t key = ((uint64_t)(r.flags & 0x01) << 32) | r.lastmod;
-    if (n < CAP) { idx[n] = i; mod[n] = key; n++; }
-    else { int w = 0; for (int k = 1; k < CAP; k++) if (mod[k] < mod[w]) w = k; if (key > mod[w]) { idx[w] = i; mod[w] = key; } }
-  }
-  for (int i = 1; i < n; i++) { int vi = idx[i]; uint64_t vm = mod[i]; int j = i - 1; while (j >= 0 && mod[j] < vm) { idx[j+1] = idx[j]; mod[j+1] = mod[j]; j--; } idx[j+1] = vi; mod[j+1] = vm; }
-  if (!n) small(list, "No repeaters known yet", C_TXT3);
-  for (int i = 0; i < n; i++) {
-    ContactInfo r; the_mesh.getContactByIdx(idx[i], r);
-    lv_obj_t* rw = row(list, 28, 6);
-    lv_obj_set_style_pad_hor(rw, DPS(4), 0);
-    focusable(rw, pe_add_cb, (void*)(intptr_t)idx[i]);
-    label(rw, I_PLUS, &icons_14, C_ACCENT);
-    lv_obj_t* nm = label(rw, r.name, &F12, (r.flags & 0x01) ? C_AMBER_TXT : C_TXT);
-    lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
-    lv_obj_set_flex_grow(nm, 1);
-    char ago[12]; fmt_ago(r.lastmod, ago, sizeof(ago));
-    small(rw, ago, C_TXT3);
-  }
+  const std::vector<uint16_t> order = contactOrder(true);
+  if (order.empty()) small(list, "No repeaters known yet", C_TXT3);
+  lazy_begin(list, 28, 6, 4, false, C_CARD, fill_hop);
+  for (int i : order) focusable(lazy_row(list, i), pe_add_cb, (void*)(intptr_t)i);
+  lazy_end(list);
   lv_group_focus_obj(save);
 }
 

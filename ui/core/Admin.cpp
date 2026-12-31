@@ -1,4 +1,5 @@
 // MeshSyd core: remote admin of repeaters / rooms over the mesh (login, status, CLI, neighbours) and telemetry.
+#include <algorithm>
 #include "meshsyd_ui.h"
 #include <SPIFFS.h>
 #include <helpers/AdvertDataHelpers.h>
@@ -309,6 +310,25 @@ bool UITask::contactShown(const ContactInfo& ci) const {
     if (c != hex[i]) return false;
   }
   return true;
+}
+
+std::vector<uint16_t> UITask::contactOrder(bool hops) const {
+  struct Key { uint64_t k; uint16_t i; };   // favourite, then last heard
+  std::vector<Key> all;
+  for (int i = MAX_ANON_CONTACTS; i < the_mesh.getTotalContactSlots(); i++) {   // (the first slots are reserved)
+    ContactInfo ci;
+    if (!the_mesh.getContactByIdx(i, ci) || !ci.name[0]) continue;
+    if (hops) {
+      if (ci.type != ADV_TYPE_REPEATER && ci.type != ADV_TYPE_ROOM) continue;
+      if (!_pe_trace && memcmp(ci.id.pub_key, _detail_pub, 32) == 0) continue;
+    } else if (!contactShown(ci)) continue;
+    all.push_back({ ((uint64_t)(ci.flags & 0x01) << 32) | ci.lastmod, (uint16_t)i });
+  }
+  std::sort(all.begin(), all.end(), [](const Key& a, const Key& b) { return a.k != b.k ? a.k > b.k : a.i < b.i; });
+  std::vector<uint16_t> out;
+  out.reserve(all.size());
+  for (const Key& k : all) out.push_back(k.i);
+  return out;
 }
 
 // About: what runs where. Host builds: MeshSyd is the app, MeshCore is the connected node's firmware.

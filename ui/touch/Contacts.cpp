@@ -4,7 +4,36 @@
 #include "touch.h"
 
 static void contact_click_cb(lv_event_t* e) { g_ui->openContact((int)(intptr_t)lv_event_get_user_data(e)); }
-static void filter_cb(lv_event_t* e) { g_ui->setContactFilter((int)(intptr_t)lv_event_get_user_data(e)); }
+
+// Where the list is scrolled to: kept while other screens show. Another filter or search starts at the top.
+static lv_obj_t* g_ct_list = nullptr;   // (for the callbacks of the Contacts screen itself)
+static lv_coord_t g_ct_scroll = 0;
+static void contacts_top() { lv_obj_scroll_to_y(g_ct_list, 0, LV_ANIM_OFF); g_ct_scroll = 0; }
+static void filter_cb(lv_event_t* e) { contacts_top(); g_ui->setContactFilter((int)(intptr_t)lv_event_get_user_data(e)); }
+
+static void fill_contact(lv_obj_t* r, int idx) {
+  ContactInfo ci;
+  if (!the_mesh.getContactByIdx(idx, ci)) return;
+  bool person = ci.type == ADV_TYPE_CHAT;
+  avatar(r, 26, ci.name, !person, false, ci.id.pub_key);
+  lv_obj_t* tc = col(r, 1, LV_SIZE_CONTENT);
+  lv_obj_set_flex_grow(tc, 1);
+  bool fav = ci.flags & 0x01;
+  lv_obj_t* nm = label(tc, ci.name, &F12B, fav ? C_AMBER_TXT : C_TXT);
+  one_line(nm);
+  lv_obj_set_width(nm, lv_pct(100));
+  const char* kind = ci.type == ADV_TYPE_REPEATER ? "Repeater \xC2\xB7 " : ci.type == ADV_TYPE_ROOM ? "Room \xC2\xB7 " : ci.type == ADV_TYPE_SENSOR ? "Sensor \xC2\xB7 " : "";
+  char route[40], meta[56];
+  route_text(ci, route, sizeof(route));
+  snprintf(meta, sizeof(meta), "%s%s%s%s", fav ? "Favourite \xC2\xB7 " : "", g_ui->isIgnored(ci.id.pub_key) ? "Ignored \xC2\xB7 " : "", kind, route);
+  lv_obj_t* ml = label(tc, meta, &F10, C_TXT2);
+  lv_obj_set_style_text_font(ml, &inter_10, 0);
+  one_line(ml);
+  lv_obj_set_width(ml, lv_pct(100));
+  char ago[12]; fmt_ago(ci.lastmod, ago, sizeof(ago));
+  lv_obj_t* al = label(r, ago, &F10, C_TXT3);
+  lv_obj_set_style_text_font(al, &inter_10, 0);
+}
 
 void UITask::buildContacts() {
   lv_obj_t* root = screen_root();
@@ -48,7 +77,7 @@ void UITask::buildContacts() {
     pressable(s, C_CARD2);
     lv_obj_add_event_cb(s, filter_cb, LV_EVENT_SHORT_CLICKED, (void*)(intptr_t)i);
     if (i == 0) {   // hold All: find by name or key
-      lv_obj_add_event_cb(s, [](lv_event_t* e) { g_ui->setContactFilter(0); g_ui->show(SydScreen::ContactSearch); }, LV_EVENT_LONG_PRESSED, nullptr);
+      lv_obj_add_event_cb(s, [](lv_event_t* e) { contacts_top(); g_ui->setContactFilter(0); g_ui->show(SydScreen::ContactSearch); }, LV_EVENT_LONG_PRESSED, nullptr);
       hold_mark(s);
     }
     lv_obj_t* l = label(s, names[i], &F10, on ? C_TXT : C_TXT2);
@@ -59,7 +88,7 @@ void UITask::buildContacts() {
     lv_obj_t* sr = row(root, 26, 6);
     lv_obj_set_style_pad_hor(sr, DPS(12), 0);
     pressable(sr, C_CARD);
-    lv_obj_add_event_cb(sr, [](lv_event_t* e) { g_ui->setContactSearch(""); }, LV_EVENT_CLICKED, nullptr);
+    lv_obj_add_event_cb(sr, [](lv_event_t* e) { contacts_top(); g_ui->setContactSearch(""); }, LV_EVENT_CLICKED, nullptr);
     char q[48]; snprintf(q, sizeof(q), "Matching \xE2\x80\x9C%s\xE2\x80\x9D", _ct_search);
     lv_obj_t* ql = label(sr, q, &F12, C_ACCENT);
     one_line(ql);
@@ -74,64 +103,24 @@ void UITask::buildContacts() {
   lv_obj_set_scroll_dir(list, LV_DIR_VER);
   style_scrollbar(list);
 
-  // collect + sort by lastmod (newest first), cap for RAM
-  const int CAP = 24;   // each row is ~6 LVGL objects; keep the screen well inside the heap
-  static int idx[CAP]; static uint64_t mod[CAP];   // sort key: favourite, then last heard
-  int n = 0;
-  // contacts[] starts with MAX_ANON_CONTACTS reserved slots; getContactByIdx() takes raw slot indexes
-  for (int i = MAX_ANON_CONTACTS; i < the_mesh.getTotalContactSlots(); i++) {
-    ContactInfo ci;
-    if (!the_mesh.getContactByIdx(i, ci) || !ci.name[0]) continue;
-    if (!contactShown(ci)) continue;
-    uint64_t key = ((uint64_t)(ci.flags & 0x01) << 32) | ci.lastmod;
-    if (n < CAP) { idx[n] = i; mod[n] = key; n++; }
-    else {
-      int w = 0; for (int k = 1; k < CAP; k++) if (mod[k] < mod[w]) w = k;
-      if (key > mod[w]) { idx[w] = i; mod[w] = key; }
-    }
-  }
-  for (int i = 1; i < n; i++) {
-    int vi = idx[i]; uint64_t vm = mod[i]; int j = i - 1;
-    while (j >= 0 && mod[j] < vm) { idx[j + 1] = idx[j]; mod[j + 1] = mod[j]; j--; }
-    idx[j + 1] = vi; mod[j + 1] = vm;
-  }
-  if (n == 0) {
+  const std::vector<uint16_t> order = contactOrder(false);
+  if (order.empty()) {
     lv_obj_t* e = label(list, _ct_search[0] ? "No contact matches." : "Nobody heard yet.\nSend an advert from Home.", &F12, C_TXT3);
     lv_obj_set_width(e, lv_pct(100));
     lv_obj_set_style_text_align(e, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_pad_top(e, DPS(20), 0);
   }
-  for (int i = 0; i < n; i++) {
-    ContactInfo ci;
-    if (!the_mesh.getContactByIdx(idx[i], ci)) continue;
-    lv_obj_t* r = row(list, 38, 8);
-    lv_obj_set_style_pad_hor(r, DPS(6), 0);
-    lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, 0);
-    lv_obj_set_style_border_width(r, DPS(1), 0);
-    lv_obj_set_style_border_color(r, lv_color_hex(C_DIVIDER), 0);
-    pressable(r, C_CARD);
-    lv_obj_add_event_cb(r, contact_click_cb, LV_EVENT_CLICKED, (void*)(intptr_t)idx[i]);
-    bool person = ci.type == ADV_TYPE_CHAT;
-    avatar(r, 26, ci.name, !person, false, ci.id.pub_key);
-    lv_obj_t* tc = col(r, 1, LV_SIZE_CONTENT);
-    lv_obj_set_flex_grow(tc, 1);
-    bool fav = ci.flags & 0x01;
-    lv_obj_t* nm = label(tc, ci.name, &F12B, fav ? C_AMBER_TXT : C_TXT);
-    one_line(nm);
-    lv_obj_set_width(nm, lv_pct(100));
-    const char* kind = ci.type == ADV_TYPE_REPEATER ? "Repeater \xC2\xB7 " : ci.type == ADV_TYPE_ROOM ? "Room \xC2\xB7 " : ci.type == ADV_TYPE_SENSOR ? "Sensor \xC2\xB7 " : "";
-    char route[40], meta[56];
-    route_text(ci, route, sizeof(route));
-    snprintf(meta, sizeof(meta), "%s%s%s%s", fav ? "Favourite \xC2\xB7 " : "", isIgnored(ci.id.pub_key) ? "Ignored \xC2\xB7 " : "", kind, route);
-    lv_obj_t* ml = label(tc, meta, &F10, C_TXT2);
-    lv_obj_set_style_text_font(ml, &inter_10, 0);
-    one_line(ml);
-    lv_obj_set_width(ml, lv_pct(100));
-    char ago[12]; fmt_ago(ci.lastmod, ago, sizeof(ago));
-    lv_obj_t* al = label(r, ago, &F10, C_TXT3);
-    lv_obj_set_style_text_font(al, &inter_10, 0);
-  }
+  lazy_begin(list, 38, 8, 6, true, C_CARD, fill_contact);
+  for (int i : order) lv_obj_add_event_cb(lazy_row(list, i), contact_click_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
+  lazy_end(list);
   tab_bar(root, SydScreen::Contacts, totalUnread());
+  g_ct_list = list;
+  if (g_ct_scroll > 0) {
+    lv_coord_t y = g_ct_scroll;
+    lv_obj_update_layout(list);   // (the tab bar took its room)
+    lv_obj_scroll_to_y(list, LV_MIN(y, LV_MAX(0, lv_obj_get_scroll_bottom(list))), LV_ANIM_OFF);
+  }
+  lv_obj_add_event_cb(list, [](lv_event_t* e) { g_ct_scroll = lv_obj_get_scroll_y(lv_event_get_target(e)); }, LV_EVENT_SCROLL, nullptr);
 }
 
 lv_obj_t* action_btn(lv_obj_t* p, const char* icon, const char* text, uint32_t bg, uint32_t fg, lv_event_cb_t cb) {

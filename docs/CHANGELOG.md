@@ -1,9 +1,11 @@
 # Changelog
 
-Newest first. The full history is in git: `git log v0.10.0..v0.10.1`.
+Newest first. The full history is in git: `git log v0.10.1..v0.10.2`.
 
-## Unreleased
+## 0.10.2 (2026-12-31)
 
+- Fixed: Contacts showed only 24 (favourites, then the last heard) and the route editor 16 repeaters; now all of them.
+- Fixed, Android: backspace after a quick reply added to a begun message, or after moving the cursor, stopped too early.
 - E-paper: short, faint dotted lines between the icon bar, the title and the content.
 
 ## 0.10.1 (2026-12-30)

@@ -505,6 +505,24 @@ static void syncTextSize(SDL_Window* win, SDL_Renderer* ren) {
   g_fb_dirty = true;
 }
 
+#ifdef __ANDROID__
+// The system keyboard edits a copy of its own of the text before the cursor (MeshSydEdit) and deletes no more than it
+// has there. This is what that copy holds; when the field differs (a quick reply, a tap that moved the cursor, paste,
+// Enter), syncTextInput() gives the keyboard the field's text again.
+static std::string g_ime_before;
+static std::string textBefore() { char b[1024]; ui_task.textInputBefore(b, sizeof(b)); return b; }
+#endif
+// An edit the system keyboard made: its copy has it already
+template <class F> static void imeEdit(F edit) {
+#ifdef __ANDROID__
+  bool same = textBefore() == g_ime_before;
+  edit();
+  if (same) g_ime_before = textBefore();
+#else
+  edit();
+#endif
+}
+
 static void syncTextInput(SDL_Window* win, SDL_Renderer* ren) {
   if (!win) return;   // headless
   static bool on = false;
@@ -519,10 +537,10 @@ static void syncTextInput(SDL_Window* win, SDL_Renderer* ren) {
   // A field opened with text in it (editing a name...): the keyboard must see that text, or it has nothing to
   // delete and backspace does nothing (Fire keyboard). SDL's hidden field starts empty; this fills it.
   static const void* field = nullptr;
-  if (want && ui_task.textInputField() != field) {
+  if (want && (ui_task.textInputField() != field || textBefore() != g_ime_before)) {
     field = ui_task.textInputField();
-    char before[256]; ui_task.textInputBefore(before, sizeof(before));
-    meshsyd_ime_text(before);
+    g_ime_before = textBefore();
+    meshsyd_ime_text(g_ime_before.c_str());
   } else if (!want) field = nullptr;
 #endif
   if (want != on) { on = want; if (on) SDL_StartTextInput(); else SDL_StopTextInput(); }
@@ -810,7 +828,7 @@ static int run(int argc, char** argv) {
           if (e.wheel.preciseY != 0) wheelScroll(e.wheel.preciseY);
           break;
         case SDL_TEXTINPUT:   // typed text from a physical keyboard or the system keyboard (IME)
-          if (ui_task.textInputActive()) ui_task.textInput(e.text.text);
+          if (ui_task.textInputActive()) imeEdit([&] { ui_task.textInput(e.text.text); });
           break;
         case SDL_KEYDOWN: {
           SDL_Keycode k = e.key.keysym.sym;
@@ -831,7 +849,8 @@ static int run(int argc, char** argv) {
             int tk = k == SDLK_BACKSPACE ? UITask::TK_BACKSPACE : k == SDLK_RETURN || k == SDLK_KP_ENTER ? UITask::TK_ENTER :
                      k == SDLK_LEFT ? UITask::TK_LEFT : k == SDLK_RIGHT ? UITask::TK_RIGHT : k == SDLK_DELETE ? UITask::TK_DELETE :
                      k == SDLK_HOME ? UITask::TK_HOME : k == SDLK_END ? UITask::TK_END : 0;
-            if (tk) ui_task.textKey(tk);
+            if (tk == UITask::TK_BACKSPACE) imeEdit([&] { ui_task.textKey(tk); });
+            else if (tk) ui_task.textKey(tk);
             if (k == SDLK_AC_BACK || k == SDLK_ESCAPE) user_btn.pending = BUTTON_EVENT_CLICK;   // back: closes the editor
             break;
           }
