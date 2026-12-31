@@ -1,9 +1,15 @@
 # Changelog
 
-Newest first. The full history is in git: `git log v0.9.3..v0.10.0`.
+Newest first. The full history is in git: `git log v0.10.0..v0.10.1`.
 
-## Unreleased
+## 0.10.1 (2026-12-30)
 
+- Settings > Notifications: a sound for new messages (T-Deck; on by default), and when the message
+  light / LED stops blinking: 5, 10, 30 minutes after the last new message, or never.
+- RX boost on/off (Settings > Radio; on the pocket, in Settings).
+- T-Deck: power saving near a repeater, as on the CYD (Settings > Near repeater; off by default).
+- Settings, in a new order: tools (Trace route, maps, Activity), screen, clock and notifications, connections
+  (Bluetooth, GPS, Wi-Fi, MQTT), the node and its radio, About.
 - The map tool is a package, `meshsyd-maps` (`tools/maps/`); documentation for the offline map: [OFFLINE_MAPS.md](OFFLINE_MAPS.md).
 
 ## 0.10.0 (2026-12-28)

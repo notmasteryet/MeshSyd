@@ -22,7 +22,14 @@ If flashing fails: hold the trackball, press reset (left side), then flash.
 - **Trackball:** roll up / down = scroll, left / right = move the cursor in a text field. Press = back (on Home:
   screen off), hold = Home.
 - Any key, roll or touch wakes the screen (and only wakes it).
-- New messages blink the keyboard's backlight, for 10 minutes after the last one (Settings > Message light).
+- New messages play a sound (direct: two notes, channel: one) and blink the keyboard's backlight. Settings >
+  Notifications: each on/off, and when the blinking stops: 5, 10 (default), 30 minutes after the last new message, or never.
+
+## Radio and power
+
+- Settings > Near repeater: Off (default), Auto or Always. Saving = RX boost off and 10 dB less TX power. Auto does it
+  while a repeater in your contacts is heard strongly, and goes back to full power when it isn't.
+- Settings > Radio > RX boost: the receiver's boosted gain. On (default) hears a little better, off uses less power.
 
 ## Wi-Fi and MQTT
 
@@ -54,9 +61,10 @@ wadamesh kept its data in flash, not on an SD card.
 | I2C (touch GT911 0x5D / 0x14, keyboard 0x55) | SDA 18, SCL 8 |
 | Trackball | up 3, down 15, left 1, right 2, press 0 |
 | GPS (T-Deck Plus; Grove UART on the T-Deck) | from the module 44, to it 43; 38400 or 9600 baud |
+| Speaker (MAX98357A, I2S) | BCK 7, WS 5, DOUT 6 |
 | Battery | 4 (2:1 divider) |
 
-Not used yet: speaker, microphone, SD card.
+Not used yet: microphone.
 
 ## Offline map and terrain (experimental)
 

@@ -1819,6 +1819,34 @@ static lv_obj_t* settings_row(lv_obj_t* list, const char* icon, uint32_t icon_bg
   return r;
 }
 
+// Settings > Notifications: the LED, and when it stops blinking. Press a button for the next choice.
+static void notify_modal(int focus = 0) {
+  lv_obj_t* card = modal_card("Notifications", 250);
+  lv_obj_t* f[3] = {};
+  lv_obj_t* r = row(card, 28, 5);
+  label(r, "Message LED", &F12, C_TXT2);
+  spacer(r);
+  f[0] = btn(r, g_ui->prefs().msg_led ? "On" : "Off", 70, 26, C_CARD2, C_TXT, [](lv_event_t* e) {
+    g_ui->prefs().msg_led = !g_ui->prefs().msg_led;
+    g_ui->prefsChanged();
+    notify_modal(0);
+  });
+  if (g_ui->prefs().msg_led) {
+    r = row(card, 28, 5);
+    label(r, "Stop blinking after", &F12, C_TXT2);
+    spacer(r);
+    f[1] = btn(r, LED_STOP_TXT[g_ui->prefs().led_stop_idx], 70, 26, C_CARD2, C_TXT, [](lv_event_t* e) {
+      g_ui->prefs().led_stop_idx = (g_ui->prefs().led_stop_idx + 1) % LED_STOP_N;
+      g_ui->prefsChanged();
+      notify_modal(1);
+    });
+  }
+  r = row(card, 28, 5);
+  spacer(r);
+  f[2] = btn(r, "Done", 70, 26, C_ACCENT, C_ACC_INK, [](lv_event_t* e) { close_modal(); g_ui->show(SydScreen::Settings); });
+  lv_group_focus_obj(f[focus]);
+}
+
 static const uint8_t BRIGHT[] = { 30, 70, 120, 180, 255 };
 
 void UITask::buildSettings() {
@@ -1830,19 +1858,9 @@ void UITask::buildSettings() {
   lv_obj_set_style_pad_bottom(list, DPS(4), 0);
   scroll_list(list);
 
-  lv_obj_t* first = settings_row(list, I_USER, C_ACCENT, "Node name", _node_prefs->node_name,
-                                 [](lv_event_t* e) { g_ui->show(SydScreen::EditName); });
-  char bt[24];
-  if (!isBluetoothEnabled()) snprintf(bt, sizeof(bt), "Off");
-  else if (bleConnected()) snprintf(bt, sizeof(bt), "Connected");
-  else snprintf(bt, sizeof(bt), "PIN %06lu", (unsigned long)the_mesh.getBLEPin());
-  settings_row(list, I_BT, C_AMBER, "Bluetooth", bt, [](lv_event_t* e) { g_ui->toggleBluetooth(); });
-  char rg[34]; snprintf(rg, sizeof(rg), "%s", regionName()[0] ? regionName() : "None");
-  settings_row(list, I_GLOBE, C_ACCENT, "Region", rg, [](lv_event_t* e) { g_ui->show(SydScreen::RegionName); });
-  char phs[12]; snprintf(phs, sizeof(phs), "%u byte%s", the_mesh.uiPathHashSize(), the_mesh.uiPathHashSize() == 1 ? "" : "s");
-  settings_row(list, I_HASH, C_GREEN, "Path hash", phs, [](lv_event_t* e) { g_ui->cyclePathHashSize(); g_ui->show(SydScreen::Settings); });
-  settings_row(list, I_SYNC, C_GREEN, "Repeat", repeatOn() ? "On" : "Off",
-               [](lv_event_t* e) { g_ui->toggleRepeat(); g_ui->show(SydScreen::Settings); });
+  char nev[12]; snprintf(nev, sizeof(nev), "%d", eventCount());
+  lv_obj_t* first = settings_row(list, I_ROUTE, C_GREEN, "Trace route", "", [](lv_event_t* e) { g_ui->traceOpen(); });
+  settings_row(list, I_TOWER, C_ACCENT, "Activity", nev, [](lv_event_t* e) { g_ui->showActivity(); });
   int bi = 0;
   for (int i = 0; i < 5; i++) if (_prefs.brightness >= BRIGHT[i]) bi = i;
   char br[12]; snprintf(br, sizeof(br), "%d / 5", bi + 1);
@@ -1861,17 +1879,29 @@ void UITask::buildSettings() {
   char clk[32]; fmt_hm(clock_valid() ? now_epoch() : 0, clk, sizeof(clk));   // "15:37 · UTC-6"
   snprintf(clk + strlen(clk), sizeof(clk) - strlen(clk), _prefs.tz_hours == 0 ? " \xC2\xB7 UTC" : " \xC2\xB7 UTC%+d", _prefs.tz_hours);
   settings_row(list, I_CLOCK, C_GREEN, "Clock", clk, [](lv_event_t* e) { time_modal(); });
-  settings_row(list, I_BELL, C_RED, "Message LED", _prefs.msg_led ? "On" : "Off", [](lv_event_t* e) {
-    g_ui->prefs().msg_led = !g_ui->prefs().msg_led;
-    g_ui->prefsChanged();
-    g_ui->show(SydScreen::Settings);
-  });
+  char nt[24];
+  snprintf(nt, sizeof(nt), _prefs.msg_led ? "LED \xC2\xB7 %s" : "Off", LED_STOP_TXT[_prefs.led_stop_idx]);
+  settings_row(list, I_BELL, C_RED, "Notifications", nt, [](lv_event_t* e) { notify_modal(); });
+  settings_row(list, I_USER, C_ACCENT, "Node name", _node_prefs->node_name,
+               [](lv_event_t* e) { g_ui->show(SydScreen::EditName); });
+  char bt[24];
+  if (!isBluetoothEnabled()) snprintf(bt, sizeof(bt), "Off");
+  else if (bleConnected()) snprintf(bt, sizeof(bt), "Connected");
+  else snprintf(bt, sizeof(bt), "PIN %06lu", (unsigned long)the_mesh.getBLEPin());
+  settings_row(list, I_BT, C_AMBER, "Bluetooth", bt, [](lv_event_t* e) { g_ui->toggleBluetooth(); });
+  char rg[34]; snprintf(rg, sizeof(rg), "%s", regionName()[0] ? regionName() : "None");
+  settings_row(list, I_GLOBE, C_ACCENT, "Region", rg, [](lv_event_t* e) { g_ui->show(SydScreen::RegionName); });
+  char phs[12]; snprintf(phs, sizeof(phs), "%u byte%s", the_mesh.uiPathHashSize(), the_mesh.uiPathHashSize() == 1 ? "" : "s");
+  settings_row(list, I_HASH, C_GREEN, "Path hash", phs, [](lv_event_t* e) { g_ui->cyclePathHashSize(); g_ui->show(SydScreen::Settings); });
+  settings_row(list, I_SYNC, C_GREEN, "Repeat", repeatOn() ? "On" : "Off",
+               [](lv_event_t* e) { g_ui->toggleRepeat(); g_ui->show(SydScreen::Settings); });
   char radio[40];
   snprintf(radio, sizeof(radio), "%.3f \xC2\xB7 SF%d", _node_prefs->freq, _node_prefs->sf);
   settings_row(list, I_SIGNAL, C_GREEN, "Radio", radio, nullptr);
-  char nev[12]; snprintf(nev, sizeof(nev), "%d", eventCount());
-  settings_row(list, I_TOWER, C_ACCENT, "Activity", nev, [](lv_event_t* e) { g_ui->showActivity(); });
-  settings_row(list, I_ROUTE, C_GREEN, "Trace route", "", [](lv_event_t* e) { g_ui->traceOpen(); });
+  settings_row(list, I_BOLT, C_AMBER, "RX boost", the_mesh.uiRxBoost() ? "On" : "Off", [](lv_event_t* e) {
+    if (!the_mesh.uiSetRxBoost(!the_mesh.uiRxBoost())) g_ui->toast("The radio refused it");
+    g_ui->show(SydScreen::Settings);
+  });
   char about[40];
   snprintf(about, sizeof(about), "MeshSyd " MESHSYD_VERSION " \xC2\xB7 %u mV", getBattMilliVolts());
   settings_row(list, I_INFO, C_TXT2, "About", about, [](lv_event_t* e) { g_ui->show(SydScreen::About); });

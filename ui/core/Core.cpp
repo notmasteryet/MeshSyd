@@ -15,6 +15,8 @@ lv_font_t F10, F12, F12B, F14, F16B;
 UITask* g_ui = nullptr;
 const unsigned long SCREEN_OFF_MS[] = { 15000, 30000, 60000, 300000, 0 };
 const char* SCREEN_OFF_TXT[] = { "15 s", "30 s", "1 min", "5 min", "Never" };
+static const unsigned long LED_STOP_MS[LED_STOP_N] = { 5 * 60000UL, 10 * 60000UL, 30 * 60000UL, 0 };   // 0: never
+const char* LED_STOP_TXT[LED_STOP_N] = { "5 min", "10 min", "30 min", "Never" };
 
 // ---- time helpers ----
 uint32_t now_epoch() { return rtc_clock.getCurrentTime(); }
@@ -122,6 +124,8 @@ void UITask::loadPrefs() {
   if (_prefs.text_size >= MESHSYD_TEXT_SIZE_N) _prefs.text_size = 5;
   if (_prefs.clock_12h > 1) _prefs.clock_12h = 0;
   if (_prefs.near_save > 2) _prefs.near_save = 0;
+  if (_prefs.msg_sound > 1) _prefs.msg_sound = 1;
+  if (_prefs.led_stop_idx >= LED_STOP_N) _prefs.led_stop_idx = 1;
 }
 
 void UITask::savePrefs() {
@@ -267,8 +271,12 @@ void UITask::ledFlash(uint8_t color, uint8_t count) {
   _led_next = millis();
 }
 
-void UITask::ledNotify(uint8_t color) {
-  ledFlash(color, 3);
+void UITask::msgNotify(bool dm) {
+#ifdef MESHSYD_BOARD_SOUND
+  static unsigned long last = 0;   // several at once (a room's backlog): one sound
+  if (_prefs.msg_sound && (!last || millis() - last > 3000)) { last = millis(); meshsyd_board_sound(dm); }
+#endif
+  ledFlash(dm ? LED_AMBER : LED_GREEN, 3);
   _led_remind = _led_msg = millis();
   _led_quiet = false;
 }
@@ -283,9 +291,10 @@ void UITask::ledLoop(unsigned long now) {
     }
     return;
   }
-  // reminder while anything is unread: one short blink every 5 s (amber if a direct message is waiting), for
-  // 10 minutes after the last new message
-  if (!_led_quiet && now - _led_msg > 10 * 60000UL) _led_quiet = true;
+  // reminder while anything is unread: one short blink every 5 s (amber if a direct message is waiting), until
+  // the chosen time after the last new message (Settings > Notifications)
+  const unsigned long stop = LED_STOP_MS[_prefs.led_stop_idx];
+  if (stop && !_led_quiet && now - _led_msg > stop) _led_quiet = true;
   if (_prefs.msg_led && !_led_quiet && now - _led_remind > 5000) {
     _led_remind = now;
     bool dm = false, any = false;

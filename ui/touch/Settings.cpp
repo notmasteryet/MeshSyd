@@ -251,6 +251,74 @@ static void time_modal() {
   lv_obj_add_event_cb(ok, [](lv_event_t* e) { g_time_lbl = g_tz_lbl = g_rpt_clk_lbl = nullptr; close_modal(); g_ui->show(SydScreen::Settings); }, LV_EVENT_CLICKED, nullptr);
 }
 
+#ifndef MESHSYD_HOST
+#ifdef MESHSYD_BOARD_LED
+  #define MSG_LIGHT "Light"   // (not an LED of its own: the keyboard's backlight)
+#else
+  #define MSG_LIGHT "LED"
+#endif
+// Settings > Notifications: what a new message does.
+static void notify_modal() {
+  close_modal();
+  g_modal = box(lv_layer_top(), lv_pct(100), lv_pct(100), 0x000000, 0);
+  lv_obj_set_style_bg_opa(g_modal, LV_OPA_70, 0);
+  lv_obj_add_flag(g_modal, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_t* card = col(g_modal, 230, LV_SIZE_CONTENT, 8);
+  lv_obj_center(card);
+  lv_obj_set_style_max_height(card, lv_pct(94), 0);
+  lv_obj_add_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_style_bg_color(card, lv_color_hex(C_CARD), 0);
+  lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(card, DPS(12), 0);
+  lv_obj_set_style_pad_all(card, DPS(12), 0);
+  label(card, "Notifications", &F16B, C_TXT);
+  const SydPrefs& p = g_ui->prefs();
+#ifdef MESHSYD_BOARD_SOUND
+  lv_obj_t* sr = clock_row(card, "Sound");
+  for (int i = 0; i < 2; i++)
+    clock_btn(sr, i ? "On" : "Off", 52, p.msg_sound == i, [](lv_event_t* e) {
+      g_ui->prefs().msg_sound = (uint8_t)(intptr_t)lv_event_get_user_data(e);
+      g_ui->prefsChanged();
+      if (g_ui->prefs().msg_sound) meshsyd_board_sound(true);   // what it sounds like
+      notify_modal();   // (the buttons show the new choice)
+    }, (void*)(intptr_t)i);
+#endif
+#ifdef MESHSYD_BOARD_LED
+  lv_obj_t* lr = clock_row(card, "Keyboard light");
+#else
+  lv_obj_t* lr = clock_row(card, "LED");
+#endif
+  for (int i = 0; i < 2; i++)
+    clock_btn(lr, i ? "On" : "Off", 52, p.msg_led == i, [](lv_event_t* e) {
+      g_ui->prefs().msg_led = (uint8_t)(intptr_t)lv_event_get_user_data(e);
+      g_ui->prefsChanged();
+      notify_modal();
+    }, (void*)(intptr_t)i);
+  if (p.msg_led) {
+    lv_obj_t* t = label(card, "Stop blinking after, minutes", &F12, C_TXT2);
+    one_line(t);
+    lv_obj_t* br = row(card, 30, 6);
+    static const char* TXT[LED_STOP_N] = { "5", "10", "30", "Never" };   // as LED_STOP_TXT, short
+    for (int i = 0; i < LED_STOP_N; i++) {
+      lv_obj_t* b = clock_btn(br, TXT[i], 1, p.led_stop_idx == i, [](lv_event_t* e) {
+        g_ui->prefs().led_stop_idx = (uint8_t)(intptr_t)lv_event_get_user_data(e);
+        g_ui->prefsChanged();
+        notify_modal();
+      }, (void*)(intptr_t)i);
+      lv_obj_set_flex_grow(b, 1);
+    }
+  }
+  lv_obj_t* ok = row(card, 36, 0);
+  lv_obj_set_style_bg_color(ok, lv_color_hex(C_ACCENT), 0);
+  lv_obj_set_style_bg_opa(ok, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(ok, DPS(10), 0);
+  lv_obj_set_flex_align(ok, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  pressable(ok, 0x8AD8FF);
+  label(ok, "Done", &F12B, C_ACC_INK);
+  lv_obj_add_event_cb(ok, [](lv_event_t* e) { close_modal(); g_ui->show(SydScreen::Settings); }, LV_EVENT_CLICKED, nullptr);
+}
+#endif
+
 void UITask::buildSettings() {
   close_modal();
   lv_obj_t* root = screen_root();
@@ -274,85 +342,30 @@ void UITask::buildSettings() {
     settings_row(g0, I_LOCK, 0xB392F0, "Guest password", _rpt.guest[0] ? _rpt.guest : rptRoom() ? "Open" : "None", true,
                  [](lv_event_t* e) { g_ui->_rpt_pw_kind = 2; g_ui->show(SydScreen::RptPassword); });
   }
-  lv_obj_t* g1 = group_box(body);
-  if (!rpt)
-    settings_row(g1, I_USER, C_ACCENT, "Node", _node_prefs->node_name, false, [](lv_event_t* e) { g_ui->show(SydScreen::NodeInfo); });
-  char radio[40];
-  snprintf(radio, sizeof(radio), "%.3f \xC2\xB7 SF%d", _node_prefs->freq, _node_prefs->sf);
-  settings_row(g1, I_SIGNAL, C_GREEN, "Radio", radio, false,
-               [](lv_event_t* e) { g_ui->radioEditStart(); g_ui->show(SydScreen::RadioSettings); });
-  char rg[34]; snprintf(rg, sizeof(rg), "%s", regionName()[0] ? regionName() : "None");   // floods carry it
-  settings_row(g1, I_GLOBE, C_ACCENT, "Region", rg, false, [](lv_event_t* e) { g_ui->show(SydScreen::RegionName); });
-  char phs[12]; snprintf(phs, sizeof(phs), "%u byte%s", the_mesh.uiPathHashSize(), the_mesh.uiPathHashSize() == 1 ? "" : "s");
-  settings_row(g1, I_HASH, C_GREEN, "Path hash size", phs, false,
-               [](lv_event_t* e) { g_ui->cyclePathHashSize(); g_ui->show(SydScreen::Settings); }, false);
-#ifndef MESHSYD_HOST   // the node's own Bluetooth; the apps can't change it (and may be using it)
-  {
-    char bt[24];
-    if (!isBluetoothEnabled()) snprintf(bt, sizeof(bt), "Off");
-    else if (bleConnected()) snprintf(bt, sizeof(bt), "Connected");
-    else snprintf(bt, sizeof(bt), "PIN %06lu", (unsigned long)the_mesh.getBLEPin());
-    settings_row(g1, I_BT, C_AMBER, "Bluetooth", bt, false, [](lv_event_t* e) { g_ui->toggleBluetooth(); }, false);
-  }
-#ifdef MESHSYD_BOARD_GPS
+  // Tools
   if (!rpt) {
-    char gv[40]; meshsyd_gps_status(gv, sizeof(gv));
-    settings_row(g1, I_PIN, C_ACCENT, "GPS", gv, false, [](lv_event_t* e) { meshsyd_gps_toggle(); g_ui->show(SydScreen::Settings); }, false);
-  }
-#endif
-#ifdef MESHSYD_WIFI
-  {
-    char ws[40]; meshsyd_wifi_status(ws, sizeof(ws), true);
-    settings_row(g1, I_SIGNAL, C_ACCENT, "Wi-Fi", ws, false, [](lv_event_t* e) { g_ui->show(SydScreen::WifiSettings); });
-  }
-#endif
+  lv_obj_t* g5 = group_box(body);
+  char nev[12]; snprintf(nev, sizeof(nev), "%d", eventCount());
+#if defined(MESHSYD_HOST) && !defined(MESHSYD_HANDHELD)   // the map needs a browser (the handheld has none)
+  bool map = meshsyd_can_open_map();
+  settings_row(g5, I_ROUTE, C_GREEN, "Trace route", "", false, [](lv_event_t* e) { g_ui->traceOpen(); });
+  if (map) settings_row(g5, I_MAP, C_GREEN, "Map", "CoreScope", false, [](lv_event_t* e) { g_ui->show(SydScreen::MapSettings); });
 #else
-  if (!rpt) {   // the node's GPS, when it has one (custom var "gps"): tap toggles; the position is on Home
-    double la, lo, al; uint32_t age;
-    int gs = the_mesh.uiGps(&la, &lo, &al, &age);
-    char gv[40];
-    if (gs == 1) snprintf(gv, sizeof(gv), "Off");
-    else if (gs == 2) snprintf(gv, sizeof(gv), "On \xC2\xB7 no fix yet");
-    else if (gs == 3) snprintf(gv, sizeof(gv), "On \xC2\xB7 %.4f, %.4f", la, lo);
-    if (gs) settings_row(g1, I_PIN, C_ACCENT, "GPS", gv, false,
-                         [](lv_event_t* e) { g_ui->toggleGps(); g_ui->show(SydScreen::Settings); }, false);
-  }
+  settings_row(g5, I_ROUTE, C_GREEN, "Trace route", "", false, [](lv_event_t* e) { g_ui->traceOpen(); });
 #endif
-  // MeshCore's room server can't turn repeat on ("repeat now deprecated"): only offer turning it off
-  if (!rptRoom() || repeatOn())
-    settings_row(g1, I_SYNC, C_GREEN, "Repeat packets", repeatOn() ? "On" : "Off", !rpt,
-                 [](lv_event_t* e) { g_ui->toggleRepeat(); g_ui->show(SydScreen::Settings); }, false);
-#ifdef MESHSYD_NEAR_SAVE
-  {   // power save near a repeater: RX boost off, TX power cut (tap: Off -> Auto -> Always)
-    static const char* NS_TXT[] = { "Off", "Auto", "Always" };
-    char nv[48], rn[20];
-    int m = 0;
-    bool near = the_mesh.uiNearRepeater(rn, sizeof(rn), &m);
-    if (_prefs.near_save == 1 && near)
-      snprintf(nv, sizeof(nv), "Auto \xC2\xB7 %s \xC2\xB7 %s %d dB", the_mesh.uiNearSaveActive() ? "saving" : "full", rn, m);
-    else if (_prefs.near_save == 1)
-      snprintf(nv, sizeof(nv), "Auto \xC2\xB7 no repeater heard");
-    else
-      snprintf(nv, sizeof(nv), "%s", NS_TXT[_prefs.near_save]);
-    settings_row(g1, I_SIGNAL, C_GREEN, "Near repeater", nv, false, [](lv_event_t* e) {
-      g_ui->prefs().near_save = (g_ui->prefs().near_save + 1) % 3;
-      the_mesh.uiSetNearSave(g_ui->prefs().near_save);
-      g_ui->prefsChanged();
-      g_ui->show(SydScreen::Settings);
-    }, false);
-  }
+#if defined(MESHSYD_OFFLINE_MAP) && !defined(MESHSYD_HOST)   // a card put in later: this looks again; with maps found there's a tab
+  if (!meshsyd_map_known()) settings_row(g5, I_MAP, C_GREEN, "Offline map", "Look on the card", false, [](lv_event_t* e) { g_ui->show(SydScreen::OfflineMap); });
 #endif
-  if (rpt)
-    settings_row(g1, I_POWER, C_RED, "Restart", "", true, [](lv_event_t* e) {
-      confirm_modal(g_ui->rptRoom() ? "Restart the room server?" : "Restart the repeater?",
-                    "It reboots; USB drops for a moment and the app goes back to the connection screen.", "Restart",
-                    [](lv_event_t* e) { close_modal(); g_ui->rptAction(3); }, nullptr, true);
-    }, false);
+  settings_row(g5, I_TOWER, C_ACCENT, "Activity", nev, true, [](lv_event_t* e) { g_ui->showActivity(); });
+  }
 
-#ifndef MESHSYD_HOST   // desktop/Android: the system's brightness
-  // brightness
-  lv_obj_t* g2 = group_box(body);
-  lv_obj_t* br = row(g2, 36, 9);
+  lv_obj_t* g3 = group_box(body);   // this device: screen, clock, notifications
+#ifndef MESHSYD_HOST   // desktop/Android: the system's brightness and screen timeout
+  // the screen
+  lv_obj_t* br = row(g3, 36, 9);
+  lv_obj_set_style_border_side(br, LV_BORDER_SIDE_BOTTOM, 0);
+  lv_obj_set_style_border_width(br, DPS(1), 0);
+  lv_obj_set_style_border_color(br, lv_color_hex(C_BORDER), 0);
   lv_obj_set_style_pad_hor(br, DPS(10), 0);
   lv_obj_t* ic = box(br, 20, 20, 0xB392F0, 6);
   lv_obj_center(label(ic, I_SUN, &icons_14, C_BG));
@@ -374,16 +387,13 @@ void UITask::buildSettings() {
     display.gfx()->setBrightness(g_ui->prefs().brightness);
   }, LV_EVENT_VALUE_CHANGED, nullptr);
   lv_obj_add_event_cb(sl, [](lv_event_t* e) { g_ui->prefsChanged(); }, LV_EVENT_RELEASED, nullptr);
-#endif
-
-  lv_obj_t* g3 = group_box(body);
-#ifndef MESHSYD_HOST   // the apps: the system's screen timeout applies
   settings_row(g3, I_MOON, 0xB392F0, "Screen off", SCREEN_OFF_TXT[_prefs.screen_off_idx], false, [](lv_event_t* e) {
     g_ui->prefs().screen_off_idx = (g_ui->prefs().screen_off_idx + 1) % 5;
     g_ui->prefsChanged();
     g_ui->show(SydScreen::Settings);
   }, false);
 #endif
+
   char clk[32]; fmt_hm(clock_valid() ? now_epoch() : 0, clk, sizeof(clk));   // "15:37 · UTC-6"
   snprintf(clk + strlen(clk), sizeof(clk) - strlen(clk), _prefs.tz_hours == 0 ? " \xC2\xB7 UTC" : " \xC2\xB7 UTC%+d", _prefs.tz_hours);
   if (rptMode()) {   // its clock, and whether it's off
@@ -395,17 +405,15 @@ void UITask::buildSettings() {
   }
   settings_row(g3, I_CLOCK, C_GREEN, rptMode() ? (rptRoom() ? "Room clock" : "Repeater clock") : "Clock", clk, false,
                [](lv_event_t* e) { time_modal(); });
-#ifndef MESHSYD_HOST   // the CYD's RGB LED; the apps have none
-#ifdef MESHSYD_BOARD_LED
-  const char* led_name = "Message light";   // (not an LED of its own: the keyboard's backlight)
+#ifndef MESHSYD_HOST   // notifications for new messages; the apps use the system's
+  char nt[24];
+#ifdef MESHSYD_BOARD_SOUND
+  const bool snd = _prefs.msg_sound;
 #else
-  const char* led_name = "Message LED";
+  const bool snd = false;
 #endif
-  settings_row(g3, I_BELL, C_RED, led_name, _prefs.msg_led ? "On" : "Off", true, [](lv_event_t* e) {
-    g_ui->prefs().msg_led = !g_ui->prefs().msg_led;
-    g_ui->prefsChanged();
-    g_ui->show(SydScreen::Settings);
-  }, false);
+  snprintf(nt, sizeof(nt), "%s", snd && _prefs.msg_led ? "Sound \xC2\xB7 " MSG_LIGHT : snd ? "Sound" : _prefs.msg_led ? MSG_LIGHT : "Off");
+  settings_row(g3, I_BELL, C_RED, "Notifications", nt, true, [](lv_event_t* e) { notify_modal(); });
 #endif
 #ifdef MESHSYD_HOST
   {   // typing: auto = the device keyboard once one is seen (always on desktop), else the on-screen one
@@ -441,29 +449,115 @@ void UITask::buildSettings() {
   }
 #endif
 
-  if (!rpt) {
-  lv_obj_t* g5 = group_box(body);
-  char nev[12]; snprintf(nev, sizeof(nev), "%d", eventCount());
-  settings_row(g5, I_TOWER, C_ACCENT, "Activity", nev, false, [](lv_event_t* e) { g_ui->showActivity(); });
-#if defined(MESHSYD_OFFLINE_MAP) && !defined(MESHSYD_HOST)   // a card put in later: this looks again; with maps found there's a tab
-  if (!meshsyd_map_known()) settings_row(g5, I_MAP, C_GREEN, "Offline map", "Look on the card", false, [](lv_event_t* e) { g_ui->show(SydScreen::OfflineMap); });
-#endif
-#if defined(MESHSYD_HOST) && !defined(MESHSYD_HANDHELD)   // the map needs a browser (the handheld has none)
-  bool map = meshsyd_can_open_map();
-  settings_row(g5, I_ROUTE, C_GREEN, "Trace route", "", !map, [](lv_event_t* e) { g_ui->traceOpen(); });
-  if (map) settings_row(g5, I_MAP, C_GREEN, "Map", "CoreScope", true, [](lv_event_t* e) { g_ui->show(SydScreen::MapSettings); });
-#else
-  settings_row(g5, I_ROUTE, C_GREEN, "Trace route", "", true, [](lv_event_t* e) { g_ui->traceOpen(); });
-#endif
 
+  // Connections: Bluetooth, GPS, Wi-Fi, MQTT (what there is; "last" = no line under it)
 #ifdef MESHSYD_FEED
-  {   // MQTT feed: its own screen
-    lv_obj_t* gm = group_box(body);
-    char st[64]; meshsyd_feed_short(st, sizeof(st));
-    settings_row(gm, I_DISH, C_ACCENT, "MQTT", st, true, [](lv_event_t* e) { g_ui->show(SydScreen::FeedSettings); });
+  const bool mqtt_none = false;
+#else
+  const bool mqtt_none = true;
+#endif
+#ifndef MESHSYD_HOST
+#ifdef MESHSYD_WIFI
+  const bool gps_last = false;
+#else
+  const bool gps_last = mqtt_none;
+#endif
+#ifdef MESHSYD_BOARD_GPS
+  const bool bt_last = false;
+#else
+  const bool bt_last = gps_last;
+#endif
+  (void)gps_last;
+#endif
+  lv_obj_t* gc = rpt ? nullptr : group_box(body);
+#ifndef MESHSYD_HOST   // the node's own Bluetooth; the apps can't change it (and may be using it)
+  {
+    char bt[24];
+    if (!isBluetoothEnabled()) snprintf(bt, sizeof(bt), "Off");
+    else if (bleConnected()) snprintf(bt, sizeof(bt), "Connected");
+    else snprintf(bt, sizeof(bt), "PIN %06lu", (unsigned long)the_mesh.getBLEPin());
+    settings_row(gc, I_BT, C_AMBER, "Bluetooth", bt, bt_last, [](lv_event_t* e) { g_ui->toggleBluetooth(); }, false);
+  }
+#ifdef MESHSYD_BOARD_GPS
+  if (!rpt) {
+    char gv[40]; meshsyd_gps_status(gv, sizeof(gv));
+    settings_row(gc, I_PIN, C_ACCENT, "GPS", gv, gps_last, [](lv_event_t* e) { meshsyd_gps_toggle(); g_ui->show(SydScreen::Settings); }, false);
   }
 #endif
+#ifdef MESHSYD_WIFI
+  {
+    char ws[40]; meshsyd_wifi_status(ws, sizeof(ws), true);
+    settings_row(gc, I_SIGNAL, C_ACCENT, "Wi-Fi", ws, mqtt_none, [](lv_event_t* e) { g_ui->show(SydScreen::WifiSettings); });
   }
+#endif
+#else
+  if (!rpt) {   // the node's GPS, when it has one (custom var "gps"): tap toggles; the position is on Home
+    double la, lo, al; uint32_t age;
+    int gs = the_mesh.uiGps(&la, &lo, &al, &age);
+    char gv[40];
+    if (gs == 1) snprintf(gv, sizeof(gv), "Off");
+    else if (gs == 2) snprintf(gv, sizeof(gv), "On \xC2\xB7 no fix yet");
+    else if (gs == 3) snprintf(gv, sizeof(gv), "On \xC2\xB7 %.4f, %.4f", la, lo);
+    if (gs) settings_row(gc, I_PIN, C_ACCENT, "GPS", gv, mqtt_none,
+                         [](lv_event_t* e) { g_ui->toggleGps(); g_ui->show(SydScreen::Settings); }, false);
+  }
+#endif
+#ifdef MESHSYD_FEED
+  if (!rpt) {   // MQTT feed: its own screen
+    char st[64]; meshsyd_feed_short(st, sizeof(st));
+    settings_row(gc, I_DISH, C_ACCENT, "MQTT", st, true, [](lv_event_t* e) { g_ui->show(SydScreen::FeedSettings); });
+  }
+#endif
+  if (gc && lv_obj_get_child_cnt(gc) == 0) lv_obj_del(gc);   // an app without MQTT, a node without GPS
+
+  // The node and its radio
+  lv_obj_t* g1 = group_box(body);
+  if (!rpt)
+    settings_row(g1, I_USER, C_ACCENT, "Node", _node_prefs->node_name, false, [](lv_event_t* e) { g_ui->show(SydScreen::NodeInfo); });
+  char radio[40];
+  snprintf(radio, sizeof(radio), "%.3f \xC2\xB7 SF%d", _node_prefs->freq, _node_prefs->sf);
+  settings_row(g1, I_SIGNAL, C_GREEN, "Radio", radio, false,
+               [](lv_event_t* e) { g_ui->radioEditStart(); g_ui->show(SydScreen::RadioSettings); });
+  char rg[34]; snprintf(rg, sizeof(rg), "%s", regionName()[0] ? regionName() : "None");   // floods carry it
+  settings_row(g1, I_GLOBE, C_ACCENT, "Region", rg, false, [](lv_event_t* e) { g_ui->show(SydScreen::RegionName); });
+  char phs[12]; snprintf(phs, sizeof(phs), "%u byte%s", the_mesh.uiPathHashSize(), the_mesh.uiPathHashSize() == 1 ? "" : "s");
+  settings_row(g1, I_HASH, C_GREEN, "Path hash size", phs, false,
+               [](lv_event_t* e) { g_ui->cyclePathHashSize(); g_ui->show(SydScreen::Settings); }, false);
+#ifdef MESHSYD_NEAR_SAVE
+  const bool rep_last = false;   // "Near repeater" follows
+#else
+  const bool rep_last = !rpt;    // a repeater: Restart follows
+#endif
+  // MeshCore's room server can't turn repeat on ("repeat now deprecated"): only offer turning it off
+  if (!rptRoom() || repeatOn())
+    settings_row(g1, I_SYNC, C_GREEN, "Repeat packets", repeatOn() ? "On" : "Off", rep_last,
+                 [](lv_event_t* e) { g_ui->toggleRepeat(); g_ui->show(SydScreen::Settings); }, false);
+#ifdef MESHSYD_NEAR_SAVE
+  {   // power save near a repeater: RX boost off, TX power cut (tap: Off -> Auto -> Always)
+    static const char* NS_TXT[] = { "Off", "Auto", "Always" };
+    char nv[48], rn[20];
+    int m = 0;
+    bool near = the_mesh.uiNearRepeater(rn, sizeof(rn), &m);
+    if (_prefs.near_save == 1 && near)
+      snprintf(nv, sizeof(nv), "Auto \xC2\xB7 %s \xC2\xB7 %s %d dB", the_mesh.uiNearSaveActive() ? "saving" : "full", rn, m);
+    else if (_prefs.near_save == 1)
+      snprintf(nv, sizeof(nv), "Auto \xC2\xB7 no repeater heard");
+    else
+      snprintf(nv, sizeof(nv), "%s", NS_TXT[_prefs.near_save]);
+    settings_row(g1, I_SIGNAL, C_GREEN, "Near repeater", nv, !rpt, [](lv_event_t* e) {
+      g_ui->prefs().near_save = (g_ui->prefs().near_save + 1) % 3;
+      the_mesh.uiSetNearSave(g_ui->prefs().near_save);
+      g_ui->prefsChanged();
+      g_ui->show(SydScreen::Settings);
+    }, false);
+  }
+#endif
+  if (rpt)
+    settings_row(g1, I_POWER, C_RED, "Restart", "", true, [](lv_event_t* e) {
+      confirm_modal(g_ui->rptRoom() ? "Restart the room server?" : "Restart the repeater?",
+                    "It reboots; USB drops for a moment and the app goes back to the connection screen.", "Restart",
+                    [](lv_event_t* e) { close_modal(); g_ui->rptAction(3); }, nullptr, true);
+    }, false);
 
   lv_obj_t* g4 = group_box(body);
   char about[48];
@@ -680,11 +774,23 @@ void UITask::buildRadioSettings() {
   settings_row(g2, I_SIGNAL, C_GREEN, "Bandwidth", v[1], false, [](lv_event_t* e) { g_ui->radioStep(0); g_ui->show(SydScreen::RadioSettings); }, false);
   settings_row(g2, I_SIGNAL, C_GREEN, "Spreading factor", v[2], false, [](lv_event_t* e) { g_ui->radioStep(1); g_ui->show(SydScreen::RadioSettings); }, false);
   settings_row(g2, I_SIGNAL, C_GREEN, "Coding rate", v[3], false, [](lv_event_t* e) { g_ui->radioStep(2); g_ui->show(SydScreen::RadioSettings); }, false);
-  settings_row(g2, I_BOLT, C_AMBER, "TX power", v[4], true, [](lv_event_t* e) {
+#ifdef MESHSYD_HOST
+  const bool tx_last = true;
+#else
+  const bool tx_last = false;   // RX boost follows
+#endif
+  settings_row(g2, I_BOLT, C_AMBER, "TX power", v[4], tx_last, [](lv_event_t* e) {
     char b[8], h[48]; snprintf(b, sizeof(b), "%d", g_ui->_rf_tx);
     snprintf(h, sizeof(h), "-9 to %d dBm", g_ui->maxTxPower());
     input_screen("TX power, dBm", b, 4, false, 14, SydScreen::RadioSettings, h);
   });
+#ifndef MESHSYD_HOST   // this device's own radio (the app protocol has no command for it). At once, not staged: the mesh doesn't notice
+  settings_row(g2, I_BOLT, C_AMBER, "RX boost",
+               !the_mesh.uiRxBoost() ? "Off" : the_mesh.uiNearSaveActive() ? "On \xC2\xB7 paused, saving" : "On", true, [](lv_event_t* e) {
+    if (!the_mesh.uiSetRxBoost(!the_mesh.uiRxBoost())) g_ui->toast("The radio refused it");
+    g_ui->show(SydScreen::RadioSettings);
+  }, false);
+#endif
   note_label(body, "Tap bandwidth, SF or CR for the next value. Every node in a mesh uses the same frequency, "
                    "bandwidth, SF and CR: change them only to join another mesh.", C_TXT3);
   if (radioChanged()) {   // a bar under the list: what the node has now, Revert / Apply

@@ -7,6 +7,7 @@
 //   sf <n>            another spreading factor until a restart or "sf 0", not saved: deaf, to test the MQTT feed alone
 //   gps               its state, no position
 //   stat              memory, Wi-Fi, MQTT
+//   beep <0|1>        the new-message sound (channel, direct)
 #ifdef MESHSYD_DEVTOOLS
 #include <Arduino.h>
 #include <Wire.h>
@@ -59,6 +60,7 @@ static void command(char* l) {
     Wire.beginTransmission(0x55); Wire.write(0x04); Wire.endTransmission();
   }
   else if (!strcmp(l, "back")) ui_task.goBack();
+  else if (!strcmp(l, "beep")) meshsyd_board_sound(atoi(arg));
 #ifdef MESHSYD_WIFI
   else if (!strcmp(l, "wifi") && arg2) { *arg2++ = 0; meshsyd_wifi_set(b64(arg).c_str(), b64(arg2).c_str()); meshsyd_wifi_enable(true); }
   else if (!strcmp(l, "feed") && arg2) { *arg2++ = 0; meshsyd_feed_set(atoi(arg), b64(arg2).c_str()); }

@@ -104,7 +104,7 @@ pio pkg exec -p tool-esptoolpy -- esptool.py --port <PORT> write_flash 0 backup-
 ## On the device
 
 - **BOOT button:** click turns the screen on/off. Hold for 1 s to go Home.
-- **LED:** amber means a direct message, green a channel message. It repeats every 5 s while anything is unread, for 10 minutes after the last new message.
+- **LED:** amber means a direct message, green a channel message. It repeats every 5 s while anything is unread, until 10 minutes after the last new message (Settings > Notifications: 5, 10, 30 min or never).
 - Chat history, settings and saved admin passwords are kept in SPIFFS. Saved passwords are stored in plain text.
 
 ## Memory

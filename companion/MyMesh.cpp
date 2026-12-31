@@ -3013,7 +3013,15 @@ bool MyMesh::uiSetTxPower(int8_t dbm) {
   return true;
 }
 
-#ifdef MESHSYD_NEAR_SAVE   // board envs that enable it (CYD); elsewhere uiSetNearSave() does nothing
+bool MyMesh::uiSetRxBoost(bool on) {
+  if (!radio_driver.supportsRxBoostedGain()) return false;
+  _prefs.rx_boosted_gain = on;
+  savePrefs();
+  applyRadioPower();
+  return true;
+}
+
+#ifdef MESHSYD_NEAR_SAVE   // board envs that enable it (CYD, T-Deck); elsewhere uiSetNearSave() does nothing
 // ---- Power save near a repeater ----------------------------------------------------------------
 // Auto: a known repeater (a contact of type repeater) heard with a big link margin over the last minutes
 // means we don't need RX boosted gain or full TX power to reach it. Margin = how far the link is above the

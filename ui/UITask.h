@@ -96,6 +96,9 @@ void meshsyd_feed_set_obs_node_key(bool on);
 bool meshsyd_feed_awake();               // Android: stay awake while connected with the feed on
 void meshsyd_feed_set_awake(bool on);
 #endif
+#ifdef MESHSYD_BOARD_SOUND   // the variant: a short sound for a new message (dm: direct, else channel); returns at once
+void meshsyd_board_sound(bool dm);
+#endif
 #ifdef MESHSYD_BOARD_GPS   // the variant: the board's own GPS (Settings > GPS)
 void meshsyd_gps_status(char* buf, size_t n);
 void meshsyd_gps_toggle();
@@ -318,6 +321,8 @@ struct SydPrefs {
   uint8_t  text_size = 5;        // desktop/Android/web: index into MESHSYD_TEXT_SIZES (5 = 100%); main_sdl.cpp applies it
   uint8_t  clock_12h = 0;        // times as "3:05 PM" instead of "15:05"
   uint8_t  near_save = 0;        // power save near a repeater: 0 off, 1 auto, 2 always (companion MyMesh does it)
+  uint8_t  msg_sound = 1;        // a sound for new messages (boards with MESHSYD_BOARD_SOUND)
+  uint8_t  led_stop_idx = 1;     // stop blinking this long after the last new message: 5, 10, 30 min, never
 };
 #define MESHSYD_TEXT_SIZES { 50, 60, 70, 80, 90, 100, 115, 130, 150 }   // percent: the whole UI scales, fonts stay sharp
 #define MESHSYD_TEXT_SIZE_N 9
@@ -515,7 +520,7 @@ private:
   bool      _led_quiet = false;      // reminded long enough: no more until a new message
   void ledSet(uint8_t color);
   void ledFlash(uint8_t color, uint8_t count);
-  void ledNotify(uint8_t color);     // a new message: flash, then remind
+  void msgNotify(bool dm);           // a new message: sound, LED flash, then LED reminders
   void ledLoop(unsigned long now);
   void loadHistory();
   void saveHistory();
@@ -705,7 +710,11 @@ public:
   void endWakeTouch();
 
   SydPrefs& prefs() { return _prefs; }
-  void prefsChanged() { savePrefs(); applyBrightness(); if (!_prefs.msg_led) { _led_steps = 0; ledSet(0); } }
+  void prefsChanged() {
+    savePrefs(); applyBrightness();
+    _led_quiet = false;   // the time to stop may have changed: ledLoop() looks again
+    if (!_prefs.msg_led) { _led_steps = 0; ledSet(0); }
+  }
   void setNodeName(const char* name);
   void toggleBluetooth();
   int  openConvIdx() const { return _open_conv; }

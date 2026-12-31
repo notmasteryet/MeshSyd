@@ -249,6 +249,8 @@ public:
   // Radio settings from the UI (as CMD_SET_RADIO_PARAMS / CMD_SET_RADIO_TX_POWER; repeat unchanged)
   bool uiSetRadio(float freq, float bw, uint8_t sf, uint8_t cr);
   bool uiSetTxPower(int8_t dbm);
+  bool uiRxBoost() const { return _prefs.rx_boosted_gain; }   // the setting (power save may have it off for now)
+  bool uiSetRxBoost(bool on);
   int8_t uiMaxTxPower() const { return MAX_LORA_TX_POWER; }
   // Power save near a repeater: RX boosted gain off and TX power cut by NEAR_SAVE_TX_CUT dB. Mode 0 off,
   // 1 auto (while a known repeater is heard strongly), 2 always. The UI keeps the mode and sets it at boot;

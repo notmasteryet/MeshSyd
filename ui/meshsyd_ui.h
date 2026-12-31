@@ -7,7 +7,7 @@
 #include <math.h>
 #include "MyMesh.h"
 
-#define MESHSYD_VERSION "0.10.0"
+#define MESHSYD_VERSION "0.10.1"
 #define INVITE_PREFIX "Join channel \""
 #define CLOCK_SEED 1772323200UL   // ESP32RTCClock restarts here (1 Mar 2026) after a reboot without the phone
 
@@ -55,6 +55,8 @@ LV_FONT_DECLARE(icons_18)
 extern lv_font_t F10, F12, F12B, F14, F16B;
 extern const unsigned long SCREEN_OFF_MS[];
 extern const char* SCREEN_OFF_TXT[];
+extern const char* LED_STOP_TXT[];   // SydPrefs::led_stop_idx
+#define LED_STOP_N 4
 
 // ---- palette (matches the approved mockup) ----
 #define C_BG        0x0D1117
