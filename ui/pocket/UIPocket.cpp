@@ -325,6 +325,25 @@ static void scroll_list(lv_obj_t* o) {
   lv_obj_set_scrollbar_mode(o, LV_SCROLLBAR_MODE_OFF);
 }
 
+// Faint lines between the rail, the title and the content (e-paper: no greys, and the rail's dark border comes out as
+// paper): dotted, one pixel of ink in three. On the screen itself, so they take no room in the layout.
+static void dotted_line(lv_coord_t x, lv_coord_t y, lv_coord_t len, bool vertical) {
+#ifdef MESHSYD_EPD
+  lv_obj_t* l = box(lv_scr_act(), vertical ? 1 : len, vertical ? len : 1, 0, 0, false);
+  lv_obj_set_pos(l, x, y);
+  lv_obj_clear_flag(l, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(l, [](lv_event_t* e) {
+    lv_area_t a; lv_obj_get_coords(lv_event_get_target(e), &a);
+    lv_draw_ctx_t* ctx = lv_event_get_draw_ctx(e);
+    lv_draw_rect_dsc_t d; lv_draw_rect_dsc_init(&d);
+    d.bg_color = lv_color_hex(C_TXT);
+    for (lv_coord_t py = a.y1; py <= a.y2; py++)
+      for (lv_coord_t px = a.x1; px <= a.x2; px++)
+        if ((px + py) % 3 == 0) { lv_area_t dot = { px, py, px, py }; lv_draw_rect(ctx, &d, &dot); }
+  }, LV_EVENT_DRAW_MAIN, nullptr);
+#endif
+}
+
 // Left icon rail for the four top-level screens. Icons sit in the middle band, clear of the corners.
 static void rail(lv_obj_t* parent, SydScreen active, int unread) {
   bool short_scr = SH() < 150;   // e-paper 128 px: 4 x 30 + gaps would overflow and clip the top/bottom items
@@ -367,10 +386,17 @@ static lv_obj_t* screen_root(bool with_rail = false, SydScreen active = SydScree
   lv_obj_set_width(base, lv_pct(100));
   lv_obj_set_flex_align(base, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   rail(base, active, unread);
+  dotted_line(RAIL_W - 1, SH() / 5, SH() * 3 / 5, true);   // beside the middle icons
   lv_obj_t* content = col(base, SW() - RAIL_W, lv_pct(100));
   lv_obj_set_style_pad_left(content, DPS(6), 0);
   lv_obj_set_style_pad_right(content, DPS(PAD_X), 0);
   return content;
+}
+
+// Under the title (y: its row): from its left edge, half the width of the content
+static void title_line(lv_coord_t y, bool with_rail) {
+  lv_coord_t x = with_rail ? RAIL_W + 6 : PAD_X;
+  dotted_line(x, y, (SW() - x) / 2, false);
 }
 
 // Title row: optional back chevron (a hint only: BOOT goes back), title, then the caller's extras.
@@ -382,6 +408,7 @@ static lv_obj_t* header(lv_obj_t* root, const char* title, bool back) {
   lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
   lv_obj_set_style_max_width(t, DPS(SW() - 120), 0);
   spacer(r);
+  title_line(25, lv_obj_get_parent(root) != lv_scr_act());   // (with a rail, root is the column beside it)
   return r;
 }
 
@@ -662,6 +689,7 @@ void UITask::buildHome() {
   // status line
   lv_obj_t* sb = row(root, 20, 5);
   lv_obj_set_style_pad_top(sb, DPS(3), 0);
+  title_line(19, true);
   lv_obj_t* nm = label(sb, _node_prefs->node_name, &F12B, C_TXT);
   lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
   lv_obj_set_style_max_width(nm, DPS(SW() - 170), 0);   // 150 on the pocket

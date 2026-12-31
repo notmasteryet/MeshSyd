@@ -2,6 +2,10 @@
 
 Newest first. The full history is in git: `git log v0.10.0..v0.10.1`.
 
+## Unreleased
+
+- E-paper: short, faint dotted lines between the icon bar, the title and the content.
+
 ## 0.10.1 (2026-12-30)
 
 - Settings > Notifications: a sound for new messages (T-Deck; on by default), and when the message
