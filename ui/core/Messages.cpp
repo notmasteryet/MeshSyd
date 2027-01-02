@@ -131,6 +131,7 @@ void UITask::addMsg(int conv, bool out, const char* sender, const char* text, ui
     if (conv_id(c, kind, id)) the_mesh.uiUnread(kind, id);
 #endif
     msgNotify(!c.is_channel);
+    msgSpeak(c, sender, text);
   }
   _dirty = true;
   historyChanged();

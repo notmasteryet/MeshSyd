@@ -4,6 +4,7 @@
 // Shared logic: core/*.cpp. Views: touch/*.cpp (CYD 240x320, desktop, Android, web), pocket/UIPocket.cpp (C6 320x172 encoder).
 
 #include <vector>
+#include <string>
 #include <MeshCore.h>
 #include <helpers/ui/DisplayDriver.h>
 #include <helpers/SensorManager.h>
@@ -99,6 +100,16 @@ void meshsyd_feed_set_awake(bool on);
 #endif
 #ifdef MESHSYD_BOARD_SOUND   // the variant: a short sound for a new message (dm: direct, else channel); returns at once
 void meshsyd_board_sound(bool dm);
+#endif
+#ifdef MESHSYD_BOARD_SPEECH   // the variant: reads text aloud with a Wyoming server ("host[:port]"); returns at once, in turn with the sounds
+void meshsyd_say(const char* server, const char* text);
+void meshsyd_say_stop();
+const char* meshsyd_say_error();   // why the last one failed, once; else null
+const char* meshsyd_mic_start(const char* server);   // record and send on, for the text; null, or why not
+void meshsyd_mic_stop();           // the end of what's said: now the text
+void meshsyd_mic_cancel();
+bool meshsyd_mic_busy();
+int  meshsyd_mic_poll(std::string& text, const char*& error);   // 0 idle, 4 getting ready, 1 recording, 2 waiting, 3 done (once): text, or error
 #endif
 #ifdef MESHSYD_BOARD_GPS   // the variant: the board's own GPS (Settings > GPS)
 void meshsyd_gps_status(char* buf, size_t n);
@@ -324,6 +335,11 @@ struct SydPrefs {
   uint8_t  near_save = 0;        // power save near a repeater: 0 off, 1 auto, 2 always (companion MyMesh does it)
   uint8_t  msg_sound = 1;        // a sound for new messages (boards with MESHSYD_BOARD_SOUND)
   uint8_t  led_stop_idx = 1;     // stop blinking this long after the last new message: 5, 10, 30 min, never
+  uint8_t  msg_speak = 0;        // announce: read new messages aloud (boards with MESHSYD_BOARD_SPEECH)
+  char     speech_srv[48] = "";  // the Wyoming text-to-speech server, "host[:port]" (Settings > Speech)
+  uint8_t  speech_on = 1;        // use it
+  char     stt_srv[48] = "";     // voice typing: Wyoming "host[:port]" or whisper.cpp "http://host[:port]"; empty: speech_srv's host
+  bool speechReady() const { return speech_on && speech_srv[0]; }
 };
 #define MESHSYD_TEXT_SIZES { 50, 60, 70, 80, 90, 100, 115, 130, 150 }   // percent: the whole UI scales, fonts stay sharp
 #define MESHSYD_TEXT_SIZE_N 9
@@ -522,6 +538,7 @@ private:
   void ledSet(uint8_t color);
   void ledFlash(uint8_t color, uint8_t count);
   void msgNotify(bool dm);           // a new message: sound, LED flash, then LED reminders
+  void msgSpeak(const SydConv& c, const char* sender, const char* text);   // ... and reads it aloud, if set
   void ledLoop(unsigned long now);
   void loadHistory();
   void saveHistory();
@@ -543,6 +560,9 @@ private:
   // MQTT feed (host): a channel message another observer heard. Added dimmed (route 3) unless we have it;
   // a later radio copy turns it into a normal message (feedPromote).
 public:
+#ifdef MESHSYD_DEVTOOLS   // as if a message came, without one (nothing stored)
+  void devMsg(bool dm, const char* text) { SydConv c{}; c.is_channel = !dm; strcpy(c.name, dm ? "Alice" : "Public"); msgNotify(dm); msgSpeak(c, dm ? "Alice" : "Bob", text); }
+#endif
   // Settings > Radio: edits are staged, then applied together
   struct RadioPreset { const char* name; float freq, bw; uint8_t sf, cr; };
   static const RadioPreset* radioPresets(int* n);
@@ -744,6 +764,10 @@ public:
   void setHardwareKeyboard(bool present);  // a physical keyboard exists (desktop) or was just used (Android)
   bool takeKeyboardRequest();              // the text field was tapped: show the system keyboard again
 #ifdef MESHSYD_BOARD_INPUT
+#ifdef MESHSYD_BOARD_SPEECH
+  void micKey(bool down);                  // the microphone key (ui/touch/Dictate.cpp)
+  bool micKeyWanted() const;
+#endif
   bool inputWake();                        // a key / trackball: true if the screen was dark (it only wakes it)
   void scrollBy(int dy);                   // the screen's main list, or the open dialog
   void typeText(const char* t);            // a typed character: into the field, or starts a message in a chat

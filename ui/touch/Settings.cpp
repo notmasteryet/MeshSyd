@@ -258,7 +258,7 @@ static void time_modal() {
   #define MSG_LIGHT "LED"
 #endif
 // Settings > Notifications: what a new message does.
-static void notify_modal() {
+static lv_obj_t* settings_card(const char* title) {
   close_modal();
   g_modal = box(lv_layer_top(), lv_pct(100), lv_pct(100), 0x000000, 0);
   lv_obj_set_style_bg_opa(g_modal, LV_OPA_70, 0);
@@ -271,7 +271,22 @@ static void notify_modal() {
   lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
   lv_obj_set_style_radius(card, DPS(12), 0);
   lv_obj_set_style_pad_all(card, DPS(12), 0);
-  label(card, "Notifications", &F16B, C_TXT);
+  label(card, title, &F16B, C_TXT);
+  return card;
+}
+static void settings_card_done(lv_obj_t* card) {
+  lv_obj_t* ok = row(card, 36, 0);
+  lv_obj_set_style_bg_color(ok, lv_color_hex(C_ACCENT), 0);
+  lv_obj_set_style_bg_opa(ok, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(ok, DPS(10), 0);
+  lv_obj_set_flex_align(ok, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  pressable(ok, 0x8AD8FF);
+  label(ok, "Done", &F12B, C_ACC_INK);
+  lv_obj_add_event_cb(ok, [](lv_event_t* e) { close_modal(); g_ui->show(SydScreen::Settings); }, LV_EVENT_CLICKED, nullptr);
+}
+
+static void notify_modal() {
+  lv_obj_t* card = settings_card("Notifications");
   const SydPrefs& p = g_ui->prefs();
 #ifdef MESHSYD_BOARD_SOUND
   lv_obj_t* sr = clock_row(card, "Sound");
@@ -282,6 +297,20 @@ static void notify_modal() {
       if (g_ui->prefs().msg_sound) meshsyd_board_sound(true);   // what it sounds like
       notify_modal();   // (the buttons show the new choice)
     }, (void*)(intptr_t)i);
+#endif
+#ifdef MESHSYD_BOARD_SPEECH
+  lv_obj_t* ar = clock_row(card, "Announce");
+  for (int i = 0; i < 2; i++)
+    clock_btn(ar, i ? "On" : "Off", 52, p.msg_speak == i, [](lv_event_t* e) {
+      SydPrefs& p = g_ui->prefs();
+      p.msg_speak = (uint8_t)(intptr_t)lv_event_get_user_data(e);
+      g_ui->prefsChanged();
+      if (!p.msg_speak) meshsyd_say_stop();
+      else if (p.speechReady()) speech_test("New messages will be read aloud.");
+      notify_modal();
+    }, (void*)(intptr_t)i);
+  if (p.msg_speak && (!p.speechReady() || !meshsyd_wifi_on()))
+    one_line(label(card, !p.speechReady() ? "Needs Settings > Speech" : "Not now: Wi-Fi is off", &F10, C_AMBER));
 #endif
 #ifdef MESHSYD_BOARD_LED
   lv_obj_t* lr = clock_row(card, "Keyboard light");
@@ -308,15 +337,43 @@ static void notify_modal() {
       lv_obj_set_flex_grow(b, 1);
     }
   }
-  lv_obj_t* ok = row(card, 36, 0);
-  lv_obj_set_style_bg_color(ok, lv_color_hex(C_ACCENT), 0);
-  lv_obj_set_style_bg_opa(ok, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(ok, DPS(10), 0);
-  lv_obj_set_flex_align(ok, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  pressable(ok, 0x8AD8FF);
-  label(ok, "Done", &F12B, C_ACC_INK);
-  lv_obj_add_event_cb(ok, [](lv_event_t* e) { close_modal(); g_ui->show(SydScreen::Settings); }, LV_EVENT_CLICKED, nullptr);
+  settings_card_done(card);
 }
+
+#ifdef MESHSYD_BOARD_SPEECH
+// Settings > Speech: the servers that announce messages (Notifications) and take dictation (the microphone key).
+void speech_modal() {
+  lv_obj_t* card = settings_card("Speech");
+  const SydPrefs& p = g_ui->prefs();
+  lv_obj_t* sr = clock_row(card, "Service");
+  for (int i = 0; i < 2; i++)
+    clock_btn(sr, i ? "On" : "Off", 52, p.speech_on == i, [](lv_event_t* e) {
+      SydPrefs& p = g_ui->prefs();
+      p.speech_on = (uint8_t)(intptr_t)lv_event_get_user_data(e);
+      g_ui->prefsChanged();
+      if (!p.speech_on) meshsyd_say_stop();
+      else if (!p.speech_srv[0]) { speech_server_input(false); return; }
+      speech_modal();
+    }, (void*)(intptr_t)i);
+  auto server = [&](const char* name, const char* value, const char* none, lv_coord_t w, lv_event_cb_t cb) {
+    lv_obj_t* vr = clock_row(card, name);
+    lv_obj_t* vb = box(vr, w, 30, C_CARD2, 8);
+    pressable(vb, C_KEY);
+    lv_obj_t* vl = label(vb, value[0] ? value : none, &F12B, value[0] ? C_TXT : C_TXT3);
+    one_line(vl);
+    lv_obj_set_width(vl, DPS(w - 12));
+    lv_obj_center(vl);
+    lv_obj_add_event_cb(vb, cb, LV_EVENT_CLICKED, nullptr);
+    return vr;
+  };
+  const bool test = p.speechReady() && meshsyd_wifi_up();
+  lv_obj_t* rr = server("Reading", p.speech_srv, "Not set", test ? 104 : 150, [](lv_event_t* e) { speech_server_input(false); });
+  if (test) clock_btn(rr, "Test", 40, false, [](lv_event_t* e) { speech_test("This is how messages will sound."); }, nullptr);
+  server("Typing", p.stt_srv, p.speech_srv[0] ? "Same server" : "Not set", 150, [](lv_event_t* e) { speech_server_input(true); });
+  if (p.speechReady() && !meshsyd_wifi_up()) one_line(label(card, meshsyd_wifi_on() ? "Waiting for Wi-Fi" : "Needs Wi-Fi, which is off", &F10, C_AMBER));
+  settings_card_done(card);
+}
+#endif
 #endif
 
 void UITask::buildSettings() {
@@ -406,13 +463,16 @@ void UITask::buildSettings() {
   settings_row(g3, I_CLOCK, C_GREEN, rptMode() ? (rptRoom() ? "Room clock" : "Repeater clock") : "Clock", clk, false,
                [](lv_event_t* e) { time_modal(); });
 #ifndef MESHSYD_HOST   // notifications for new messages; the apps use the system's
-  char nt[24];
+  char nt[40];
 #ifdef MESHSYD_BOARD_SOUND
   const bool snd = _prefs.msg_sound;
 #else
   const bool snd = false;
 #endif
   snprintf(nt, sizeof(nt), "%s", snd && _prefs.msg_led ? "Sound \xC2\xB7 " MSG_LIGHT : snd ? "Sound" : _prefs.msg_led ? MSG_LIGHT : "Off");
+#ifdef MESHSYD_BOARD_SPEECH
+  if (_prefs.msg_speak && _prefs.speechReady()) snprintf(nt, sizeof(nt), "%s%s%s", snd ? "Sound \xC2\xB7 " : "", "Voice", _prefs.msg_led ? " \xC2\xB7 " MSG_LIGHT : "");
+#endif
   settings_row(g3, I_BELL, C_RED, "Notifications", nt, true, [](lv_event_t* e) { notify_modal(); });
 #endif
 #ifdef MESHSYD_HOST
@@ -469,6 +529,12 @@ void UITask::buildSettings() {
 #endif
   (void)gps_last;
 #endif
+#ifdef MESHSYD_WIFI   // MQTT and Speech go over this device's Wi-Fi
+  const bool needs_wifi = !meshsyd_wifi_on();
+#else
+  const bool needs_wifi = false;
+#endif
+  (void)needs_wifi;
   lv_obj_t* gc = rpt ? nullptr : group_box(body);
 #ifndef MESHSYD_HOST   // the node's own Bluetooth; the apps can't change it (and may be using it)
   {
@@ -505,8 +571,19 @@ void UITask::buildSettings() {
 #ifdef MESHSYD_FEED
   if (!rpt) {   // MQTT feed: its own screen
     char st[64]; meshsyd_feed_short(st, sizeof(st));
-    settings_row(gc, I_DISH, C_ACCENT, "MQTT", st, true, [](lv_event_t* e) { g_ui->show(SydScreen::FeedSettings); });
+    if (needs_wifi && meshsyd_feed_any()) snprintf(st, sizeof(st), "Wi-Fi is off");
+#ifdef MESHSYD_BOARD_SPEECH
+    const bool mqtt_last = false;
+#else
+    const bool mqtt_last = true;
+#endif
+    settings_row(gc, I_DISH, C_ACCENT, "MQTT", st, mqtt_last, [](lv_event_t* e) { g_ui->show(SydScreen::FeedSettings); });
   }
+#endif
+#ifdef MESHSYD_BOARD_SPEECH
+  if (!rpt)
+    settings_row(gc, I_BULLHORN, 0xB392F0, "Speech", !_prefs.speech_on ? "Off" : !_prefs.speech_srv[0] ? "Not set" : needs_wifi ? "Wi-Fi is off" : _prefs.speech_srv, true,
+                 [](lv_event_t* e) { speech_modal(); });
 #endif
   if (gc && lv_obj_get_child_cnt(gc) == 0) lv_obj_del(gc);   // an app without MQTT, a node without GPS
 

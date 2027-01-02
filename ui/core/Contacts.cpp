@@ -23,6 +23,9 @@ void UITask::showActivity() { show(SydScreen::Activity); }
 
 void UITask::openConversation(int k) {
   if (k < 0) return;
+#ifdef MESHSYD_BOARD_SPEECH
+  meshsyd_say_stop();   // being read on the screen now
+#endif
   _open_conv = k;
   show(SydScreen::Conversation);   // (marks it read)
 }

@@ -126,6 +126,10 @@ void UITask::loadPrefs() {
   if (_prefs.near_save > 2) _prefs.near_save = 0;
   if (_prefs.msg_sound > 1) _prefs.msg_sound = 1;
   if (_prefs.led_stop_idx >= LED_STOP_N) _prefs.led_stop_idx = 1;
+  if (_prefs.msg_speak > 1) _prefs.msg_speak = 0;
+  if (_prefs.speech_on > 1) _prefs.speech_on = 1;
+  _prefs.speech_srv[sizeof(_prefs.speech_srv) - 1] = 0;
+  _prefs.stt_srv[sizeof(_prefs.stt_srv) - 1] = 0;
 }
 
 void UITask::savePrefs() {
@@ -279,6 +283,17 @@ void UITask::msgNotify(bool dm) {
   ledFlash(dm ? LED_AMBER : LED_GREEN, 3);
   _led_remind = _led_msg = millis();
   _led_quiet = false;
+}
+
+void UITask::msgSpeak(const SydConv& c, const char* sender, const char* text) {
+#ifdef MESHSYD_BOARD_SPEECH
+  if (!_prefs.msg_speak || !_prefs.speechReady() || !meshsyd_wifi_up()) return;   // (the sound and the light still tell)
+  char b[SYD_MSG_LEN + 80];
+  const bool who = sender && sender[0];
+  if (c.is_channel) snprintf(b, sizeof(b), "%s%s%s: %s", who ? sender : "", who ? " on " : "", c.name, text);
+  else snprintf(b, sizeof(b), "%s says: %s", who ? sender : c.name, text);
+  meshsyd_say(_prefs.speech_srv, b);
+#endif
 }
 
 void UITask::ledLoop(unsigned long now) {

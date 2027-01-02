@@ -25,6 +25,8 @@ add_test(NAME client COMMAND test_client)
 add_executable(test_console tests/test_console.cpp)
 target_link_libraries(test_console meshsyd_companion)
 add_test(NAME console COMMAND test_console)
+add_executable(test_speech tests/test_speech.cpp)
+add_test(NAME speech COMMAND test_speech)
 
 # ---- Desktop app: MeshSyd's LVGL UI (CYD view) on SDL2, talking to a node over USB ----
 option(MESHSYD_DESKTOP "Build the SDL2 desktop app" ON)

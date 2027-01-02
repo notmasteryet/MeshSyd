@@ -12,10 +12,17 @@
 /* Internal-RAM heap for widgets/styles */
 /* Widgets live on the ESP32 heap: static DRAM is limited (~125 KB) on the classic ESP32 */
 #define LV_MEM_CUSTOM 1
+#ifdef MESHSYD_LV_PSRAM   // the UI's objects in PSRAM: internal RAM is for Bluetooth, Wi-Fi, stacks (Settings alone took 17 KB)
+#define LV_MEM_CUSTOM_INCLUDE <esp_heap_caps.h>
+#define LV_MEM_CUSTOM_ALLOC(n)      heap_caps_malloc_prefer(n, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_DEFAULT)
+#define LV_MEM_CUSTOM_FREE          heap_caps_free
+#define LV_MEM_CUSTOM_REALLOC(p, n) heap_caps_realloc_prefer(p, n, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_DEFAULT)
+#else
 #define LV_MEM_CUSTOM_INCLUDE <stdlib.h>
 #define LV_MEM_CUSTOM_ALLOC   malloc
 #define LV_MEM_CUSTOM_FREE    free
 #define LV_MEM_CUSTOM_REALLOC realloc
+#endif
 #define LV_MEM_BUF_MAX_NUM 16
 #define LV_MEMCPY_MEMSET_STD 1
 

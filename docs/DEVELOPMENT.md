@@ -100,6 +100,8 @@ Sources:
 ## TODO
 
 - A units setting: miles and feet instead of km and metres (terrain, line of sight, distances, telemetry).
+- Purge old contacts: remove the contacts that are not favourites and were not heard for 30 days. Show how many
+  before removing; do nothing while the clock is not set (every age would be wrong).
 
 ## Ideas
 

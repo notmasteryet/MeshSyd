@@ -4,7 +4,7 @@
 #ifdef MESHSYD_WIFI
 
 static char g_pick[33] = "";    // the network whose password is being typed
-static uint8_t g_input = 0;     // 0 its name, 1 its password
+static uint8_t g_input = 0;     // 0 its name, 1 its password, 2 the reading server, 3 the typing server
 static WifiNet g_nets[12];
 
 static void ask_password(const char* ssid) {
@@ -14,6 +14,25 @@ static void ask_password(const char* ssid) {
 }
 
 void wifi_submit(int mode, const char* text) {   // Input.cpp: 19 the name, 20 the password
+#ifdef MESHSYD_BOARD_SPEECH
+  if (mode == 22) {
+    snprintf(g_ui->prefs().stt_srv, sizeof(g_ui->prefs().stt_srv), "%s", text);
+    g_ui->prefsChanged();
+    g_ui->show(SydScreen::Settings);
+    speech_modal();
+    return;
+  }
+  if (mode == 21) {
+    SydPrefs& p = g_ui->prefs();
+    snprintf(p.speech_srv, sizeof(p.speech_srv), "%s", text);
+    p.speech_on = p.speech_srv[0] ? 1 : 0;
+    g_ui->prefsChanged();
+    g_ui->show(SydScreen::Settings);
+    speech_modal();
+    if (p.speechReady()) speech_test("The speech service works.");
+    return;
+  }
+#endif
   if (mode == 19) { ask_password(text); return; }
   size_t n = strlen(text);
   if (n && n < 8) { g_ui->toast("A Wi-Fi password has 8 or more characters"); ask_password(g_pick); return; }
@@ -22,7 +41,30 @@ void wifi_submit(int mode, const char* text) {   // Input.cpp: 19 the name, 20 t
   g_ui->show(SydScreen::WifiSettings);
 }
 
+#ifdef MESHSYD_BOARD_SPEECH
+void speech_server_input(bool typing) { close_modal(); g_input = typing ? 3 : 2; g_ui->show(SydScreen::WifiInput); }
+static uint32_t g_test_ms = 0;   // when the last test began
+void speech_test(const char* text) { g_test_ms = millis(); meshsyd_say_error(); meshsyd_say(g_ui->prefs().speech_srv, text); }
+void speech_loop() {   // why the test failed; for a message, its sound and light are enough
+  const char* e = meshsyd_say_error();
+  if (e && g_test_ms && millis() - g_test_ms < 30000) g_ui->toast(e);
+  if (e) g_test_ms = 0;
+}
+#endif
+
 void UITask::buildWifiInput() {
+#ifdef MESHSYD_BOARD_SPEECH
+  if (g_input == 2) {
+    input_screen("Reading aloud: server", _prefs.speech_srv, sizeof(_prefs.speech_srv) - 1, false, 21, SydScreen::Settings,
+                 "Wyoming text to speech (Piper) on your network: name or address, and the port if not 10200.");
+    return;
+  }
+  if (g_input == 3) {
+    input_screen("Voice typing: server", _prefs.stt_srv, sizeof(_prefs.stt_srv) - 1, false, 22, SydScreen::Settings,
+                 "Wyoming speech to text, port 10300 if not given; or whisper.cpp: http://name:8080. Empty: on the reading server.");
+    return;
+  }
+#endif
   char t[48]; snprintf(t, sizeof(t), "Password for %s", g_pick);
   if (g_input == 0) input_screen("Wi-Fi network name", "", 32, false, 19, SydScreen::WifiSettings, "Exactly as the router shows it (2.4 GHz networks only).");
   else input_screen(t, "", 64, true, 20, SydScreen::WifiSettings, "Empty = an open network.");
@@ -92,6 +134,6 @@ void UITask::buildWifiSettings() {
   }
   settings_row(gn, I_SYNC, C_ACCENT, "Scan for networks", "", false, [](lv_event_t* e) { meshsyd_wifi_scan(); g_ui->show(SydScreen::WifiSettings); }, false);
   settings_row(gn, I_SLIDERS, 0x6E7681, "Other network", "", true, [](lv_event_t* e) { g_input = 0; g_ui->show(SydScreen::WifiInput); });
-  note("Used for MQTT (Settings > MQTT) and to set the clock. Uses more battery while on.", C_TXT3);
+  note("MQTT and Speech need it; it also sets the clock. Uses more battery while on.", C_TXT3);
 }
 #endif

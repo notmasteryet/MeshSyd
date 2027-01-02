@@ -761,6 +761,10 @@ void UITask::loop() {
   static unsigned long wl = 0;
   if (_screen == SydScreen::WifiSettings && now - wl > 500) { wl = now; if (wifi_screen_changed()) _dirty = true; }
 #endif
+#ifdef MESHSYD_BOARD_SPEECH
+  speech_loop();
+  dictate_loop();
+#endif
 
   // room server: new posts every 5 s (one short command)
   if (rptRoom() && now >= _room_next) { _room_next = now + 5000; rptPollPosts(); }

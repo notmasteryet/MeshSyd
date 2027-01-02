@@ -17,6 +17,22 @@ static void IRAM_ATTR ball_right() { g_right++; }
 
 static int take(volatile uint8_t& c) { noInterrupts(); int n = c; c = 0; interrupts(); return n; }
 
+#ifdef MESHSYD_BOARD_SPEECH
+// The microphone key alone gives no character, so its state comes from the keyboard's raw mode (its firmware of June 2025
+// or later): write 3, read the matrix, write 4. Typed characters still wait for the normal read.
+static void mic_key() {
+  static bool down = false, raw = false;
+  uint8_t b[5] = {};
+  if (ui_task.micKeyWanted()) {
+    Wire.beginTransmission(KB_ADDR); Wire.write(0x03); raw = Wire.endTransmission() == 0;
+    if (raw && Wire.requestFrom(KB_ADDR, 5) == 5) for (auto& v : b) v = Wire.read();
+  }
+  if (raw) { Wire.beginTransmission(KB_ADDR); Wire.write(0x04); raw = Wire.endTransmission() != 0; }   // (failed: again next time)
+  bool now = b[0] == 0x40 && !b[1] && !b[2] && !b[3] && !b[4];   // it, and no sym (sym + mic = 0)
+  if (now != down) { down = now; ui_task.micKey(now); }
+}
+#endif
+
 static void begin_input() {
   static const struct { uint8_t pin; void (*isr)(); } BALL[] = {
     { PIN_BALL_UP, ball_up }, { PIN_BALL_DOWN, ball_down }, { PIN_BALL_LEFT, ball_left }, { PIN_BALL_RIGHT, ball_right },
@@ -59,6 +75,10 @@ void meshsyd_board_input() {
     if (key) Serial.printf("KEY 0x%02X\n", key);
 #endif
   }
+#ifdef MESHSYD_BOARD_SPEECH
+  static uint32_t mic_next = 0;
+  if ((int32_t)(now - mic_next) >= 0 && now - (next - KB_POLL_MS) < 2) { mic_next = now + 50; mic_key(); }   // right after a normal read
+#endif
   if (!key && !dx && !dy) return;
   if (ui_task.inputWake()) return;   // dark: it only wakes the screen
 

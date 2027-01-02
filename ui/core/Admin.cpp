@@ -351,9 +351,9 @@ int UITask::aboutRows(const char** keys, char (*vals)[48], int max) const {
 #ifdef MESHSYD_HOST
   uint32_t mf, mm, ml;
   if (the_mesh.uiNodeMemory(mf, mm, ml))
-    ABOUT("Node memory", "%u KB free \xC2\xB7 lowest %u \xC2\xB7 block %u KB", (unsigned)(mf / 1024), (unsigned)(mm / 1024), (unsigned)(ml / 1024));
+    ABOUT("Node memory", "%u KB free \xC2\xB7 low %uk \xC2\xB7 block %u KB", (unsigned)(mf / 1024), (unsigned)(mm / 1024), (unsigned)(ml / 1024));
 #else
-  ABOUT("Free memory", "%u KB free \xC2\xB7 lowest %u \xC2\xB7 block %u KB", (unsigned)(ESP.getFreeHeap() / 1024),
+  ABOUT("Free memory", "%u KB free \xC2\xB7 low %uk \xC2\xB7 block %u KB", (unsigned)(ESP.getFreeHeap() / 1024),
         (unsigned)(ESP.getMinFreeHeap() / 1024), (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) / 1024));
 #endif
 #undef ABOUT

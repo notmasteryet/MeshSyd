@@ -68,7 +68,7 @@ void submit_text() {
   while (n && buf[n - 1] == ' ') buf[--n] = 0;
   // empty allowed: password (guest), route (direct), channel key (generate one), region (none), search (all),
   // MQTT field (clears a user / password; the feed checks the others)
-  if (!n && mode != 3 && mode != 5 && mode != 7 && mode != 10 && mode != 11 && mode != 12 && mode != 16 && mode != 17 && mode != 18 && mode != 20) return;
+  if (!n && mode != 3 && mode != 5 && mode != 7 && mode != 10 && mode != 11 && mode != 12 && mode != 16 && mode != 17 && mode != 18 && mode != 20 && mode != 21 && mode != 22) return;
   g_ta = nullptr; g_count = nullptr;
   switch (mode) {
     case 1: { uint8_t r = g_route; g_route = SYD_ROUTE_AUTO; g_ui->sendCompose(buf, r); break; }
@@ -78,7 +78,7 @@ void submit_text() {
     case 17: map_url_submit(buf); break;   // a map URL (Map.cpp)
 #endif
 #ifdef MESHSYD_WIFI
-    case 19: case 20: wifi_submit(mode, buf); memset(buf, 0, sizeof(buf)); break;
+    case 19: case 20: case 21: case 22: wifi_submit(mode, buf); memset(buf, 0, sizeof(buf)); break;
 #endif
     case 3: g_ui->submitLogin(buf); break;
     case 4: g_ui->sendCli(buf); break;

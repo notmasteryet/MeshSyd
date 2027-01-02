@@ -80,7 +80,14 @@ long rpt_clock_off(uint32_t rn, char* out, size_t n);
 extern lv_obj_t* g_rpt_clk_lbl;
 void time_refresh_label();
 #ifdef MESHSYD_WIFI
-void wifi_submit(int mode, const char* text);   // Wifi.cpp: input modes 19, 20
+void wifi_submit(int mode, const char* text);   // Wifi.cpp: input modes 19, 20, 21 / 22 (speech servers)
+#ifdef MESHSYD_BOARD_SPEECH
+void speech_modal();          // Settings.cpp: Settings > Speech
+void speech_server_input(bool typing);   // Wifi.cpp
+void speech_test(const char* text);
+void speech_loop();
+void dictate_loop();          // Dictate.cpp
+#endif
 bool wifi_screen_changed();
 #endif
 #ifdef MESHSYD_HOST

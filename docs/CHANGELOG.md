@@ -1,6 +1,15 @@
 # Changelog
 
-Newest first. The full history is in git: `git log v0.10.1..v0.10.2`.
+Newest first. The full history is in git: `git log v0.10.2..v0.11.0`.
+
+## 0.11.0 (2027-01-01)
+
+- T-Deck: new messages read aloud as they arrive (Settings > Notifications > Announce; off by default). Needs Wi-Fi and
+  a Wyoming text-to-speech server (Piper) on your network: Settings > Speech.
+- T-Deck: voice typing: hold the microphone key on a text input screen and talk. Needs Wi-Fi and a speech-to-text server
+  (Wyoming, or whisper.cpp): Settings > Speech.
+- T-Deck: the screens' objects are in PSRAM, which leaves much more internal memory for Wi-Fi and Bluetooth.
+- About: the lowest free memory has its unit.
 
 ## 0.10.2 (2026-12-31)
 

@@ -8,6 +8,11 @@
 //   gps               its state, no position
 //   stat              memory, Wi-Fi, MQTT
 //   beep <0|1>        the new-message sound (channel, direct)
+//   say <text>        read aloud, by the server set; hush = stop
+//   mic <0|1>         the microphone key up, down; stt <server> = where voice typing goes
+//   clip              the last microphone recording
+//   msg <0|1> <text>  a pretended new message (channel, direct): sound, light, read aloud; nothing stored
+//   speech <0|1> [server]     read new messages aloud
 #ifdef MESHSYD_DEVTOOLS
 #include <Arduino.h>
 #include <Wire.h>
@@ -61,6 +66,22 @@ static void command(char* l) {
   }
   else if (!strcmp(l, "back")) ui_task.goBack();
   else if (!strcmp(l, "beep")) meshsyd_board_sound(atoi(arg));
+#ifdef MESHSYD_BOARD_SPEECH
+  else if (!strcmp(l, "say")) meshsyd_say(ui_task.prefs().speech_srv, arg);
+  else if (!strcmp(l, "msg") && arg2) { *arg2++ = 0; ui_task.devMsg(atoi(arg), arg2); }
+  else if (!strcmp(l, "mic")) ui_task.micKey(atoi(arg));
+  else if (!strcmp(l, "clip")) {   // "CLIP <samples>\n" and the last recording, 16-bit little-endian
+    extern int16_t* g_dev_pcm; extern uint32_t g_dev_pcm_n;
+    Serial.printf("CLIP %u\n", (unsigned)g_dev_pcm_n);
+    for (size_t o = 0; o < g_dev_pcm_n * 2; ) { size_t w = Serial.write((const uint8_t*)g_dev_pcm + o, min((size_t)1024, g_dev_pcm_n * 2 - o)); if (!w) delay(1); o += w; }
+  }
+  else if (!strcmp(l, "stt")) { snprintf(ui_task.prefs().stt_srv, sizeof(ui_task.prefs().stt_srv), "%s", arg); ui_task.prefsChanged(); }
+  else if (!strcmp(l, "hush")) meshsyd_say_stop();
+  else if (!strcmp(l, "speech")) {
+    if (arg2) snprintf(ui_task.prefs().speech_srv, sizeof(ui_task.prefs().speech_srv), "%s", arg2 + 1);
+    ui_task.prefs().msg_speak = atoi(arg) ? 1 : 0; ui_task.prefsChanged();
+  }
+#endif
 #ifdef MESHSYD_WIFI
   else if (!strcmp(l, "wifi") && arg2) { *arg2++ = 0; meshsyd_wifi_set(b64(arg).c_str(), b64(arg2).c_str()); meshsyd_wifi_enable(true); }
   else if (!strcmp(l, "feed") && arg2) { *arg2++ = 0; meshsyd_feed_set(atoi(arg), b64(arg2).c_str()); }

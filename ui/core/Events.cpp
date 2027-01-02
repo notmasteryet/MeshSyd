@@ -394,6 +394,7 @@ void UITask::onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& cd, const c
       meshsyd_notify(cd.name, line);
 #else
       msgNotify(false);
+      msgSpeak(_convs[k], sender, body);
 #endif
       wake();
     }
