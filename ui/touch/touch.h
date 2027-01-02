@@ -82,7 +82,9 @@ void time_refresh_label();
 #ifdef MESHSYD_WIFI
 void wifi_submit(int mode, const char* text);   // Wifi.cpp: input modes 19, 20, 21 / 22 (speech servers)
 #ifdef MESHSYD_BOARD_SPEECH
-void speech_modal();          // Settings.cpp: Settings > Speech
+void speech_modal();          // Settings.cpp: Settings > Speech, Clock, Notifications
+void time_modal();
+void notify_modal();
 void speech_server_input(bool typing);   // Wifi.cpp
 void speech_test(const char* text);
 void speech_loop();

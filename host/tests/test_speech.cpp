@@ -1,6 +1,7 @@
-// companion/Speech.h: a server's answer in pieces of any size, its errors, and text made speakable.
+// companion/Speech.h, companion/VoiceCommand.h: a server's answer in pieces of any size, its errors, and text made speakable.
 #include <cstdio>
 #include "../../companion/Speech.h"
+#include "../../companion/VoiceCommand.h"
 
 static int fails = 0;
 #define CHECK(x) do { if (!(x)) { printf("FAIL line %d: %s\n", __LINE__, #x); fails++; } } while (0)
@@ -57,6 +58,36 @@ int main() {
     e.feed((const uint8_t*)a.data(), a.size()); e.closed(); CHECK(e.failed && !e.done && e.port == 8080);
   }
   CHECK(speech::Listener::tidy(" [BLANK_AUDIO]\n").empty() && speech::Listener::tidy("(wind blowing)").empty());
+
+  {
+    using namespace voice;
+    struct { const char* said; Kind kind; Topic topic; const char* name; } T[] = {
+      { "Read new.", READ_NEW, T_ALL, "" }, { "Read knew", READ_NEW, T_ALL, "" }, { "Red new.", READ_NEW, T_ALL, "" }, { "Read new messages, please.", READ_NEW, T_ALL, "" },
+      { "Wi-Fi settings.", SETTINGS, T_WIFI, "" }, { "WiFi setting", SETTINGS, T_WIFI, "" }, { "MQTT settings", SETTINGS, T_MQTT, "" }, { "M Q T T settings.", SETTINGS, T_MQTT, "" },
+      { "MQTD settings", SETTINGS, T_MQTT, "" }, { "Time settings.", SETTINGS, T_TIME, "" }, { "Open the clock settings", SETTINGS, T_TIME, "" }, { "Settings.", SETTINGS, T_ALL, "" },
+      { "Radio settings", SETTINGS, T_RADIO, "" }, { "Notification settings", SETTINGS, T_NOTIFY, "" }, { "Banana settings", NONE, T_ALL, "" },
+      { "Advert.", ADVERT, T_ALL, "" }, { "Send advert", ADVERT, T_ALL, "" }, { "Flood advert", FLOOD_ADVERT, T_ALL, "" },
+      { "Avid", NONE, T_ALL, "" }, { "Advice", NONE, T_ALL, "" }, { "Alert", NONE, T_ALL, "" }, { "Expert.", NONE, T_ALL, "" },   // must not transmit
+      { "Contact Alice.", CONTACT, T_ALL, "alice" }, { "Contacts", OPEN, T_CONTACTS, "" }, { "Contact ridge repeater", CONTACT, T_ALL, "ridge repeater" },
+      { "Reply.", REPLY, T_ALL, "" }, { "Reply to Alice.", REPLY, T_ALL, "alice" }, { "Reply public chat", REPLY, T_ALL, "public" }, { "Reply in the OKC channel.", REPLY, T_ALL, "okc" },
+      { "Read public.", NONE, T_ALL, "" }, { "Read the public channel", NONE, T_ALL, "" }, { "Read new messages from Alice.", NONE, T_ALL, "" },
+      { "Red Alice", NONE, T_ALL, "" }, { "Read Neil", NONE, T_ALL, "" }, { "Read Alice's messages", NONE, T_ALL, "" },
+      { "Advertise.", ADVERT, T_ALL, "" }, { "Send advertisement", ADVERT, T_ALL, "" }, { "Flood advertisement.", FLOOD_ADVERT, T_ALL, "" },
+      { "For advertisement.", NONE, T_ALL, "" }, { "Send that bird.", NONE, T_ALL, "" }, { "Open", NONE, T_ALL, "" },
+      { "Review.", READ_NEW, T_ALL, "" }, { "Republic", NONE, T_ALL, "" }, { "View public.", VIEW, T_ALL, "public" }, { "Chat with Alice.", VIEW, T_ALL, "alice" },
+      { "Open the OKC channel", VIEW, T_ALL, "okc" }, { "View contacts", OPEN, T_CONTACTS, "" }, { "View map", OPEN, T_MAP, "" }, { "Chat", OPEN, T_CHATS, "" },
+      { "View.", NONE, T_ALL, "" }, { "View contact Alice", CONTACT, T_ALL, "alice" },
+      { "Home", OPEN, T_HOME, "" }, { "Go to chats.", OPEN, T_CHATS, "" }, { "I'm on my way, see you at noon.", NONE, T_ALL, "" }, { "Thank you.", NONE, T_ALL, "" }, { "", NONE, T_ALL, "" },
+    };
+    for (auto& t : T) {
+      Command c = parse(t.said);
+      if (c.kind != t.kind || c.topic != t.topic || c.name != t.name) { printf("FAIL '%s': kind %d topic %d name '%s'\n", t.said, c.kind, c.topic, c.name.c_str()); fails++; }
+    }
+    CHECK(name_match("wy six y h t four", "WY6Y-HT4") > 0.95f);
+    CHECK(name_match("ridge", "Ridge Repeater") > 0.9f && name_match("ridge repeater", "Ridge Repeater") == 1.0f);
+    CHECK(name_match("greg", "Craig O") < name_match("craig", "Craig O") && name_match("craig", "Craig O") >= VOICE_NAME_MIN);
+    CHECK(name_match("banana", "Alice") < VOICE_NAME_MIN && name_match("okc", "#okc") == 1.0f);
+  }
   printf(fails ? "%d failed\n" : "all passed\n", fails);
   return fails != 0;
 }

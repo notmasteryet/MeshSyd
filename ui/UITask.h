@@ -539,6 +539,7 @@ private:
   void ledFlash(uint8_t color, uint8_t count);
   void msgNotify(bool dm);           // a new message: sound, LED flash, then LED reminders
   void msgSpeak(const SydConv& c, const char* sender, const char* text);   // ... and reads it aloud, if set
+  void sayMsg(const SydConv& c, const char* sender, const char* text);
   void ledLoop(unsigned long now);
   void loadHistory();
   void saveHistory();
@@ -767,6 +768,11 @@ public:
 #ifdef MESHSYD_BOARD_SPEECH
   void micKey(bool down);                  // the microphone key (ui/touch/Dictate.cpp)
   bool micKeyWanted() const;
+  void voiceCommand(const char* text);     // "read new", "reply Alice"...
+  void readNew();
+  void voiceReply(const char* name);
+  void voiceView(const char* name);
+  bool voiceFind(const char* name, bool chats, int& conv, int& contact) const;
 #endif
   bool inputWake();                        // a key / trackball: true if the screen was dark (it only wakes it)
   void scrollBy(int dy);                   // the screen's main list, or the open dialog

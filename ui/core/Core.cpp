@@ -287,7 +287,11 @@ void UITask::msgNotify(bool dm) {
 
 void UITask::msgSpeak(const SydConv& c, const char* sender, const char* text) {
 #ifdef MESHSYD_BOARD_SPEECH
-  if (!_prefs.msg_speak || !_prefs.speechReady() || !meshsyd_wifi_up()) return;   // (the sound and the light still tell)
+  if (_prefs.msg_speak && _prefs.speechReady() && meshsyd_wifi_up()) sayMsg(c, sender, text);   // (else the sound and the light still tell)
+#endif
+}
+void UITask::sayMsg(const SydConv& c, const char* sender, const char* text) {
+#ifdef MESHSYD_BOARD_SPEECH
   char b[SYD_MSG_LEN + 80];
   const bool who = sender && sender[0];
   if (c.is_channel) snprintf(b, sizeof(b), "%s%s%s: %s", who ? sender : "", who ? " on " : "", c.name, text);

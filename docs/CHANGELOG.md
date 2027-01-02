@@ -8,6 +8,9 @@ Newest first. The full history is in git: `git log v0.10.2..v0.11.0`.
   a Wyoming text-to-speech server (Piper) on your network: Settings > Speech.
 - T-Deck: voice typing: hold the microphone key on a text input screen and talk. Needs Wi-Fi and a speech-to-text server
   (Wyoming, or whisper.cpp): Settings > Speech.
+- T-Deck: voice commands: the microphone key on any other screen. "Read new", "chat with Alice" (or "view
+  Public"), "reply Alice", "contact Alice", "Wi-Fi settings" (MQTT, time, radio...), "advertise".
+- Fixed: a restart when another dialog opened right over the clock's.
 - T-Deck: the screens' objects are in PSRAM, which leaves much more internal memory for Wi-Fi and Bluetooth.
 - About: the lowest free memory has its unit.
 

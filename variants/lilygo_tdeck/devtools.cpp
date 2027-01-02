@@ -11,6 +11,7 @@
 //   say <text>        read aloud, by the server set; hush = stop
 //   mic <0|1>         the microphone key up, down; stt <server> = where voice typing goes
 //   clip              the last microphone recording
+//   cmd <text>        as if said: a voice command
 //   msg <0|1> <text>  a pretended new message (channel, direct): sound, light, read aloud; nothing stored
 //   speech <0|1> [server]     read new messages aloud
 #ifdef MESHSYD_DEVTOOLS
@@ -75,6 +76,7 @@ static void command(char* l) {
     Serial.printf("CLIP %u\n", (unsigned)g_dev_pcm_n);
     for (size_t o = 0; o < g_dev_pcm_n * 2; ) { size_t w = Serial.write((const uint8_t*)g_dev_pcm + o, min((size_t)1024, g_dev_pcm_n * 2 - o)); if (!w) delay(1); o += w; }
   }
+  else if (!strcmp(l, "cmd")) ui_task.voiceCommand(arg);
   else if (!strcmp(l, "stt")) { snprintf(ui_task.prefs().stt_srv, sizeof(ui_task.prefs().stt_srv), "%s", arg); ui_task.prefsChanged(); }
   else if (!strcmp(l, "hush")) meshsyd_say_stop();
   else if (!strcmp(l, "speech")) {

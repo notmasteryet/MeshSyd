@@ -36,6 +36,11 @@ If flashing fails: hold the trackball, press reset (left side), then flash.
   numbers. Needs Wi-Fi and a speech-to-text server, Settings > Speech > Typing: a Wyoming one (port 10300 if not given), or
   whisper.cpp's own server as `http://name:8080`. Empty = on the reading server. The recording goes there unencrypted, and
   the server may keep it. The keyboard's firmware must be from June 2025 or later (raw mode), else the key does nothing.
+- **Voice commands:** the same key on any other screen (not while the screen is dark):
+  - "read new": the unread messages aloud, oldest first, up to 8. They stay unread.
+  - "view Public", "chat with Alice": opens the chat. "reply Alice", or "reply" for the last message: opens the reply box.
+  - "contact Alice"; "Wi-Fi settings" (MQTT, time, radio, notification, speech, region, node); "home", "contacts", "map".
+  - "advertise": sends an advert to nearby nodes at once. "flood advertisement" asks first.
 
 ## Radio and power
 

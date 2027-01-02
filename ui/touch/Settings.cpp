@@ -135,7 +135,10 @@ static lv_obj_t* clock_btn(lv_obj_t* r, const char* t, lv_coord_t w, bool on, lv
 }
 
 // Settings > Clock: the time (adjust, mesh time), time zone and 12/24 hour.
-static void time_modal() {
+#ifndef MESHSYD_BOARD_SPEECH   // (a voice command opens it)
+static
+#endif
+void time_modal() {
   close_modal();
   g_modal = box(lv_layer_top(), lv_pct(100), lv_pct(100), 0x000000, 0);
   lv_obj_set_style_bg_opa(g_modal, LV_OPA_70, 0);
@@ -285,7 +288,10 @@ static void settings_card_done(lv_obj_t* card) {
   lv_obj_add_event_cb(ok, [](lv_event_t* e) { close_modal(); g_ui->show(SydScreen::Settings); }, LV_EVENT_CLICKED, nullptr);
 }
 
-static void notify_modal() {
+#ifndef MESHSYD_BOARD_SPEECH
+static
+#endif
+void notify_modal() {
   lv_obj_t* card = settings_card("Notifications");
   const SydPrefs& p = g_ui->prefs();
 #ifdef MESHSYD_BOARD_SOUND

@@ -14,7 +14,11 @@ lv_obj_t* g_count = nullptr;    // compose char counter
 lv_obj_t* g_modal = nullptr;
 void (*g_disconnect_cb)() = nullptr;   // host app: Home > Disconnect
 char g_key_hex[132];   // Node: the private key while its modal shows (wiped when any modal closes / the screen changes)
-void close_modal() { memset(g_key_hex, 0, sizeof(g_key_hex)); if (g_modal) { lv_obj_del(g_modal); g_modal = nullptr; } }
+void close_modal() {
+  memset(g_key_hex, 0, sizeof(g_key_hex));
+  g_time_lbl = g_tz_lbl = g_rpt_clk_lbl = nullptr;   // the clock dialog's, which loop() writes to
+  if (g_modal) { lv_obj_del(g_modal); g_modal = nullptr; }
+}
 
 // ---- responsive layout: the screen is whatever size the display is (CYD 240x320; desktop/Android any
 // size and orientation, see UITask::resize). Layout is relative; these give the few derived sizes.

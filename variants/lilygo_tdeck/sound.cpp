@@ -82,7 +82,7 @@ static void beep(bool dm) {
 
 // What to play, in order; one task plays it and ends when there's nothing left.
 struct Job { char* text; bool dm; };   // text: read this aloud (PSRAM), else the sound
-static Job g_jobs[6];
+static Job g_jobs[12];
 static int g_job_n = 0;
 static portMUX_TYPE g_mux = portMUX_INITIALIZER_UNLOCKED;
 
@@ -91,7 +91,15 @@ static volatile uint32_t g_stop = 0;            // counts up: give up what's bei
 static const char* volatile g_say_error = nullptr;
 static char g_server[48] = "";                  // (under g_mux)
 
-// Plays while it still arrives: half a second ahead, then the rest from PSRAM.
+// May it start? 'have' bytes came in 'ms'; 'bps' are played in a second. Half a second ahead, and on a slow link as much
+// more as it takes for the rest to arrive in time (the length is a guess from the text: about 13 letters a second).
+static bool enough(size_t have, uint32_t ms, uint32_t bps, size_t letters) {
+  if (have < bps / 2 || ms < 250) return false;
+  const float total = max(float(have), float(letters) / 13 * bps), rate = float(have) / ms * 1000;
+  return (total - have) / rate < total / bps * 0.85f;
+}
+
+// Plays while it still arrives, the rest from PSRAM.
 static const char* say(const char* text) {   // null, or what went wrong
   const uint32_t stop = g_stop, began = millis();
   char srv[sizeof(g_server)];
@@ -119,6 +127,8 @@ static const char* say(const char* text) {   // null, or what went wrong
   };
   uint8_t* in = (uint8_t*)heap_caps_malloc(4096, MALLOC_CAP_SPIRAM);
   bool open = false, playing = false, eof = !in;
+  const size_t letters = strlen(text);
+  uint32_t came = 0;   // the first sound
   uint32_t first = 0, got = 0; int dry = 0;   // for the debug line
   uint32_t heard = millis();
   while (stop == g_stop) {
@@ -127,10 +137,10 @@ static const char* say(const char* text) {   // null, or what went wrong
     if (more) {
       n = sock.read(in, 4096, playing ? 0 : 50);
       if (n < 0 || millis() - heard > 15000) eof = true;
-      else if (n) { heard = millis(); rd.feed(in, n); got = heard - began; }
+      else if (n) { heard = millis(); rd.feed(in, n); got = heard - began; if (!came && len) came = heard; }
     }
     const size_t have = len & ~size_t(1);
-    if (!playing && pos < have && (!more || have - pos >= size_t(rd.rate))) {   // half a second of 16-bit sound
+    if (!playing && pos < have && (!more || (have - pos >= size_t(rd.rate) && enough(have, millis() - came, rd.rate * 2, letters)))) {   // (16-bit sound)
       if (!open && !(open = i2s_open(rd.rate))) break;
       playing = true;
       if (!first) first = millis() - began;
